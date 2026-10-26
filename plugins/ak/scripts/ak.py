@@ -290,6 +290,17 @@ def parse_args() -> argparse.Namespace:
     runtime_view.add_argument("--authorize", action="append", default=[])
     runtime_view.add_argument("--code", choices=("auto", "keep", "strip"), default="auto")
 
+    report_output = commands.add_parser(
+        "report-output",
+        help="Print one report of a disposable copy as its preview shows it, with the rows it printed, per case.",
+    )
+    report_output.add_argument("--app-root", required=True)
+    report_output.add_argument("--report", required=True)
+    report_output.add_argument("--cases")
+    report_output.add_argument("--database")
+    report_output.add_argument("--authorize", action="append", default=[])
+    report_output.add_argument("--code", choices=("auto", "keep", "strip"), default="auto")
+
     mockup = commands.add_parser(
         "mockup-data",
         help="Read the first rows each form shows, from copies, for the wireframes' runtime mockup.",
@@ -847,6 +858,15 @@ def main() -> int:
         for granted in args.authorize:
             runtime_args += ["--authorize", granted]
         return run("capture_runtime_view.py", *runtime_args)
+
+    if args.command == "report-output":
+        report_args = ["--app-root", args.app_root, "--report", args.report, "--code", args.code]
+        for flag, value in (("--cases", args.cases), ("--database", args.database)):
+            if value:
+                report_args += [flag, value]
+        for granted in args.authorize:
+            report_args += ["--authorize", granted]
+        return run("capture_report_output.py", *report_args)
 
     if args.command == "mockup-data":
         mockup_args = ["--app-root", args.app_root, "--rows", str(args.rows)]

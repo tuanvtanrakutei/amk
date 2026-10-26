@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Print a report of the legacy application as its preview shows it, with the rows it printed (A115).
+
+A screen's print button usually opens a report in preview. Parity for that output needs
+what the legacy system actually printed, and a design-view screenshot shows field
+placeholders, not rows. This runs the report on copies, the way `$ak runtime-view` runs
+forms, and keeps two things per case:
+
+- the rendered output, the visual baseline for layout, headings and page breaks:
+  `<case>.pdf` where this Access writes PDF (2007 and later), otherwise one capture of the
+  preview window per page, `<case>-p001.png`, ... (Access 2003 has no PDF output; its
+  preview is what the operator saw, and the page turns stop when a turn changes nothing);
+- `<case>.rows.json`: the rows its RecordSource returned, as UTF-8 JSON with LF endings
+  (a date at midnight written `YYYY-MM-DD`), which the replacement's rows are compared
+  with byte for byte by `screen_parity.py`. The group levels, which decide the printed
+  order, are kept in the record beside it.
+
+`--cases <file.json>` runs each case on a fresh copy, after replacing the named tables'
+rows with the case's:
+
+    {"cases": [{"id": "empty", "kind": "empty", "tables": {"<table>": []}},
+               {"id": "two-dates", "kind": "order", "tables": {"<table>": [{"<field>": "..."}]}}]}
+
+so an input written for the replacement runs on the legacy system too: that is what makes
+it a fresh case for `screen_parity.py --min-fresh`. A date is written as ISO text, a field the
+row leaves out keeps the table's default. Without `--cases` the supplied data is printed
+once, as case `supplied`.
+
+Everything runs on copies in a temporary folder: the frontend and every other Access file
+under `input/access/` are copied, links whose target has the name of a copy are re-pointed
+at it, and the start-up form is removed. Where this host cannot load the application's VBA,
+opening a report with a module raises the VBA editor's error dialog, which waits for a
+person rather than failing. So `--code auto` (the default) does not try: it keeps the
+report's code only when `$ak runtime-view` already ran on this application and the forms'
+code loaded, and removes it on the copy otherwise; the record names the event procedures
+that went with it. A `NoData` handler is one of them: a stripped report with no rows prints
+an empty page where the legacy system shows a message, and `row_count` 0 says so. If a
+dialog holds a run anyway, the run ends at `--timeout` and its Access process is closed.
+
+The preview capture shows the Access window on the desktop and turns pages with a key
+press, which needs Access to be the active window: leave the machine alone while it runs.
+
+Writes `input/report-samples/runtime/<report-index>/` (outputs, rows and
+`capture-log.txt`) and `.ak/extracted/report-output.json` (no row data: counts, hashes,
+group levels). Both stay out of version control with the rest of `input/` and `.ak/`.
+Needs `access_snapshot_extract`. Windows only.
+
+    python scripts/capture_report_output.py --app-root <APP_ROOT> --report <NAME> \\
+        --authorize access_snapshot_extract [--cases cases.json] [--code auto|keep|strip]
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+PACKAGE = Path(__file__).resolve().parents[1]
+for _path in (PACKAGE / "scripts", PACKAGE / "contracts"):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+import access_runtime  # noqa: E402
+import collect_mockup_data as mockup  # noqa: E402
+import derive_graph_facts as deriver  # noqa: E402
+
+AUTHORIZATION = "access_snapshot_extract"
+OUTPUT = Path(".ak") / "extracted" / "report-output.json"
+RUNTIME_VIEW = Path(".ak") / "extracted" / "runtime-view.json"
+SAMPLES = Path("input") / "report-samples" / "runtime"
+CASE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
+class CaseError(Exception):
+    """The cases file cannot be used; nothing is run."""
+
+
+def read_cases(path: Path | None) -> list[dict[str, Any]]:
+    """The cases to run, each `{id, kind, tables}`; one `supplied` case without a file."""
+    if path is None:
+        return [{"id": "supplied", "kind": "supplied", "tables": None}]
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise CaseError(f"{path}: {exc}") from exc
+    cases = data.get("cases") if isinstance(data, dict) else None
+    if not isinstance(cases, list) or not cases:
+        raise CaseError(f"{path}: expected {{\"cases\": [...]}} with at least one case")
+    seen: set[str] = set()
+    found = []
+    for number, case in enumerate(cases, 1):
+        where = f"{path} case {number}"
+        if not isinstance(case, dict):
+            raise CaseError(f"{where}: not an object")
+        ident = str(case.get("id") or "")
+        # The id names the output files, so it stays a portable file name.
+        if not CASE_ID.match(ident) or ident in seen:
+            raise CaseError(f"{where}: id {ident!r} must be unique, 1-64 of A-Z a-z 0-9 _ -")
+        seen.add(ident)
+        tables = case.get("tables")
+        if not isinstance(tables, dict) or not tables:
+            raise CaseError(f"{where}: `tables` must name at least one table")
+        for table, rows in tables.items():
+            if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+                raise CaseError(f"{where}: table {table!r} must be a list of row objects")
+        found.append({"id": ident, "kind": str(case.get("kind") or ""), "tables": tables})
+    return found
+
+
+def code_mode(app_root: Path, code: str) -> tuple[str, str]:
+    """`keep` or `strip`, and why: `auto` keeps only what a runtime capture proved loads."""
+    if code != "auto":
+        return code, f"--code {code}"
+    try:
+        removed = json.loads((app_root / RUNTIME_VIEW).read_text(encoding="utf-8")).get("code_removed")
+    except (OSError, ValueError, AttributeError):
+        removed = None
+    if removed is False:
+        return "keep", "the runtime capture loaded the forms' code on this application"
+    if removed is True:
+        return "strip", "the runtime capture could not load the forms' code on this application"
+    return "strip", "no runtime capture shows that the application's code loads here"
+
+
+def rows_bytes(rows: list[dict[str, Any]]) -> bytes:
+    """The rows as the file `screen_parity.py` compares: stable, UTF-8, LF."""
+    return (json.dumps(rows, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+
+
+def _listed(value: Any) -> list[Any]:
+    """PowerShell 5.1 writes a one-element array as the element itself."""
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def front_file(app_root: Path, files: list[Path], database: str | None) -> Path | None:
+    """The supplied file that holds the report: the one named, else the file behind the
+    bundle's forms (the frontend), else the only file supplied."""
+    if database:
+        named = [p for p in files if p.name == database or p.stem == database]
+        return named[0] if named else None
+    bundle = deriver.newest_bundle(app_root)
+    inventory = bundle / "ui" / "forms" / "inventory.json" if bundle else None
+    if inventory is not None and inventory.is_file():
+        rows = json.loads(inventory.read_text(encoding="utf-8"))
+        for ident in sorted({str(r.get("database_id") or "") for r in rows if isinstance(r, dict)}):
+            found = mockup.database_file(app_root, ident, files)
+            if found is not None:
+                return found
+    return files[0] if len(files) == 1 else None
+
+
+def end_process(pid_file: Path) -> None:
+    """Close the Access process a dialog is holding, and only that one."""
+    try:
+        pid = int(pid_file.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return
+    if pid > 0:
+        subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+
+
+def run_case(host: dict[str, Any], files: list[Path], front: Path, report: str, case: dict[str, Any],
+             out_dir: Path, mode: str, timeout: int) -> dict[str, Any] | str:
+    """One case on its own copies; the PowerShell side's result, or why there is none."""
+    for old in [*out_dir.glob(f"{case['id']}.pdf"), *out_dir.glob(f"{case['id']}-p*.png")]:
+        old.unlink()
+    with tempfile.TemporaryDirectory(prefix="ak-report-") as scratch:
+        root = Path(scratch)
+        copies = []
+        for path in files:
+            sub = root / ("front" if path == front else f"back{len(copies)}")
+            sub.mkdir()
+            copies.append(Path(shutil.copy2(path, sub / path.name)))
+        front_copy = next(c for c in copies if c.parent.name == "front")
+        data_file = root / "case.json"
+        if case["tables"] is not None:
+            data_file.write_text(json.dumps({"tables": case["tables"]}, ensure_ascii=False), encoding="utf-8")
+        out_file, pid_file = root / "out.json", root / "access.pid"
+        try:
+            completed = subprocess.run(
+                [host["path"], "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                 str(PACKAGE / "scripts" / "capture_report_output.ps1"),
+                 "-Database", str(front_copy), "-Backends", ";".join(str(c) for c in copies if c != front_copy),
+                 "-Report", report, "-Data", str(data_file) if case["tables"] is not None else "",
+                 "-OutDir", str(out_dir), "-Case", case["id"], "-Out", str(out_file),
+                 "-PidFile", str(pid_file), "-Code", mode],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            end_process(pid_file)
+            return (f"Access did not finish in {timeout}s, most likely held by a dialog; "
+                    "its process was closed. Retry with --code strip.")
+        if not out_file.is_file():
+            return completed.stderr.strip() or completed.stdout.strip() or "no result written"
+        return json.loads(out_file.read_text(encoding="utf-8-sig"))
+
+
+def capture(app_root: Path, report: str, cases: list[dict[str, Any]], database: str | None,
+            code: str, timeout: int) -> int:
+    host = access_runtime.inspect_access_runtime().get("selected_host") or {}
+    if host.get("status") != "READY":
+        print(f"No Access host is ready: {host.get('reason') or host.get('status')}", file=sys.stderr)
+        return 2
+    files = mockup.access_files(app_root)
+    front = front_file(app_root, files, database)
+    if front is None:
+        print("No supplied Access file under input/access/ holds the report"
+              + (f" (looked for {database})" if database else "; name it with --database") + ".", file=sys.stderr)
+        return 2
+    sources = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
+    mode, why = code_mode(app_root, code)
+    record_file = app_root / OUTPUT
+    previous = json.loads(record_file.read_text(encoding="utf-8")) if record_file.is_file() else {}
+    reports = previous.get("reports") if isinstance(previous.get("reports"), list) else []
+    # A report keeps its folder across runs: the index is its place in the record.
+    index = next((i for i, r in enumerate(reports, 1) if r.get("report") == report), len(reports) + 1)
+    folder = SAMPLES / f"report-{index:03d}"
+    out_dir = app_root / folder
+    out_dir.mkdir(parents=True, exist_ok=True)
+    log_lines = [f"REPORT\t{report}", f"SOURCE\t{front.name}\tsha256 {sources[front.name]}", f"CODE\t{mode}\t{why}"]
+    runs: list[dict[str, Any]] = []
+    record_source, group_levels = "", []
+    for case in cases:
+        payload = run_case(host, files, front, report, case, out_dir, mode, timeout)
+        if isinstance(payload, str):
+            log_lines += [f"CASE\t{case['id']}", f"FAIL\t{payload}"]
+            runs.append({"case": case["id"], "kind": case["kind"], "error": payload})
+            continue
+        rows = _listed(payload.get("rows"))
+        rows_path = out_dir / f"{case['id']}.rows.json"
+        rows_path.write_bytes(rows_bytes(rows))
+        outputs = [out_dir / str(name) for name in _listed(payload.get("files")) if (out_dir / str(name)).is_file()]
+        log_lines += [f"CASE\t{case['id']}", *[str(line) for line in _listed(payload.get("log"))]]
+        runs.append({
+            "case": case["id"],
+            "kind": case["kind"],
+            "loaded": payload.get("loaded") or {},
+            "row_count": len(rows),
+            "fields": _listed(payload.get("fields")),
+            "rows_file": rows_path.relative_to(app_root).as_posix(),
+            "rows_sha256": hashlib.sha256(rows_path.read_bytes()).hexdigest(),
+            "output_kind": str(payload.get("output_kind") or ""),
+            "outputs": [{"file": p.relative_to(app_root).as_posix(), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+                        for p in outputs],
+            "code_removed": bool(payload.get("stripped")),
+            "procedures_removed": _listed(payload.get("removed")),
+            "error": str(payload.get("error") or ""),
+        })
+        record_source = record_source or str(payload.get("record_source") or "")
+        group_levels = group_levels or _listed(payload.get("group_levels"))
+    (out_dir / "capture-log.txt").write_text("\n".join(log_lines) + "\n", encoding="utf-8")
+    entry = {"report": report, "folder": folder.as_posix(), "record_source": record_source,
+             "group_levels": group_levels, "runs": runs}
+    if index <= len(reports):
+        reports[index - 1] = entry
+    else:
+        reports.append(entry)
+    record = {
+        "schema_version": "1.0",
+        "evidence_class": "OUTPUT_SAMPLE",
+        "collected_at": datetime.now(timezone.utc).isoformat(),
+        "source_sha256": sources,
+        "reports": reports,
+    }
+    record_file.parent.mkdir(parents=True, exist_ok=True)
+    record_file.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    failed = [r["case"] for r in runs if r["error"] or not r.get("outputs")]
+    print(f"{len(runs) - len(failed)} of {len(runs)} case(s) printed into {out_dir}; record in {record_file}")
+    removed = sorted({p for r in runs for p in r.get("procedures_removed", [])})
+    if any(r.get("code_removed") for r in runs):
+        print("  the report's code was removed on the copy (" + why + ")"
+              + (f"; procedures that went with it: {', '.join(removed)}" if removed else ""))
+    empty = [r["case"] for r in runs if r.get("row_count") == 0]
+    if empty:
+        print(f"  no rows in: {', '.join(empty)} (the legacy system may show a message instead of printing)")
+    if failed:
+        print(f"  {len(failed)} could not be printed: {', '.join(failed)}; see capture-log.txt")
+    return 0 if not failed else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("--app-root", required=True)
+    parser.add_argument("--report", required=True, help="The report's name in the Access file, verbatim.")
+    parser.add_argument("--cases", help="JSON file of cases, each replacing named tables' rows on its own copy.")
+    parser.add_argument("--database", help="The supplied file holding the report, when the bundle does not say.")
+    parser.add_argument("--authorize", action="append", default=[])
+    parser.add_argument("--code", choices=("auto", "keep", "strip"), default="auto",
+                        help="Keep the report's code-behind on the copy, remove it, or decide from the runtime capture (auto).")
+    parser.add_argument("--timeout", type=int, default=600, help="Seconds per case before its Access process is closed.")
+    args = parser.parse_args(argv)
+    if AUTHORIZATION not in args.authorize:
+        print(f"Refused: printing runs the application; pass --authorize {AUTHORIZATION}.", file=sys.stderr)
+        return 2
+    try:
+        cases = read_cases(Path(args.cases) if args.cases else None)
+    except CaseError as exc:
+        print(f"Cases unusable: {exc}", file=sys.stderr)
+        return 2
+    return capture(Path(args.app_root).resolve(), args.report, cases, args.database, args.code, args.timeout)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
