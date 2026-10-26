@@ -158,6 +158,9 @@ function Strip-Code([string]$name, [string]$file) {
 }
 
 function Save-Window([string]$path) {
+  # Saves the whole window and returns a hash of what lies below its title bar: the title
+  # bar is drawn in another colour whenever activation flickers, and two captures of one
+  # page must compare equal.
   $r = New-Object AkReport+RECT
   [AkReport]::GetWindowRect($h, [ref]$r) | Out-Null
   $bmp = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
@@ -165,7 +168,14 @@ function Save-Window([string]$path) {
   $dc = $g.GetHdc()
   [AkReport]::PrintWindow($h, $dc, 2) | Out-Null
   $g.ReleaseHdc($dc); $g.Dispose()
-  $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+  $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+  $top = [Math]::Min($bmp.Height - 1, 40)
+  $body = $bmp.Clone((New-Object System.Drawing.Rectangle 0, $top, $bmp.Width, ($bmp.Height - $top)), $bmp.PixelFormat)
+  $stream = New-Object System.IO.MemoryStream
+  $body.Save($stream, [System.Drawing.Imaging.ImageFormat]::Bmp)
+  $hash = [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($stream.ToArray()))
+  $body.Dispose(); $bmp.Dispose(); $stream.Dispose()
+  return $hash
 }
 
 if ($Code -eq 'strip') {
@@ -228,15 +238,12 @@ try {
   $files = New-Object System.Collections.Generic.List[string]
   $last = ''
   for ($page = 1; $page -le $MaxPages; $page++) {
-    # Active before every capture, the first included: an inactive title bar is drawn in
-    # another colour, and two captures of one page must hash the same.
     $app.DoCmd.SelectObject(3, $Report)
     if (-not $shell.AppActivate([int]$accessPid)) { $log.Add("ACTIVATE failed on page $page") }
     Start-Sleep -Milliseconds 900
     $name = '{0}-p{1:D3}.png' -f $Case, $page
     $path = Join-Path $OutDir $name
-    Save-Window $path
-    $hash = (Get-FileHash -LiteralPath $path).Hash
+    $hash = Save-Window $path
     if ($hash -eq $last) { Remove-Item -LiteralPath $path; break }
     $files.Add($name); $last = $hash
     $shell.SendKeys('{PGDN}')

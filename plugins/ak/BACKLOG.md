@@ -58,9 +58,18 @@ Changed: **`$ak report-output`** (`scripts/capture_report_output.py` / `.ps1`). 
   code loading, and strips it otherwise, recording the procedures removed. A run that a dialog
   holds anyway ends at `--timeout`, and its Access process (its id written at start) is closed.
 
+Two captures of one page are compared below the title bar: activation flicker redraws it in
+another colour, which first read as an extra page. A case that fails is run once more and the
+retry is logged: back-to-back runs occasionally fail to open the fresh copy (DAO "Not a valid
+password") and the same case then runs clean.
+
 Trial, on a scratch copy of a live project's Access files (Access 11.0, VBA not loadable): the
 supplied data printed 4 rows; three synthetic cases printed 0 rows / 1 page, 1 row from 2
-order lines / 1 page, 45 rows / 3 pages, each with its rows file.
+order lines / 1 page, 45 rows / 3 pages, each with its rows file. Then on that project's
+workspace, 11 synthetic fresh cases over six kinds, compared with the replacement by
+`screen_parity.py`: 5 same, 6 differing for reasons the rows show, among them that Access's
+GROUP BY prints one row for names differing only in letter case, width or a trailing space.
+A table field that refuses an empty string fails that case's load, and the log says so.
 
 Not yet done:
 

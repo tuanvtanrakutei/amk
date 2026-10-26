@@ -231,6 +231,12 @@ def capture(app_root: Path, report: str, cases: list[dict[str, Any]], database: 
     record_source, group_levels = "", []
     for case in cases:
         payload = run_case(host, files, front, report, case, out_dir, mode, timeout)
+        # One retry, recorded: back-to-back runs occasionally fail to open the fresh copy
+        # (DAO "Not a valid password"), and the same case then runs clean.
+        if isinstance(payload, str) or payload.get("error"):
+            first = payload if isinstance(payload, str) else str(payload.get("error"))
+            log_lines.append(f"RETRY\t{case['id']}\t{first.splitlines()[0] if first else ''}")
+            payload = run_case(host, files, front, report, case, out_dir, mode, timeout)
         if isinstance(payload, str):
             log_lines += [f"CASE\t{case['id']}", f"FAIL\t{payload}"]
             runs.append({"case": case["id"], "kind": case["kind"], "error": payload})
