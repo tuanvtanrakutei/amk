@@ -78,7 +78,8 @@ Derive the case list from the screen plan's control inventory and interaction ta
 
 - **Render**: title, section headings, field labels, default values on open, required-field marking, action buttons present and correctly enabled or disabled.
 - **Validation**: each required field empty produces the specified message, per action button.
-- **Three states**: loading, empty result, and error — each visually distinct. An empty state rendered as a blank region is the single most common frontend defect this pipeline catches.
+- **Four states**: loading, empty result, error and refreshing — each visually distinct. An empty state rendered as a blank region is the single most common frontend defect this pipeline catches.
+- **Transitions, not only end states**: hold back the response of a page change (and of every other reload of data on screen) and assert what is shown while it is pending — the previous rows, the busy marker, no loading line. A test that waits for the new page and checks it passes just as well on a table that flickered on the way. Check the case fails against a hook that empties the rows while fetching.
 - **Legacy parity behaviors** the screen plan marked preserved: keyboard navigation, focus order, locked versus disabled fields, message wording.
 - **Output path**: for a report or export screen, the request fires with the right parameters, and the returned artifact's content matches the legacy baseline.
 

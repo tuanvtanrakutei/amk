@@ -12,6 +12,32 @@ that it should now work.
 
 ## Open
 
+### A118 - a list flickered on every page change, and five review iterations passed it
+
+**Found 2026-10-26 by the project lead, using a live project's first inquiry screen.** Each
+page change replaced the table with the loading line for a moment. The screen's hook treated
+every fetch as a first load: it emptied the rows and reported loading whenever a request was in
+flight. The browser suite waited for the new page and checked it, which passes just as well on a
+table that flickered on the way; the review checklist asked for loading, empty and error states
+and nothing about a reload of data already shown, and five review iterations approved it.
+
+Changed:
+
+- `FRONTEND_CODING.md` §10 is now *Data States: Loading, Empty, Error, Refreshing*. Refreshing
+  (page or page-size change, a filter applied again, a refetch on re-entry) keeps the rows shown,
+  marks the region busy and never shows the loading state; the usual cause and the TanStack Query
+  form (`keepPreviousData`, loading = `isPending`, refreshing = `isFetching && !isPending`) are
+  named, and a data-dependent action's behaviour while refreshing belongs in the screen plan.
+- `FRONTEND_TESTING.md`: four states, and **transitions, not only end states** — hold the reload's
+  response back and assert what is on screen meanwhile; check the case fails against a hook that
+  empties the rows while fetching.
+- `templates/Code_Review_README.md` §3.3: a checklist line for refreshing, proved by a browser case
+  that holds the response back.
+
+Not yet done: no gate measures it. G3's UI coverage counts handlers and states that exist; it
+cannot see a state shown at the wrong moment. A project's existing `Code_Review/README.md` is its
+own copy and does not receive the new checklist line until someone copies it.
+
 ### A117 - a repeated flag silently replaced the one before it
 
 **Found 2026-10-26, running G4 on a live screen.** `screen_rule_tests.py --junit` and
