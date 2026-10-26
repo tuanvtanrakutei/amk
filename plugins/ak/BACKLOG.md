@@ -12,6 +12,17 @@ that it should now work.
 
 ## Open
 
+### A117 - a repeated flag silently replaced the one before it
+
+**Found 2026-10-26, running G4 on a live screen.** `screen_rule_tests.py --junit` and
+`screen_verify.py --canary` take a list (`nargs`), so `--junit a.xml --junit b.xml` keeps only
+`b.xml` and `--canary x.json --canary y.json` reads one canary, with no message. G4 then
+reported a coverage-map finding and one canary where four had run. `--tests` takes one folder,
+so a screen with Python and browser tests cannot name both.
+
+To do: `action="extend"` for the list flags (both spellings then work), and `--tests` as a
+list. Until then the test instruction says to pass each list once.
+
 ### A116 - a screen planned before the permission catalogue denied every caller
 
 **Found 2026-10-26, on a live project's first inquiry screen.** The project had issued no
