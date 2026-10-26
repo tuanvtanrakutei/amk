@@ -132,6 +132,7 @@ Mark each item pass / fail / n-a with one line of evidence.
 - [ ] Mutations invalidate the affected keys
 - [ ] Server data is not duplicated into a global store
 - [ ] Loading, empty, and error states all implemented and visually distinct
+- [ ] Refreshing data already on screen (page or page-size change, re-entry, a filter applied again) keeps the rows shown and marks them busy, with no flash of the loading or empty state — and a browser case holds the response back to prove it
 - [ ] All user-visible strings go through `{{I18N_LIB}}`
 - [ ] Inputs have associated labels; interactive elements are keyboard-operable
 

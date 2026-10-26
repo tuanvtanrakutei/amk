@@ -17,7 +17,7 @@ Target shape: a React single-page application consuming the REST API this projec
 - [7. Legacy UI Parity](#7-legacy-ui-parity)
 - [8. Output And Export Screens](#8-output-and-export-screens)
 - [9. Tables And Grids](#9-tables-and-grids)
-- [10. Three Mandatory States](#10-three-mandatory-states)
+- [10. Data States: Loading, Empty, Error, Refreshing](#10-data-states-loading-empty-error-refreshing)
 - [11. Internationalization](#11-internationalization)
 - [12. Styling](#12-styling)
 - [13. Accessibility Minimum](#13-accessibility-minimum)
@@ -126,15 +126,18 @@ For screens whose purpose is a report, export, or print:
 - Sorting: only where the legacy screen allowed it. Adding sortable columns everywhere sounds like an improvement and quietly diverges from a report whose row order is part of its meaning.
 - Number, date, and currency formatting comes from the legacy display format, not the browser locale default.
 
-## 10. Three Mandatory States
+## 10. Data States: Loading, Empty, Error, Refreshing
 
-Every screen that loads data implements all three, explicitly:
+Every screen that loads data implements all four, explicitly:
 
-1. **Loading** — a skeleton or spinner; never a blank region that looks like an empty result.
+1. **Loading** — the first load, when nothing has been shown yet: a skeleton or spinner; never a blank region that looks like an empty result.
 2. **Empty** — distinct from loading and from error. "No matching records" is a legitimate answer and must be visually different from "something went wrong".
 3. **Error** — renders the server's message where one is supplied, with a retry affordance. Never swallow an error into an empty state; that turns a backend fault into a silent wrong answer.
+4. **Refreshing** — a reload of data already on screen: a page change, a page-size change, a filter applied again, a refetch on re-entry. The rows shown stay until the new ones arrive, the region is marked busy (`aria-busy`, dimmed), and the loading state does **not** replace it. Replacing it makes the table flicker on every page change and loses the user's place.
 
-The most common defect at G3 UI is a missing empty state on a search screen.
+The usual cause of a flickering table is a hook that treats every fetch as a first load: it empties the rows and reports loading whenever a request is in flight. With `{{FE_QUERY_LIB}}` keep the previous result while the next one loads (TanStack Query: `placeholderData: keepPreviousData`), report loading only while nothing has arrived yet (`isPending`), and derive refreshing from a fetch in flight over data already shown (`isFetching && !isPending`). Decide what a data-dependent action (print, export) does while refreshing, and say it in the screen plan.
+
+The most common defects at G3 UI are a missing empty state on a search screen and a list that flickers on page change.
 
 ## 11. Internationalization
 
