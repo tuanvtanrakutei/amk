@@ -1,5 +1,31 @@
 # Changelog
 
+## [2.26.0] - 2026-10-26
+
+Two pull requests: #151 and #152. **A legacy report can be printed on copies with the rows it printed** (A115), and **refreshing is a fourth data state** that a frontend must keep and a test must catch (A118).
+
+### Added
+
+- `$ak report-output` (`scripts/capture_report_output.py` / `.ps1`, A115):
+  - Prints one report of the legacy application on disposable copies, as its preview button would.
+  - For each case it keeps the rows the report's RecordSource returned. They are written as UTF-8 JSON that `screen_parity.py` compares byte for byte.
+  - It also keeps the rendered output: a PDF where Access writes PDF, otherwise one capture of the preview per page. Access 2003 has no PDF output.
+  - `--cases` replaces named tables' rows on a fresh copy, so one input runs on both systems as a fresh case.
+  - `--code auto` removes the report's code-behind unless a runtime capture showed it loading. A run held by a VBA error dialog ends at `--timeout`, and its Access process is closed.
+  - A failed case is retried once, and the retry is logged.
+
+### Changed
+
+- `BACKEND_CODING.md` §12.4, *Before The Permission Catalogue Exists* (A116).
+  - A screen built before its function code exists runs on the authentication baseline.
+  - The missing codes are one release-gate row, not a deny-all class per screen.
+  - Old §12.4 and §12.5 are now §12.5 and §12.6.
+- `FRONTEND_CODING.md` §10 now covers four data states: loading, empty, error and refreshing (A118).
+  - A reload of data already on screen keeps the rows and marks them busy.
+  - The TanStack Query form is named: `keepPreviousData`, loading = `isPending`, refreshing = `isFetching && !isPending`.
+- `FRONTEND_TESTING.md` requires testing transitions, not only end states: hold back the reload's response, assert what is shown meanwhile, and prove the case fails against a flickering hook. `templates/Code_Review_README.md` §3.3 gains the matching checklist line.
+- BACKLOG A117 records that `screen_rule_tests.py --junit` and `screen_verify.py --canary` keep only the last value when the flag is repeated; pass each list once.
+
 ## [2.25.0] - 2026-10-23
 
 One pull request (#149). **The review queue tracks external dependencies and due dates**
