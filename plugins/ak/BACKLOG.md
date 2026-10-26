@@ -12,6 +12,85 @@ that it should now work.
 
 ## Open
 
+### A117 - a repeated flag silently replaced the one before it
+
+**Found 2026-10-26, running G4 on a live screen.** `screen_rule_tests.py --junit` and
+`screen_verify.py --canary` take a list (`nargs`), so `--junit a.xml --junit b.xml` keeps only
+`b.xml` and `--canary x.json --canary y.json` reads one canary, with no message. G4 then
+reported a coverage-map finding and one canary where four had run. `--tests` takes one folder,
+so a screen with Python and browser tests cannot name both.
+
+To do: `action="extend"` for the list flags (both spellings then work), and `--tests` as a
+list. Until then the test instruction says to pass each list once.
+
+### A116 - a screen planned before the permission catalogue denied every caller
+
+**Found 2026-10-26, on a live project's first inquiry screen.** The project had issued no
+function code for any screen yet. The screen plan treated that as the screen's open decision
+and the coding stage added a permission class that refused every caller "until access is
+decided". The screen could not be used, its tests patched out the check they should have
+exercised, the browser suite needed a test-only harness because the real route was refused, and
+the pipeline reported authorization as a blocker of a screen whose business logic was done.
+
+Changed: `BACKEND_CODING.md` §12.4 *Before The Permission Catalogue Exists* (old 12.4 and 12.5
+renumbered 12.5 and 12.6). A screen without a code runs on the project's authentication
+baseline, like the screens before it; the gap is one `Known_Issues.md` row, a **release gate**
+(the code from the catalogue, the decorator per method, one refusal test); the screens awaiting
+a code are listed in one named place per layer, so the gate is a search.
+
+Not yet done: no gate reads that release-gate row. A check in `validate-docs` or the review queue
+that lists the screens still awaiting a code would make the release gate visible before a
+release rather than at it.
+
+### A115 - a report's printed output could only be supplied by hand
+
+**Found 2026-10-26, on a live project's inquiry screen.** The screen's print button opens a
+report in preview. G4 needed the legacy printed output and fresh cases run through the legacy
+system, and the only evidence was a design-view screenshot (field placeholders, no rows): the
+gate stayed HIGH until someone printed the report by hand, and a hand print carries no input
+the replacement can be run on.
+
+Changed: **`$ak report-output`** (`scripts/capture_report_output.py` / `.ps1`). On copies, as
+`runtime-view` works: relinked backends, no start-up form. Per case:
+
+- `--cases` replaces the named tables' rows on a fresh copy before the report opens (inserted as
+  SQL: a DAO field's `Value` cannot be assigned from PowerShell, whose COM binder takes it for a
+  string), so one input runs on both systems; without it the supplied data is printed once;
+- `<case>.rows.json`: the RecordSource's rows, UTF-8, LF, a midnight date as `YYYY-MM-DD`, for
+  `screen_parity.py`; the report's group levels go in the record;
+- the rendered output: `<case>.pdf` where Access writes PDF; **Access 2003 cannot** (`OutputTo`
+  "isn't available now"; Snapshot and RTF only), so there the preview is captured page by page,
+  `<case>-p001.png`, turning pages with a key press after activating Access (none of
+  `RunCommand`'s record commands moves a report preview) and stopping when a turn changes
+  nothing (`Pages` is 0 unless a control references it);
+- `--code auto`: on a host where the application's VBA does not load, opening a report with a
+  module raises the VBA editor's error dialog, which never surfaces as an exception and holds
+  the run. So `auto` does not probe: it keeps the code only when `runtime-view` showed the forms'
+  code loading, and strips it otherwise, recording the procedures removed. A run that a dialog
+  holds anyway ends at `--timeout`, and its Access process (its id written at start) is closed.
+
+Two captures of one page are compared below the title bar: activation flicker redraws it in
+another colour, which first read as an extra page. A case that fails is run once more and the
+retry is logged: back-to-back runs occasionally fail to open the fresh copy (DAO "Not a valid
+password") and the same case then runs clean.
+
+Trial, on a scratch copy of a live project's Access files (Access 11.0, VBA not loadable): the
+supplied data printed 4 rows; three synthetic cases printed 0 rows / 1 page, 1 row from 2
+order lines / 1 page, 45 rows / 3 pages, each with its rows file. Then on that project's
+workspace, 11 synthetic fresh cases over six kinds, compared with the replacement by
+`screen_parity.py`: 5 same, 6 differing for reasons the rows show, among them that Access's
+GROUP BY prints one row for names differing only in letter case, width or a trailing space.
+A table field that refuses an empty string fails that case's load, and the log says so.
+
+Not yet done:
+
+- No PDF on Access 2003. Printing to a PDF printer would give paper rather than preview output,
+  but every such printer asks for a file name in a dialog.
+- A preview capture is pixels of one zoom; comparing it with the replacement's print is still a
+  person's look (Tier 3), or an image diff with a tolerance nobody has set.
+- `screen_parity.py` compares bytes, so the replacement's rows must be written with the same
+  field names, or a case maps them; nothing maps them yet.
+
 ### A114 - an ask of another team had no home, and no queue item had a due date
 
 **Found 2026-10-23, reviewing A111's queue with the project lead.** A decision of the project's

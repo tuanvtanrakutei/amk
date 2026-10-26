@@ -41,8 +41,9 @@ Target stack: Django + Django REST Framework + PostgreSQL. This document covers 
   - [12.1 Establish What **Production** Enforces, Not What The File Currently Says](#121-establish-what-production-enforces-not-what-the-file-currently-says)
   - [12.2 Development Bypasses Must Live In Configuration, Not In Code](#122-development-bypasses-must-live-in-configuration-not-in-code)
   - [12.3 Read Endpoints Are Not One Category](#123-read-endpoints-are-not-one-category)
-  - [12.4 Auditing Coverage](#124-auditing-coverage)
-  - [12.5 Read The Surrounding Definitions Before Acting On The First Symbol You Find](#125-read-the-surrounding-definitions-before-acting-on-the-first-symbol-you-find)
+  - [12.4 Before The Permission Catalogue Exists](#124-before-the-permission-catalogue-exists)
+  - [12.5 Auditing Coverage](#125-auditing-coverage)
+  - [12.6 Read The Surrounding Definitions Before Acting On The First Symbol You Find](#126-read-the-surrounding-definitions-before-acting-on-the-first-symbol-you-find)
 - [13. Documenting A Coding Decision](#13-documenting-a-coding-decision)
 - [14. What This File Is Not](#14-what-this-file-is-not)
 
@@ -456,7 +457,15 @@ Access applications have no per-query permission concept, so a port naturally gu
 
 Tier A is the one teams miss, because a `GET` that returns a list looks like the same kind of thing as a `GET` that returns a dropdown. Judge by **what the response contains**, not by the HTTP method or the word "list" in the class name.
 
-### 12.4 Auditing Coverage
+### 12.4 Before The Permission Catalogue Exists
+
+A screen is often built before the authoritative catalogue has issued its code, and the project may have issued none at all. That is a project-level gap, not a screen's, and it does not block a screen.
+
+- The screen runs on the project's authentication baseline (§12.1), as every other screen does until codes exist. **Do not add a screen-specific permission class that refuses every caller** "until access is decided": the screen cannot be used, its tests must patch out the very check they should exercise, no browser test can reach its real route, and the class reads as a policy when it is a placeholder.
+- Record the gap **once**, as a `Known_Issues.md` row that every screen without a code points to, and make it a **release gate**: before the first production release, each screen gets its code from the catalogue, the decorator per HTTP method, and one test that a caller without the code is refused (§12.2, question 3). Tier A reads (§12.3) are why it is a gate and not a nice-to-have.
+- Keep the screens that await a code in **one named place** in each layer (a list beside the route-to-code map, a comment beside the view), so the release gate is a search, not an audit.
+
+### 12.5 Auditing Coverage
 
 When measuring decorator coverage across a codebase, attribute each decorator to the block between one `def` or `class` and the next. A fixed-size lookback window silently misses multi-line decorators — a list of codes combined with an OR operator can easily span ten lines — and produces both false positives and an understated coverage figure. Verify any surprising result by opening the file before reporting it, particularly when the finding is a security one.
 
@@ -471,7 +480,7 @@ Two consequences for how a finding is written up:
 - **Deletion proposals need the call-site list, not a count.** If a finding says "delete these constants", it must enumerate `file:line` for every usage found, so a reviewer can see the search was exhaustive. A finding that cannot produce that list has not established its premise.
 - **A wording or naming cleanup that touches call sites is a behaviour change.** Removing a per-screen constant in favour of a global one changes what the API returns. Classify it as such, size it by the tests that break, and decide the desired value first — in a legacy replacement the older string is sometimes the correct one, and the migration runs the other way.
 
-### 12.5 Read The Surrounding Definitions Before Acting On The First Symbol You Find
+### 12.6 Read The Surrounding Definitions Before Acting On The First Symbol You Find
 
 A search answers the question you typed, not the question you have. The gap between them is
 where this failure lives, and it is the single most repeated reasoning error observed on this
@@ -502,7 +511,7 @@ Three cheap habits close it:
 
 The asymmetry worth remembering: a search that finds something proves existence, and one
 finding nothing proves nothing at all. Absence is only established by a complete result set
-(§12.4) *and* by having looked for the right thing.
+(§12.5) *and* by having looked for the right thing.
 
 ## 13. Documenting A Coding Decision
 
