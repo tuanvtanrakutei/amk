@@ -12,6 +12,48 @@ that it should now work.
 
 ## Open
 
+### A124 - each phase's registers were written by a throwaway script, and a Q&A answer lived where an export drops it
+
+**Found 2026-10-09 to 2026-10-12 on a live project, and again on review 2026-10-27.** A workspace worked
+phase by phase has no `run-state.json`, and `merge_evidence.py` serves only the multi-agent route, so for
+each of five phases the agent wrote a Python script: 100 to 130 lines in which a small mechanism (a source
+digest, an id prefix, a file shape, an append) wraps the findings. The mechanism was re-derived five times.
+A register that fails the schema or cites a path that does not exist is the defect class of A13b and A50, and
+it was found by a later gate, not by the writer. Separately, a customer's answer in a Notion Q&A database is
+a comment on the page, and a "Markdown & CSV" export drops comments (A47): the register showed a question
+answered and no answer.
+
+Changed:
+
+- `scripts/write_registers.py`, verb `$ak register --app-root DIR --findings FILE`: the agent writes one
+  findings file per phase holding only content (statements with their class, kind, path and location;
+  identifiers with the evidence they rest on; matrix rows). The kit computes the source digest, the run,
+  task and app ids, validates every item against the schema, the identifier scheme (namespace owns the
+  phase, severity and evidence where the scheme requires them) and the evidence classes, refuses a citation
+  to a path that is not a file under the workspace or to an id nothing defines, and merges into what earlier
+  phases wrote: an identical item is a no-op, a different one is a finding unless `--replace`. It writes the
+  files in the shape the other register writers use (no whole-file diff on the next `$ak decisions`) and
+  backs up what it rewrites. `--dry-run` prints what would change.
+- `scripts/import_qa.py`, verb `$ak qa-import --app-root DIR --input FILE`: takes a normalized file (rows,
+  pages, each page's comments with author and date) that any connector's output can be mapped into, and
+  writes `register.csv`, each page and an `answers.md` in the shape `$ak interviews` reads, a comment as an
+  answer under its dated marker. A comment with no author or no date is written and reported; a file a
+  person wrote is never overwritten.
+- `skills/investigate/SKILL.md`: the two verbs, and what the agent does with a connector.
+
+Measured: on a copy of a live project's finished workspace the writer added an item and an identifier, a
+rerun was a no-op, and the kit's citation gate read the result; rewriting the project's own matrix through
+the writer reproduces its bytes. The importer's round trip through the interview checker is tested,
+including the A47 case.
+
+Not done: the connector step was **not run**. The Notion connector reported `fetch` and `get_comments` as
+available, but the session had no tool that calls them, so the mapping from a real page to the normalized
+file is instructions in the skill, not something exercised. The first live use should compare what the
+connector returns for one page with that page's comments in Notion. The throwaway scripts of the live
+project are not converted: their content is that project's analysis, and only the mechanism moved. Phase 3
+"seed rows with an empty workflow id" (`evidence_requirements.py`) is not supported by the writer, whose
+matrix rows need a workflow id and a step.
+
 ### A123 - the records retyped what the scripts measured, and went stale; Stage 6 was prose around facts
 
 **Found 2026-10-26 by the review of a live project's first finished screen.** The coding record said

@@ -226,6 +226,35 @@ def parse_args() -> argparse.Namespace:
     backfill.add_argument("--force", action="store_true",
                           help="Replace an existing proposal, which may hold a reviewer's edits.")
 
+    register = commands.add_parser(
+        "register",
+        help="Write one phase's findings (evidence, identifiers, traceability rows) into the "
+             "three machine registers: hashes, ids and file shapes computed, every reference "
+             "checked, merged and never overwritten.",
+    )
+    register.add_argument("--app-root", required=True)
+    register.add_argument("--findings", required=True, help="The phase's findings file (JSON).")
+    register.add_argument("--app-id", help="Defaults to the manifest's app id.")
+    register.add_argument("--replace", action="store_true",
+                          help="Replace an item whose content differs from the registered one.")
+    register.add_argument("--allow-missing-paths", action="store_true",
+                          help="Cite a path that is not a file under the app root, unhashed.")
+    register.add_argument("--dry-run", action="store_true",
+                          help="Run every check and say what would change; write nothing.")
+    register.add_argument("--now", help="ISO 8601 time to stamp new items with (default: now, UTC).")
+    register.add_argument("--json", action="store_true", help="Print the summary as JSON.")
+
+    qa_import = commands.add_parser(
+        "qa-import",
+        help="Write a Q&A register read through a connector (rows, pages and each page's "
+             "comments, with author and date) where `interviews` reads it. A comment is an "
+             "answer; a file a person wrote is never overwritten.",
+    )
+    qa_import.add_argument("--app-root", required=True)
+    qa_import.add_argument("--input", required=True, help="The normalized Q&A file (JSON).")
+    qa_import.add_argument("--dry-run", action="store_true", help="Say what would be written; write nothing.")
+    qa_import.add_argument("--json", action="store_true", help="Print the summary as JSON.")
+
     completeness = commands.add_parser(
         "completeness",
         help="Record each object's definition-text shape and compare it with the last "
@@ -810,6 +839,25 @@ def main() -> int:
             if wanted:
                 backfill_args.append(flag)
         return run("backfill_needs.py", *backfill_args)
+
+    if args.command == "register":
+        register_args = ["--app-root", args.app_root, "--findings", args.findings]
+        for flag, value in (("--app-id", args.app_id), ("--now", args.now)):
+            if value is not None:
+                register_args += [flag, value]
+        for flag, wanted in (("--replace", args.replace),
+                             ("--allow-missing-paths", args.allow_missing_paths),
+                             ("--dry-run", args.dry_run), ("--json", args.json)):
+            if wanted:
+                register_args.append(flag)
+        return run("write_registers.py", *register_args)
+
+    if args.command == "qa-import":
+        qa_args = ["--app-root", args.app_root, "--input", args.input]
+        for flag, wanted in (("--dry-run", args.dry_run), ("--json", args.json)):
+            if wanted:
+                qa_args.append(flag)
+        return run("import_qa.py", *qa_args)
 
     if args.command == "completeness":
         completeness_args = ["--app-root", args.app_root]
