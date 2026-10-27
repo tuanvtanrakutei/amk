@@ -182,7 +182,7 @@ The stack every stage builds against and every check runs in. `dev_stack.py` (bo
 | `COMPOSE_FILE` | `{{COMPOSE_FILE}}` | Compose file, relative to the repository root, e.g. `.docker/docker-compose.yml` |
 | `BACKEND_SERVICE` | `{{BACKEND_SERVICE}}` | Compose service running the backend; `LINT_CMD` and `TEST_CMD` execute in it |
 | `FRONTEND_SERVICE` | `{{FRONTEND_SERVICE}}` | Compose service serving the frontend, or `n/a` |
-| `DEV_DB` | `{{DEV_DB}}` | `local-container`: `dev_stack.py` writes a gitignored `docker-compose.override.yml` beside the compose file with a PostgreSQL service and points the backend at it. `external`: the backend's `.env` names a database the developer's machine can reach |
+| `DEV_DB` | `{{DEV_DB}}` | `local-container`: `dev_stack.py` writes a gitignored `docker-compose.override.yml` beside the compose file with a PostgreSQL service and points the backend at it. `external`: the backend's `.env` names a database the developer's machine can reach. With `local-container`, a command that starts or stops a service names both files (`-f <compose> -f <override>`); `dev_stack.py status` prints it and checks the database connection itself |
 | `HEALTH_PATH` | `{{HEALTH_PATH}}` | Backend path that answers once it is up, e.g. `health/` |
 
 ## 13. Review Queue

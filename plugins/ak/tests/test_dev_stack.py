@@ -79,3 +79,17 @@ def test_the_env_file_beside_manage_py_is_where_the_database_name_is_read(tmp_pa
     root = dev_stack.django_root(tmp_path)
     assert root == tmp_path / "backend"
     assert dev_stack.read_env(root / ".env") == {"DB_NAME": "orders_db"}
+
+
+def test_every_service_command_names_the_override_when_there_is_one(tmp_path):
+    compose, override = tmp_path / "docker-compose.yml", tmp_path / "docker-compose.override.yml"
+    assert dev_stack.compose_command(compose, override) == [
+        "docker", "compose", "-f", str(compose), "-f", str(override)]
+    assert dev_stack.compose_command(compose, None) == ["docker", "compose", "-f", str(compose)]
+
+
+def test_a_stopped_or_missing_database_service_is_read_as_such():
+    ps = "db exited\nweb_backend running\nweb_frontend running\n"
+    assert dev_stack.service_state(ps, "db") == "exited"
+    assert dev_stack.service_state(ps, "web_backend") == "running"
+    assert dev_stack.service_state("web_backend running\n", "db") == "absent"
