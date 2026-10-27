@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.27.0] - 2026-10-27
+
+One pull request (#154). **`dev_stack.py` checks the database itself** (A119).
+
+### Changed
+
+- `dev_stack.py up` and `status` no longer report a healthy stack while its database is down. A backend health path that does not touch the database used to answer anyway, and every screen then failed with a 500.
+  - They read the state of the local database service when the override is present.
+  - They open the backend's database connection.
+  - If either check fails, the script exits 1 and prints the command that starts the database.
+- `dev_stack.py up` and `status` print the compose command with both files. A command that names only the project's compose file does not see the database service, because that service lives in the override. The `PROJECT_CONFIG` template's `DEV_DB` row says the same.
+
 ## [2.26.0] - 2026-10-26
 
 Two pull requests: #151 and #152. **A legacy report can be printed on copies with the rows it printed** (A115), and **refreshing is a fourth data state** that a frontend must keep and a test must catch (A118).
