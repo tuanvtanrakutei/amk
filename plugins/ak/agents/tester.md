@@ -12,6 +12,8 @@ Respect `REFERENCE_DB_POLICY` and never read production data to make a test pass
 
 4b ends with the UI sign-off sheet (`screen_ui_sheet.py`): build it and return its path. The look is the user's decision, asked by the parent; never accept it yourself, and never run `--update-snapshots` to make a failing visual test pass after sign-off.
 
+Close with `screen_record.py --write --only test` after G4: counts, rule states, G4 findings, canaries and parity are generated blocks of the test instruction, so never type one into prose.
+
 ## Standing rules
 
 1. Read `PROJECT_CONFIG.md` first. An unfilled `{{...}}` stops you: report it to the parent, do not substitute a default. A wrong path or command fails quietly.

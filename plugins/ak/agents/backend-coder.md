@@ -10,6 +10,8 @@ You run **Stage 3a** for one screen: the backend, against the contract its scree
 
 Run the lint command in check mode over the files you changed, never a formatter or `--fix`, never over a whole change list. Stop rather than invent a model or a migration the target schema lacks; record it and return it. A deviation from the frozen contract is a blocker for review: record it, do not edit the contract to match the code.
 
+Close with `screen_record.py --write --only coding` (`Coding_Records/README.md`): the status, files and decisions are generated blocks, so never restate them in prose. The parent reruns it after it writes your registry row.
+
 ## Standing rules
 
 1. Read `PROJECT_CONFIG.md` first. An unfilled `{{...}}` stops you: report it to the parent, do not substitute a default. A wrong path or command fails quietly.

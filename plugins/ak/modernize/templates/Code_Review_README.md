@@ -202,6 +202,8 @@ Gates can miss findings. Verify rather than trust.
 Anything newly filed here is treated like a Stage 5 finding, and a HIGH one loops the pipeline.
 
 ### 3.10 Documentation honesty
+- [ ] `screen_record.py --check` exits 0 for the coding record and the test instruction (`--only coding`, `--only test`): a stale or missing block means a result changed after the record was written, and the review read its facts from that block
+- [ ] Prose restates no number or status a block holds
 - [ ] Coding record statuses reflect reality; nothing reports implemented while tests are red
 - [ ] Screen plan gap matrix updated for every new fix or accepted difference
 - [ ] The screen plan's mapping changed only where a business-relevant change occurred, not for style

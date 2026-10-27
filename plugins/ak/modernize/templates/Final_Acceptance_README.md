@@ -2,13 +2,13 @@
 
 > **Template.** Copy to `{{DOCS_DIR}}/Final_Acceptance/README.md`.
 >
-> **For end-to-end work use `MASTER_WORKFLOW.md`, not the per-stage prompt below.** Final Acceptance is **Stage 6**. It runs only after Stage 5 returns `approved` or `approved with follow-ups`.
+> **For end-to-end work use `MASTER_WORKFLOW.md`, not the per-stage steps below.** Final Acceptance is **Stage 6**. It runs only after Stage 5 returns `approved` or `approved with follow-ups`.
 
-Stage 6 artifact. One file per screen recording the acceptance decision.
+Stage 6 artifact. One file per screen: a generated page of the facts the decision rests on, and the user's decision.
 
 ## What Stage 6 Is, And Is Not
 
-**It is** a decision gate. The agent reads the full artifact set as a working product manager and technical lead, weighs business fit against implementation risk, and produces a concrete recommendation. The human user remains the final approver.
+**It is** a decision gate. `screen_record.py` writes the page from the files: the Stage 5 verdict and its open findings, the test results and G4 counts, the latest UI sign-off, the defaults the screen proceeds on, and a recommendation computed from them. The user reads it and decides. No agent writes the page: everything on it is a fact a file already holds, and prose written around facts is where a stale number gets in.
 
 **It is not** another technical review pass. Stage 5 already checked rule compliance, contract match, and test evidence. Repeating that here wastes the reviewer's attention and produces two verdicts that will eventually disagree.
 
@@ -33,48 +33,35 @@ Only after all upstream artifacts exist and Stage 5 has approved:
 
 If any is missing, stale, or blocked, return to that stage first.
 
-## Agent Prompt For Stage 6
+## Steps For Stage 6
+
+The parent runs them, not a stage agent, because the decision is the user's.
 
 ```text
 Run Stage 6 (Final Acceptance) for this screen:
 
 - screen: {screen}
 
-Resolve project values from PROJECT_CONFIG.md, and screen_key plus module from Screens_Registry.md.
-
-Read: MASTER_WORKFLOW.md, this README, Code_Review/README.md, and the screen's four upstream
-artifacts.
-
-Prerequisite check — confirm each upstream artifact exists and that the Stage 5 verdict is
-`approved` or `approved with follow-ups`. Stop if not.
-
-Then act in two roles, separately:
-
-As product manager, review: business rule and user flow fidelity (the rules in the Stage 1 scope report, as the screen plan maps them), legacy parity, accepted
-differences, and any open business decision. Ask whether an operator doing this job daily would
-accept the screen.
-
-As technical lead, review: artifact consistency across the set, implementation and test risk,
-outstanding follow-ups from Stage 5, and how hard this would be to fix or roll back if a defect
-surfaces after release.
-
-Output target: {{DOCS_DIR}}/Final_Acceptance/{screen}.md
-
-Allowed verdicts:
-- PM verdict: pass | business mismatch | business decision required
-- Tech lead verdict: pass | fix required | test rerun required | rollback proposed
-- Recommendation: approve | approve with follow-ups | fix required | test rerun required |
-  business decision required | rollback proposed
-- User decision: pending | accepted | rejected | changed
+1. Confirm Code_Review/{screen}.md exists with verdict `approved` or `approved with follow-ups`.
+   Stop if not.
+2. Write the page:
+   python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "{screen}"
+     --ak {{AK_RUN_DIR}} --only accept --write
+   It creates Final_Acceptance/{screen}.md when absent and rewrites its acceptance block.
+3. Route by the recommendation (Routing below). On `approve` or `approve with follow-ups`, show the
+   user the recommendation with the rule that fired, the open findings, and every default with its
+   if_wrong: they accept those defaults along with the screen. Ask once: accepted, rejected, or
+   changed with what. Wait.
+4. When they answer, write User Decision: their decision, who, the date they answered, and their
+   words as the note. Then add the index row below.
 
 Rules:
-- Do not state the screen is ready to merge unless User decision is `accepted`.
-- If the recommendation is anything other than approve, stop and name the exact route back.
-- For `rollback proposed`, list the exact files, commits, and tests involved, and ask the user
-  before touching anything.
-- Do not re-litigate Stage 5 findings. Cite the review's verdict and move on to the acceptance
-  question.
-- Leave `User decision: pending` until the user actually answers. Never fill it in on their behalf.
+- Do not state the screen is ready to merge unless the decision is `accepted`.
+- On `fix required` or `test rerun required`, do not ask for acceptance: name the exact route back.
+  On `business decision required`, ask the decision the page names, not acceptance.
+- Do not re-litigate Stage 5 findings. The page carries the verdict; the user decides on it.
+- Leave User decision as pending until the user actually answers. Never fill it in on their behalf.
+- Never edit the acceptance block. Rerun the script.
 ```
 
 ## File Naming
@@ -83,60 +70,40 @@ One file per screen: `{{DOCS_DIR}}/Final_Acceptance/{screen}.md`, matching the `
 
 ## Required Structure
 
+The page `screen_record.py` creates when the file is absent:
+
 ```markdown
 # {screen} — Final Acceptance
 
-## 1. Summary
+<!-- ak:facts acceptance -->
+...
+<!-- /ak:facts -->
 
-- **Screen** / **Module**
-- **Reviewed on**: YYYY-MM-DD · **PM/TL agent**: {agent}
-- **Stage 5 review**: `Code_Review/{screen}.md` — verdict quoted, not re-argued
-- **Recommendation**: approve | approve with follow-ups | fix required | test rerun required | business decision required | rollback proposed
-- **User decision**: pending | accepted | rejected | changed
+## User Decision
 
-One paragraph stating the recommendation and the single most important reason for it.
-
-## 2. Upstream Artifact Check
-
-| Artifact | Status | Note |
-|---|---|---|
-
-## 3. Product Manager Review
-
-| Check | Verdict | Evidence | Required action |
-|---|---|---|---|
-| Business rules and user flow | pass / business mismatch / decision required | | |
-| Legacy parity and accepted differences | | | |
-| Open business decisions, including the defaults this screen shipped on (`screen_decisions.py`, pre-flight step 8) | | | |
-
-## 4. Technical Lead Review
-
-| Check | Verdict | Evidence | Required action |
-|---|---|---|---|
-| Artifact consistency across the set | pass / fix required | | |
-| Implementation and test risk | pass / fix required / test rerun required | | |
-| Outstanding Stage 5 follow-ups | | | |
-| Fix and rollback risk after release | pass / rollback proposed | | |
-
-## 5. Recommendation
-
-- **PM verdict**:
-- **Tech lead verdict**:
-- **Recommendation**:
-- **Rollback scope, if proposed**: exact files, commits, tests, and the risk of doing it
-- **User decision**: pending until the user answers
+- **User decision**: pending
+- **By**:
+- **Date**:
 - **User decision note**:
-
-## 6. Routing
-
-| Outcome | Next step |
-|---|---|
-| `approve` or `approve with follow-ups`, user accepted | Ready to merge |
-| `fix required` | Return to Stage 3, then rerun 4, 5, 6 |
-| `test rerun required` | Return to Stage 4, then rerun 5, 6 |
-| `business decision required` | Stop; ask the user |
-| `rollback proposed` | List the exact target; ask before acting |
 ```
+
+The field names are the ones the review queue reads: a page that names them differently drops out of the queue of items waiting on a person.
+
+The acceptance block holds the Stage 5 verdict and its open findings by severity; each suite's pass or fail and the G4 counts; the latest UI sign-off round; the decision items that block and those the screen proceeds on by default, each with its `if_wrong`; and the recommendation with the rule that fired. Each rerun rewrites the block. The script writes `pending` once, when it creates the page, and never touches User Decision again.
+
+## Routing
+
+The recommendation is computed; the first rule that holds fires.
+
+| Recommendation | When | Next step |
+|---|---|---|
+| `fix required` | An open blocker finding, or a suite failed | Return to Stage 3, then rerun 4, 5, 6 |
+| `test rerun required` | A track with work has no suite result | Return to Stage 4, then rerun 5, 6 |
+| `business decision required` | A decision item blocks the screen, or the latest UI round is not `accepted` on a track with frontend work | Stop; ask the user |
+| `approve with follow-ups` | Open should-fix, follow-up or nit findings, G4 MEDIUM or LOW findings, or defaults | Ask the user; on `accepted`, ready to merge, follow-ups recorded in `Known_Issues.md` |
+| `approve` | None of the above | Ask the user; on `accepted`, ready to merge |
+
+On `rejected` or `changed`, route as the user said. A rollback they ask for: list the exact files, commits, and tests, and ask before touching anything.
 
 ## Registry Interaction
 
@@ -146,16 +113,16 @@ Acceptance is a business decision that does not change how a later pipeline run 
 
 ## Current Final Acceptance Documents
 
-| Screen | File | Stage 5 verdict | Recommendation | User decision | Date |
-|---|---|---|---|---|---|
-| | | | | | |
+| Screen | File | User decision | Date |
+|---|---|---|---|
+| | | | |
 
 ## Writing Rules
 
-1. Quote the Stage 5 verdict; do not redo the review.
-2. Keep the two roles separate. A merged narrative hides whether a concern is a business objection or a technical one, and those route differently.
-3. Never fill in `User decision` yourself. A pending decision recorded honestly is useful; an assumed acceptance is a fabrication that later reads as approval.
-4. For `rollback proposed`, be specific enough that the user can judge the risk without opening the code.
+1. Never edit the acceptance block. A fact retyped by hand is the one that goes stale; rerun the script.
+2. Never fill in User Decision yourself. A pending decision recorded honestly is useful; an assumed acceptance is a fabrication that later reads as approval.
+3. Write the user's own words as the note, so a `changed` says what was asked for.
+4. For a rollback the user asks for, be specific enough that they can judge the risk without opening the code.
 5. Record the date the decision was actually taken, not the date the file was last edited.
 
 ## Related Documents
@@ -163,6 +130,8 @@ Acceptance is a business decision that does not change how a later pipeline run 
 | Document | Relationship |
 |---|---|
 | `MASTER_WORKFLOW.md` | Runs this stage; defines the routes out of it |
-| `Code_Review/{screen}.md` | Upstream: the technical verdict this stage relies on |
+| `Code_Review/{screen}.md` | Upstream: the verdict and open findings the page shows |
+| `Test_Instruction/{screen}.md` | Upstream: the results and UI sign-off rounds the page shows |
+| `modernize/scripts/screen_record.py` | Writes the page and computes the recommendation |
 | `Screens_Registry.md` | Not written here; `verified` comes from Stage 5 |
 | `Known_Issues.md` | Where a follow-up accepted at this stage is recorded |

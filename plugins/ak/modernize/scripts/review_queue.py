@@ -605,7 +605,7 @@ def acceptance_items(project: Project) -> list[dict[str, Any]]:
         recommendation = next((v for v in _field(text, "Recommendation") if v), "")
         risk = "medium" if recommendation.startswith(("approve with follow-ups", "approve")) else "high"
         ask = (f"Accept {screen}? Recommendation: {recommendation or 'not stated'}")
-        items.append(make("review", risk, [screen], ask, f"{project.rel(path)} §5",
+        items.append(make("review", risk, [screen], ask, f"{project.rel(path)} §User Decision",
                           f"set **User decision** in `{project.rel(path)}` to `accepted`, `rejected` or `changed`, "
                           "with a User decision note",
                           project.rel(path), f"review:{screen}"))

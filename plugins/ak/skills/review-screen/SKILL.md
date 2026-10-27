@@ -40,6 +40,17 @@ every waiver needs its reason checked against the screen plan.
 If any of the first four is missing, say which and review only what exists. A review that
 silently covers less than it appears to is the failure this stage exists to prevent.
 
+The measured facts in the coding record and the test instruction are generated blocks. Check that
+they are current before reading them:
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "<screen>" --only coding --check
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "<screen>" --only test --check
+```
+
+Exit `1` names each stale or missing block: a finding for the stage that writes it, which reruns
+`--write`. Do not rerun it yourself, since the review writes only `Code_Review/`.
+
 For the frontend track, read the latest UI sign-off row (`Test_Instruction/{screen}.md` §4.6). Until
 it is `accepted`, review the backend only and say the frontend waits on the user: the look is their
 decision. Once it is, check that the committed screenshot baselines are the accepted ones, and do

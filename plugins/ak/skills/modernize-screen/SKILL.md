@@ -94,7 +94,9 @@ Gates:
 - On a HIGH gate finding, prompt the user with `examine` / `defer` / `cancel` and wait
 - On MEDIUM or LOW, file a `traceability` row and continue
 - UI sign-off after Stage 4 on a frontend track: the tester returns the sheet's path; ask the user once (`accepted`, or a numbered list of changes naming the states) and wait. Changes go to `ak:frontend-coder` in one batch, then 4b again: a UI round, not a review iteration. Never answer it yourself, and do not start Stage 5 on the frontend before `accepted`
-- Apply the registry and issue-log update gates at the moments defined, and nowhere else
+- Apply the registry and issue-log update gates at the moments defined, and nowhere else. After each status write, rerun `screen_record.py --write --only coding` for the screen: the coding record's status block reads the registry
+
+**Stage 6** is yours and generated. Run `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "<screen>" --ak <AK_RUN_DIR> --only accept --write`, which writes `Final_Acceptance/{screen}.md` from the files; no agent writes it and no role is played. On `fix required` or `test rerun required`, route back without asking. Otherwise show the user the recommendation with the rule that fired, the open findings, and every default with its `if_wrong` (they accept those along with the screen), ask once, and wait. Write their decision, name, date and words in the page's User Decision only after they answer.
 
 **Escalation.** A stage agent that fails the same gate twice is re-dispatched once with `model: opus` and the failure output before you stop and report. A stronger model is the cheap second try; a third failure is a finding for the user, not another retry.
 

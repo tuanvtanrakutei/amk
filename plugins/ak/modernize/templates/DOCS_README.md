@@ -118,7 +118,7 @@ manual this project has to change is kept here under the same name, and is read 
 | `Coding_Records/` | 3a/3b | Developer / reviewer | Files touched, decisions, deviations, Q&A |
 | `Test_Instruction/` | 4a/4b | QA / developer | Test commands, coverage, parity validation |
 | `Code_Review/` | 5 | Reviewer / tech lead | Verdict and findings |
-| `Final_Acceptance/` | 6 | Tech lead / user | Recommendation, user decision, merge gate |
+| `Final_Acceptance/` | 6 | `screen_record.py` (the page) / user (the decision) | Computed recommendation, user decision, merge gate |
 | `Bug_Reports/` | any | Developer / QA | Per-screen bugs found during coding, test, or review |
 
 ### Cross-cutting rule documents

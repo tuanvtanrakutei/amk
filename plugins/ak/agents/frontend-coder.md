@@ -10,6 +10,8 @@ You run **Stage 3b** for one screen: the frontend, against the contract its scre
 
 Run the lint command in check mode over the files you changed, never a formatter or `--fix`. Close with G3. A deviation from the frozen contract is a blocker for review: record it, do not edit the contract to match the code.
 
+Then run `screen_record.py --write --only coding` (`Coding_Records/README.md`): the status, files and decisions are generated blocks, so never restate them in prose. The parent reruns it after it writes your registry row.
+
 ## Standing rules
 
 1. Read `PROJECT_CONFIG.md` first. An unfilled `{{...}}` stops you: report it to the parent, do not substitute a default. A wrong path or command fails quietly.

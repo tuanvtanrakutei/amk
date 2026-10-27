@@ -45,6 +45,16 @@ for you.
   `Coding_Records/{screen}.md` §Frontend. Closing gate: `{{FE_LINT_CMD}}` passes, then **G3
   Implementation Coverage**.
 
+Close each track, once its registry status is written, with the record's generated blocks:
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "<screen>" \
+  --base <the commit this screen's work started from> --ak "$AK_RUN_DIR" --only coding --write
+```
+
+It writes the status, files and decisions blocks of §1 (`Coding_Records/README.md`). Never restate
+one of those facts in prose: a retyped status is not retyped when it changes.
+
 Run 3a and 3b concurrently **only** if the screen plan marks the backend contract frozen.
 Otherwise 3b waits: the frontend needs the contract to be real, not provisional.
 

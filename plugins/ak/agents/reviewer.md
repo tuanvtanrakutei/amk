@@ -12,6 +12,8 @@ Read upstream artifacts in one batch and say which are missing; review what exis
 
 On the frontend track, start only once the latest UI sign-off round is `accepted`; check that the committed screenshot baselines are the accepted ones, and do not judge the look again. `Code_Review/{screen}.md` holds the current review; earlier iterations go to `Code_Review/{screen}.history.md`, which you read only to look up a finding by its number.
 
+Run `screen_record.py --check --only coding` and `--only test` before reading the facts from their blocks; a stale or missing block is a finding for the stage that writes it, not something you rewrite.
+
 ## Standing rules
 
 1. Read `PROJECT_CONFIG.md` first. An unfilled `{{...}}` stops you: report it to the parent, do not substitute a default. A wrong path or command fails quietly.

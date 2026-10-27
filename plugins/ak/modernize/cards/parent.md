@@ -44,12 +44,14 @@ flowchart LR
 | — | — | — | **G4 Verification Evidence**, computed |
 | — UI sign-off (frontend track; the user decides) | `Test_Instruction/` | the sheet from `screen_ui_sheet.py`, a sign-off row in `Test_Instruction/{screen}.md` §4 | Latest round `accepted` by the user; a list of changes goes back to 3b as one batch |
 | 5. Review | `Code_Review/` | `Code_Review/{screen}.md` | Verdict `approved` or `approved with follow-ups`; traceability rows closed |
-| 6. Final acceptance | `Final_Acceptance/` | `Final_Acceptance/{screen}.md` | Recommendation `approve` or `approve with follow-ups`, and `User decision: accepted` |
+| 6. Final acceptance (generated; the user decides) | `Final_Acceptance/` | `Final_Acceptance/{screen}.md`: the page `screen_record.py` writes, and the user's decision | Recommendation `approve` or `approve with follow-ups`, and `User decision: accepted` |
 | — (any stage) | `Bug_Reports/` | `Bug_Reports/{screen}.md` | No gate — filed the moment a single-screen defect is found; an open High-severity entry is a Stage 5 finding |
 
 **Test runs before review** — a reviewer needs test evidence to judge legacy parity. Reviewing on red tests is not reviewing.
 
-**Review is separate from acceptance.** Stage 5 answers "is this correct?"; Stage 6 answers "do we take it?" Those questions have different owners, and merging them produces a reviewer who either rubber-stamps business risk or blocks sound code over a business preference. Stage 6 is a decision gate, not a second technical pass — see `Final_Acceptance/README.md`.
+**Review is separate from acceptance.** Stage 5 answers "is this correct?"; Stage 6 answers "do we take it?" Those questions have different owners, and merging them produces a reviewer who either rubber-stamps business risk or blocks sound code over a business preference. Stage 6 is a decision gate, not a second technical pass: its page is generated from the files and no agent writes it — see `Final_Acceptance/README.md`.
+
+**Measured facts are generated into the records.** A track status, a test count, a rule's state, a G4 finding, a canary, parity, the files changed and the defaults a screen proceeds on are measured by scripts; `screen_record.py` writes them into marked blocks of the coding record, the test instruction and the acceptance page, and `--check` reports a block that no longer matches its inputs. Prose cites a block and never restates it: a number retyped by hand is not retyped when it changes, and a review then spends an iteration on the stale copy.
 
 **The look is signed off before review.** UI sign-off is a decision gate like Stage 6: the user accepts the screen's look from pictures, so requests about the look are batched into UI rounds rather than review iterations, and the reviewer checks the code without re-judging the look. See `FRONTEND_TESTING.md` §UI Sign-Off.
 
@@ -106,7 +108,7 @@ Two real states worth naming. `be_mode: Backfill, fe_mode: Greenfield` — backe
 Run once per screen, before Stage 1. These reads are independent — batch them into a single tool-call message.
 
 1. **Read `PROJECT_CONFIG.md`** and resolve every placeholder used below. If any required value is an unfilled `{{...}}`, stop and ask the user to complete it.
-   - **Check the installed plugin against `{{KIT_VERSION}}`, the lowest version this project runs on** (`version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`). This manual and its siblings are read from the installed plugin, not from a copy in the project, so a plugin update changes them for every screen at once. Equal or newer → name the installed version in the pre-flight line and go on; do not offer to raise `KIT_VERSION`, which would turn every release into a project change. Older → **stop**: the project relies on something that install lacks; name both versions and the update command (`claude plugin update ak@access-modernization-kit`, then restart the agent). A screen whose plan already exists keeps that plan; Stage 1 of a new screen follows the installed manual. The coding record names the installed version (`Coding_Records/README.md` §1), which is how a screen's kit is traced.
+   - **Check the installed plugin against `{{KIT_VERSION}}`, the lowest version this project runs on** (`version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`). This manual and its siblings are read from the installed plugin, not from a copy in the project, so a plugin update changes them for every screen at once. Equal or newer → name the installed version in the pre-flight line and go on; do not offer to raise `KIT_VERSION`, which would turn every release into a project change. Older → **stop**: the project relies on something that install lacks; name both versions and the update command (`claude plugin update ak@access-modernization-kit`, then restart the agent). A screen whose plan already exists keeps that plan; Stage 1 of a new screen follows the installed manual. The coding record's `status` block names the installed version (`Coding_Records/README.md` §1), which is how a screen's kit is traced.
 2. **Look up the screen in `Screens_Registry.md`.** Resolve `screen_key`, `module`, url segment, `status_be`, `status_fe`.
    - Row exists under active screens → use as-is.
    - Row exists under future scope → promote it to active, statuses stay `not_started`.
@@ -240,6 +242,8 @@ Frontend files are a second axis: if two screens share a frontend layout, route 
 
 Gates G1 to G4 also write `traceability` rows — see `TRACEBACK_GATES.md`.
 
+The coding record's `status` block reads the registry, so after a status write at gate 2, 3 or 4 the parent reruns `screen_record.py --write --only coding` for that screen; otherwise the block still shows the status before the write.
+
 **Forbidden:** changing a status without a triggering event; closing an issue row without naming the resolving change or review; two agents writing either file concurrently (the parent queues those writes).
 
 <!-- from MASTER_WORKFLOW.md -->
@@ -288,19 +292,22 @@ Stage 2 — Screen plan:
 Stage 3a — Backend coding:
 - Implement under {{BACKEND_ROOT}} following {{BACKEND_RULES_DOC}} and {{CONVENTIONS_DOC}}.
 - Write Coding_Records/{screen}.md section Backend.
-- Closing gate: {{LINT_CMD}} passes.
+- Closing gate: {{LINT_CMD}} passes. After update gate 2, `screen_record.py --write --only coding`
+  writes the record's status, files and decisions blocks.
 
 Stage 3b — Frontend coding:
 - Implement under {{FRONTEND_ROOT}} following {{FRONTEND_RULES_DOC}} and {{CONVENTIONS_DOC}}.
 - Write Coding_Records/{screen}.md section Frontend.
-- Closing gate: {{FE_LINT_CMD}} passes, then G3 Implementation Coverage (API + UI).
+- Closing gate: {{FE_LINT_CMD}} passes, then G3 Implementation Coverage (API + UI). After update
+  gate 2, `screen_record.py --write --only coding` again.
 
 Stage 4a — Backend test:
 - Follow the agent prompt in Test_Instruction/README.md, section Backend, and the method in `BACKEND_TESTING.md`.
 - Run {{TEST_CMD}}. Respect {{REFERENCE_DB_POLICY}}.
 - Normalize the per-screen artifact folder under {{API_COLLECTION_DIR}} to the registry screen_key
   before writing artifacts, if that directory is in use.
-- Closing gate: tests green, or an explicit blocker with a recorded rerun command.
+- Closing gate: tests green, or an explicit blocker with a recorded rerun command. After G4,
+  `screen_record.py --write --only test` writes the results and evidence blocks from the result files.
 
 Stage 4b — Frontend test:
 - Requires the backend running and Stage 4a green.
@@ -308,7 +315,8 @@ Stage 4b — Frontend test:
 - Compare rendered output against legacy output samples for report and export screens.
 - Screenshot every visible state inside the e2e container (FRONTEND_TESTING.md Visual Baseline),
   then build the sheet with screen_ui_sheet.py and return its path.
-- Closing gate: tests green, or an explicit blocker with a recorded rerun command.
+- Closing gate: tests green, or an explicit blocker with a recorded rerun command. After G4,
+  `screen_record.py --write --only test` again.
 
 UI sign-off (frontend track, after G4):
 - Ask the user once: `accepted`, or a numbered list of changes naming the states. Never answer it.
@@ -319,20 +327,24 @@ Stage 5 — Review:
 - Frontend track: start only once the latest UI round is accepted. Check that the committed
   baselines are the accepted ones; do not judge the look again.
 - Code_Review/{screen}.md holds the current review; earlier iterations go to {screen}.history.md.
+- Run `screen_record.py --check` with `--only coding`, then `--only test`, before reading the facts
+  from the blocks: a stale or missing block is a finding for the stage that writes it.
 - Confirm every open traceability row for this screen; also run the independent coverage
   re-check so a gate omission is caught here.
 - Read Bug_Reports/{screen}.md if it exists. An open High-severity entry is itself a blocker;
   fold Medium/Low entries into the review findings rather than treating them as already handled.
 - Closing gate: verdict approved or approved with follow-ups; no blocker findings.
 
-Stage 6 — Final acceptance:
-- Follow the agent prompt in Final_Acceptance/README.md.
-- Act in two separate roles — product manager on business fit, technical lead on risk. Quote the
-  Stage 5 verdict rather than repeating the review.
-- Re-run `screen_decisions.py` for the screen and list every item that proceeded on a default, with
-  its `if_wrong`: the user is accepting those defaults along with the screen, and should see them
-  named rather than find them in a gap matrix.
-- Leave User decision as pending until the user actually answers. Never fill it in for them.
+Stage 6 — Final acceptance (generated; the user decides):
+- Follow the steps in Final_Acceptance/README.md. The parent runs them; no agent writes the page.
+- `screen_record.py --write --only accept` (with `--ak`) writes Final_Acceptance/{screen}.md from
+  the files: the Stage 5 verdict and open findings, the test results and G4 counts, the latest UI
+  round, the decision items, and the recommendation with the rule that fired.
+- Show the user the recommendation and every item that proceeds on a default, with its `if_wrong`:
+  they accept those defaults along with the screen, and should see them named rather than find them
+  in a gap matrix. Ask once and wait.
+- Leave User decision as pending until the user actually answers. Never fill it in for them; then
+  write their words in the page's User Decision.
 - Closing gate: recommendation approve or approve with follow-ups, and User decision accepted.
 
 Loop rule:
@@ -436,6 +448,7 @@ Step D — Aggregate:
 | A visual comparison fails after UI sign-off | A finding with Playwright's diff image. Never `--update-snapshots` to make it pass; a wanted change of look needs a new sign-off round |
 | The user asks for a UI change after Stage 5 approval | Reopen UI sign-off (3b, 4b, a round); then one diff-only review iteration |
 | Reference data unavailable | Record the parity limitation with a rerun command and continue to Stage 5 with that status visible |
+| `screen_record.py --check` reports a stale or missing block | Rerun `--write` for that file at the stage that writes it; never edit inside a block |
 | Gate HIGH finding | Block; prompt `examine` / `defer` / `cancel` |
 | Gate MEDIUM or LOW finding | Continue; file a `traceability` row; reviewer confirms at Stage 5 |
 | `examine` makes no progress after three rounds | Escalate; only `defer` or `cancel` remain |

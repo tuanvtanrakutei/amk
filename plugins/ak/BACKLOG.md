@@ -12,6 +12,41 @@ that it should now work.
 
 ## Open
 
+### A123 - the records retyped what the scripts measured, and went stale; Stage 6 was prose around facts
+
+**Found 2026-10-26 by the review of a live project's first finished screen.** The coding record said
+parity was missing and review stayed blocked after parity had passed; the test instruction said "NO
+PARITY", "65 passed" and "14 cases" when the reruns showed parity passing, a larger suite and 15
+browser cases. Every stale phrase was a number or a status a script had measured, retyped into prose
+and not retyped when it changed, and fixing them took a review finding and another iteration. Stage 6
+had an agent play product manager and tech lead around what are again facts (the Stage 5 verdict, the
+open follow-ups, the defaults the screen shipped on) before the user's one-word decision.
+
+Changed:
+
+- `modernize/scripts/screen_record.py` writes the measured facts between `<!-- ak:facts NAME -->`
+  markers: in the coding record `status`, `files` (against `--base`) and `decisions`; in the test
+  instruction `results` (per suite, from JUnit), `rules`, `g4`, `canaries` and `parity`; in
+  `Final_Acceptance/{screen}.md` `acceptance`, with a computed recommendation and the rule that fired.
+  Text outside the blocks is never changed. `--check` reports a stale or missing block. A block that
+  differs from a rerun only in the plugin that wrote it is current, so a release does not make every
+  record stale.
+- Templates: a number or a status a script measures lives in its block, and prose points at it. Stage 6
+  is the generated page plus the user's decision, with no PM or tech-lead agent. Its field names are the
+  ones `review_queue.py` reads, so a pending acceptance reaches the queue. The review checklist §3.10
+  requires `--check` to be clean.
+- `MASTER_WORKFLOW.md`, `code-screen`, `test-screen` (results under `Test_Instruction/{screen_key}/`),
+  `review-screen`, `modernize-screen` and the stage agents follow.
+
+Measured on a copy of a live project's docs (read-only on the project): all nine blocks generated;
+backend 47/47 and frontend 21/21, parity 22 same + 2 accepted, five canaries caught. The recommendation
+was `business decision required`, because the screen predates UI sign-off (A121) and has no round.
+
+Not yet done: a review file in the shape before A121 (one findings table per iteration, closures
+recorded in later tables) is read as if every finding of its first table were open, so it needs the
+one-time split into current state and history first. Lint results are not measured by any script and
+stay hand-written. The README index tables of the records still carry hand-typed status columns.
+
 ### A122 - a run met the same environment traps again, and nothing checked the documents it wrote
 
 **Found 2026-10-26/27 on a live project.** Each browser run met the same causes of a failure before
