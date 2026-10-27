@@ -13,6 +13,7 @@ Stage 4b of `MASTER_WORKFLOW.md`. Runs after Stage 4a because it needs a working
 - [Source Of Truth, In Priority Order](#source-of-truth-in-priority-order)
 - [The Three Tiers](#the-three-tiers)
   - [The Rule That Matters Most](#the-rule-that-matters-most)
+- [The Stack Before The Run](#the-stack-before-the-run)
 - [Backend Dependency Pre-Check](#backend-dependency-pre-check)
 - [Mocking Principle](#mocking-principle)
 - [What Every Screen Must Cover](#what-every-screen-must-cover)
@@ -60,6 +61,16 @@ Classify every assertion, then push it as far up the automation ladder as it wil
 This is where most teams quietly lose their test suite. Marking a column-order check as "operator verifies visually" feels reasonable once; after twenty screens it is a hundred manual steps nobody will ever run again, and the column order regresses unnoticed. Parsing a spreadsheet takes a few lines and holds forever.
 
 If a tier-3 case could be answered by parsing a file or asserting a JSON field, it is a tier-2 case that has been misfiled.
+
+<!-- /card -->
+<!-- card: s4b -->
+## The Stack Before The Run
+
+A browser test that fails before it reaches the screen under test reads as a failure of that screen. Three causes of that were found on a live project, and each costs a full run to recognise:
+
+- **A server that has compiled nothing.** A dev server compiles a module when it is first asked for it, so the first browser test after a start waits for the whole compile inside `page.goto` and times out there. The same run passes on the second attempt, which is how it came to be accepted as "flaky". Run `/ak:dev-stack status` first: it requests the page and what the page imports, so the compile happens before the suite starts, and a module that fails to compile is reported there instead of as a timeout. A suite that still needs a second run has a setup problem to fix, not to repeat: give the e2e config a navigation timeout longer than a cold compile, or a global setup that opens the base URL once.
+- **A server serving old code.** On a host whose files reach the container through a bind mount (Docker Desktop on Windows), the dev server may not see an edit and goes on serving what it first compiled. After frontend code changed since the stack started, run `/ak:dev-stack refresh` before the suite; a test that still fails against code that was just fixed is checked against a refreshed server before the code is blamed again.
+- **Container paths through a host shell.** Git Bash on Windows rewrites an argument that looks like a path before `docker exec` receives it, so a container path or `/dev/null` becomes a Windows path (once creating a stray file in the project). Prefix such a command with `MSYS_NO_PATHCONV=1`.
 
 <!-- /card -->
 <!-- card: s4b -->

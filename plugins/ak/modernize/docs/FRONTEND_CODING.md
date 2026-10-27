@@ -63,6 +63,7 @@ One screen owns one directory under `{{FE_PAGE_DIR}}`. Shared pieces move up onl
 - Request and response types live in `{{FE_TYPES_DIR}}` and **mirror the backend contract** in the screen plan. If the backend returns `snake_case`, the type declares `snake_case` — do not silently rename fields in the client, because a renamed field breaks the traceability chain from legacy column to rendered cell.
 - Every function's return type is explicit. No `any` at the boundary; parse or narrow instead.
 - Error shape follows the backend's standard error payload. Do not invent a second error format on the client.
+- **A shared interceptor never turns a failure into a value.** One that resolves a 500 or a network error with `undefined` (or an empty object) makes every call site read "no data" where it should read "failed", and a screen then shows its empty state over an outage. The failure reaches the caller as an error: let the interceptor reject, or have the API function check the status and throw its own. A browser case that answers the screen's request with a 500 must end in the error state.
 
 <!-- /card -->
 <!-- card: s2 s3b s4b s5 -->

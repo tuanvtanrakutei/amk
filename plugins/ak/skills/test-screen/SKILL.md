@@ -41,7 +41,9 @@ report; do not proceed to 4b to produce a greener-looking summary.
   runner's JUnit option (`--junitxml=Test_Instruction/{screen}.junit.xml` for pytest) and keep the file.
   A test must name the rule it proves in its own name or docstring (`BR-ORD-01`), or the next
   stage cannot show it.
-- **Stage 4b** — write §Frontend, then run `{{FE_E2E_TEST_CMD}}` (and `{{FE_UNIT_TEST_CMD}}`
+- **Stage 4b** — first the stack (`FRONTEND_TESTING.md` The Stack Before The Run): `/ak:dev-stack status`
+  warms the frontend, and `/ak:dev-stack refresh` goes first when frontend code changed since the stack
+  started. Write §Frontend, then run `{{FE_E2E_TEST_CMD}}` (and `{{FE_UNIT_TEST_CMD}}`
   if defined), plus the output comparison against the legacy samples. Keep the runner's JUnit result
   here too (Playwright: `--reporter=junit` with `PLAYWRIGHT_JUNIT_OUTPUT_FILE=Test_Instruction/{screen}.frontend.junit.xml`),
   and name the rule a test proves in its title (`BR-ORD-01: ...`), since a result file shows titles, not comments.

@@ -1,5 +1,5 @@
 {
-  "description": "Scope sensor for modernization runs. On an edit it warns when the file is one the run parent owns exclusively, and when a source file exceeds the project's declared line-length limit. It is a sensor: it emits a message, returns no permission decision, and never edits, formats, or creates a file. It deliberately does not run the project lint command - that is a whole-project script, too slow to fire on every edit, and lint remains a stage closing gate.",
+  "description": "Sensors for modernization runs. On an edit, a scope sensor warns when the file is one the run parent owns exclusively, and when a source file exceeds the project's declared line-length limit. At session start, a summary gives the installed plugin version against the project's floor, the screen status counts and the open issue count. When a turn ends, a Stop check runs the validate-docs checks and the screen-plan gate on the registry, issue log, dependency log or screen plans that turn changed, and asks for one more turn when a script would reject them. All of them are silent outside a modernization project, and none of them edits, formats, or creates a file; only the Stop check can ask for one more turn, once. They deliberately do not run the project lint command - that is a whole-project script, too slow to fire on every edit, and lint remains a stage closing gate.",
   "hooks": {
     "PostToolUse": [
       {
@@ -8,6 +8,29 @@
           {
             "type": "command",
             "command": "python \"${CLAUDE_PLUGIN_ROOT}/hooks/scope_sensor.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PLUGIN_ROOT}/hooks/session_context.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PLUGIN_ROOT}/hooks/stop_gate.py\"",
             "timeout": 10
           }
         ]

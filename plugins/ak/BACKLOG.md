@@ -12,6 +12,40 @@ that it should now work.
 
 ## Open
 
+### A122 - a run met the same environment traps again, and nothing checked the documents it wrote
+
+**Found 2026-10-26/27 on a live project.** Each browser run met the same causes of a failure before
+the screen under test was reached, and each cost a full run to recognise: the first run after a
+frontend restart timed out in `page.goto` while the dev server compiled (the second run passed, so it
+was filed as flaky); the dev server on a Windows bind mount served code it had compiled before an
+edit; the shared response interceptor resolved a 500 with `undefined`, so a screen showed its empty
+state over a backend failure; `docker exec` under Git Bash rewrote a container path. Separately,
+nothing stopped a turn from ending on a registry or issue log a script rejects: a row that loses a
+column still renders as a table.
+
+Changed:
+
+- `dev_stack.py`: `up`, `status` and `refresh` end by warming the frontend, which requests the page and
+  walks the imports it names (bounded at 400 files), so the compile is done before the first browser
+  test and a module that does not compile is a `warm FAILED HTTP 5xx for <file>`. New action `refresh`
+  restarts the frontend and runs the same checks. Measured read-only on a live stack: 148 files warmed.
+- `FRONTEND_TESTING.md` §The Stack Before The Run (the three causes above and what to do),
+  `FRONTEND_CODING.md` §3 (a shared interceptor never turns a failure into a value, and a 500 must end
+  in the error state), pre-flight step 9, the `dev-stack` and `test-screen` skills.
+- Hooks (`hooks/hooks.json`): `SessionStart` prints at most eight lines about the project (installed
+  plugin against the project's `KIT_VERSION`, registry counts, open issues) and nothing outside a
+  modernization project; `Stop` runs the registry, issue-log and dependency checks of `validate_docs.py`
+  and the plan check of `screen_scope.py` on the documents changed in the working tree, and asks for one
+  more turn when a script rejects them. Findings in unchanged files and LOW findings are ignored, so a
+  project's backlog of them never blocks a turn. Neither hook edits or creates a file.
+
+Not done: the warm-up shortens the first compile but is not a substitute for the e2e config's own
+navigation timeout; the polling setting for a dev server that misses bind-mount edits (a project's
+`server.watch.usePolling`) is left to the project, because it was not tested here. `refresh` was run
+on a throwaway compose stack (restart, then the checks, then the warm-up), not on a live project's
+stack, whose frontend it would restart. The `Stop` plan check has no test that finds a real G2 finding,
+only the skip when there is no extraction. The `Stop` check does not run `{{LINT_CMD}}` or the tests, which stay stage gates.
+
 ### A121 - the look of a screen was decided one review iteration at a time
 
 **Found 2026-10-27 on a live project's first finished list screen.** It took eleven Stage 5
