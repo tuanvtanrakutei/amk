@@ -12,6 +12,67 @@ that it should now work.
 
 ## Open
 
+### A127 - the repository held a whole copy of the investigation's output that nobody kept current
+
+**Found 2026-10-27 on a live project.** The modernize repository tracked the investigation workspace's
+whole `output/` (17 files, the five phase narratives and three catalogues among them) so teammates without
+the workspace could read it. `AK_RUN_DIR` pointed at the workspace, so the copy was read by nobody, and
+nothing said whether it was current. Of everything extraction writes, the modernize half reads only the
+registers, the matrix, the wireframes and the phase-2 inventory. Phases 1, 3, 4, 5 and the catalogues have
+no reader downstream. The same repository had more than a hundred test-input files under one screen's
+`Test_Instruction/` folder.
+
+Changed:
+
+- `modernize/scripts/sync_extraction.py` copies into the repository (`extraction/` by default) only what
+  the modernize half reads, in the workspace's layout. It records each file's digest and the phase
+  verdicts it measured on the workspace in `extraction.lock.json`. `--check` reports a stale copy. It
+  removes only files it synced. Pre-flight step 5 reads the lock (tier `lock`), and bootstrap's
+  phase-2 gate reads it too, because conformance cannot run on a copy without `input/`.
+- `modernize/scripts/repo_hygiene.py` reports, never changes: `.ak/` not ignored, an extraction copy with no
+  lock, stray files (a Windows device name, backups, zero-byte non-source files), test fixtures inside
+  `docs/`, tracked generated files, and large files. It prints the commands a person can run.
+  `Review_Queue.md` and the decisions index are generated but are owner pages, kept by design.
+- `PROJECT_CONFIG.md` `AK_RUN_DIR`, the bootstrap and investigate skills ("Hand the investigation over":
+  `$ak clean`, sync, owner review).
+
+Measured: synced from a copy of the live workspace, the copy is 10 files (about 772 KB), and
+`screen_decisions.py` and `screen_scope.py` give byte-identical JSON on the copy and on the workspace. On
+the live repository the hygiene report found the `output/` copy (20 files) and 104 fixture files under one
+screen's test folder.
+
+Not done: the live repository was not changed (removing its `output/` copy and moving the fixtures is the
+project's commit). Generated phase narratives (E3), template overrides (E4) and one folder per screen (E6)
+are separate entries.
+
+### A126 - the owner decides, but the decisions were spread over six documents nobody reads
+
+**Found 2026-10-27 reviewing the investigation half.** The owner does not read the phase documents
+(about 285 KB on a live project) or the extracted files; what the owner does is decide. The decisions,
+architecture ones above all, were spread over phase prose, `Decisions.md`, `QuestionList.md`,
+`DecisionQueue.json` and `ARCHITECTURE.md`. The review queue (A111) listed what waits on a person, one line
+each, so deciding still meant opening other files, and it had no notion of an architecture decision.
+
+Changed:
+
+- `modernize/scripts/adr.py` and `templates/ADR_TEMPLATE.md`: one record per architecture decision in
+  `docs/decisions/` (Context, Options with consequences, Recommendation with what changes if it is wrong,
+  Decision, Consequences, evidence ids). `new` can pre-fill from a decision-queue item. `decide` records the
+  owner's words and never invents them. `index` writes the decisions page, and `check` validates.
+- `review_queue.py`: a proposed ADR is an item of kind `architecture`, high when it blocks something. The
+  page gains decision cards, one per high item, with the options, the recommendation or the default the
+  pipeline proceeds on, if wrong, evidence and how to record, each only when its source has it.
+- `skills/owner-review`: between the investigation and the first screen, and whenever decisions pile up. It
+  refreshes the queue, writes an ADR for each decision that shapes more than one screen (with
+  `engineering:architecture` when installed), and presents the cards as numbered questions. It records only
+  what the owner said.
+
+Measured on a copy of a live project's docs: an ADR written and checked, and the page showed its card with
+both options, the recommendation, if wrong and the command to record it.
+
+Not done: no owner has answered from a card yet. Which items deserve an ADR is the agent's judgement under
+the skill's criteria, not computed.
+
 ### A125 - a multi-screen batch was planned and checked by reading prose, and could not run unattended
 
 **Found 2026-10-27 reading the kit after A120-A124.** The batch was described in `MASTER_WORKFLOW.md` and

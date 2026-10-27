@@ -58,7 +58,20 @@ def app_id_of(phase2: Path) -> str:
 
 
 def conformance_gate(root: Path, phase2: Path) -> tuple[str, str]:
-    """`CONFORMS` when the kit's conformance check finds no failure in the Phase 2 document."""
+    """`CONFORMS` when the kit's conformance check finds no failure in the Phase 2 document.
+
+    A copy `sync_extraction.py` made carries the verdict it measured on the workspace in
+    `extraction.lock.json`: conformance cannot be rerun on the copy, which holds no `input/`.
+    """
+    lock = root / "extraction.lock.json"
+    if lock.is_file():
+        try:
+            verdict = (json.loads(lock.read_text(encoding="utf-8")).get("phases") or {}).get("2")
+        except (OSError, json.JSONDecodeError) as exc:
+            return "UNKNOWN", f"{lock.name} cannot be read: {exc}"
+        if verdict == "PUBLISHED":
+            return "CONFORMS", ""
+        return ("FAILS" if verdict == "REJECTED" else "UNKNOWN"), f"{lock.name} records phase 2 as {verdict!r}"
     ak = Path(__file__).resolve().parents[2] / "scripts" / "ak.py"
     if not ak.is_file():
         return "UNKNOWN", f"conformance not available: {ak} not found"
