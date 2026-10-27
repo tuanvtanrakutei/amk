@@ -17,6 +17,13 @@ This script does the assembling, the same way on every project:
   status  the same checks against a running stack
   down    stop the stack; the database volume is kept
 
+Both `up` and `status` check the database itself, not only the backend's health URL: a
+health path that does not touch the database answers while the database is down, and every
+screen then fails with a 500. With a local database the state of its service is read too.
+The override is a second compose file: a command that names only the project's compose file
+(`docker compose -f <compose> start db`) does not see the database service. The compose
+command to use is printed.
+
 The override is written only when git ignores its path, so a developer's database
 password never reaches the repository, and never over a file someone already has.
 The project's own compose file and scripts are not edited.
@@ -43,6 +50,8 @@ FRONTEND_HINTS = ("pnpm", "npm", "yarn", "vite", "next")
 OVERRIDE_NAME = "docker-compose.override.yml"
 DB_SERVICE = "db"
 DB_VOLUME = "dev_db"
+# Opening the default connection is the whole check: it fails the same way a request would.
+DB_PING = "from django.db import connection; connection.ensure_connection(); print('connected')"
 
 
 def run(cmd: list[str], cwd: Path, check: bool = False, timeout: int | None = None) -> subprocess.CompletedProcess:
@@ -147,6 +156,30 @@ def override_for(config: dict, backend: str, env_names: dict[str, str], db_name:
     }
 
 
+def compose_command(compose: Path, override: Path | None) -> list[str]:
+    """The compose command every service command needs: the override is a second file, and a
+    command without it does not know the database service."""
+    files = [compose] + ([override] if override is not None else [])
+    return ["docker", "compose"] + [a for f in files for a in ("-f", str(f))]
+
+
+def service_state(ps_output: str, service: str) -> str:
+    """A service's state from `docker compose ps -a --format "{{.Service}} {{.State}}"`."""
+    for line in ps_output.splitlines():
+        name, _, state = line.strip().partition(" ")
+        if name == service:
+            return state.strip() or "unknown"
+    return "absent"
+
+
+def database_check(base: list[str], backend: str, repo: Path) -> tuple[bool, str]:
+    proc = run(base + ["exec", "-T", backend, "python", "manage.py", "shell", "-c", DB_PING], repo, timeout=120)
+    lines = (proc.stdout + proc.stderr).strip().splitlines()
+    if proc.returncode == 0 and lines and lines[-1].strip() == "connected":
+        return True, "connected"
+    return False, lines[-1].strip() if lines else f"exit {proc.returncode}"
+
+
 def wait_http(url: str, seconds: int) -> tuple[bool, str]:
     deadline, last = time.time() + seconds, ""
     while time.time() < deadline:
@@ -194,8 +227,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"cannot run: no backend service recognised in {compose}")
         return 2
     externals = [n for n, v in (config.get("networks") or {}).items() if v.get("external")]
-    files = [compose] + ([override] if override.is_file() else [])
-    base = ["docker", "compose"] + [a for f in files for a in ("-f", str(f))]
+    base = compose_command(compose, override if override.is_file() else None)
 
     print(f"compose   {compose.relative_to(repo)}")
     print(f"backend   {backend} (port {published_port(config['services'][backend]) or '-'})")
@@ -227,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
             # JSON is YAML, so the override needs no YAML library to write.
             override.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
             print(f"wrote {override.relative_to(repo)} (local {args.db_image}, database {db_name})")
-            base =["docker", "compose", "-f", str(compose), "-f", str(override)]
+            base = compose_command(compose, override)
         proc = run(base + ["up", "-d", "--build"], repo, timeout=3600)
         if proc.returncode != 0:
             print((proc.stderr or proc.stdout).strip()[-1500:])
@@ -245,6 +277,18 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
 
     failed = False
+    if override.is_file():
+        shown = ' '.join(compose_command(compose.relative_to(repo), override.relative_to(repo)))
+        print(f"use       {shown} <command>  (the override holds the database service)")
+        state = service_state(run(base + ["ps", "-a", "--format", "{{.Service}} {{.State}}"], repo).stdout, DB_SERVICE)
+        print(f"database  service {DB_SERVICE} {state}")
+        if state != "running":
+            print(f"          start it with `dev_stack.py up` (or `{shown} up -d {DB_SERVICE}`)")
+            failed = True
+    if not failed:
+        ok, detail = database_check(base, backend, repo)
+        print(f"database  connection from {backend}  {'ok' if ok else 'FAILED'} {detail}")
+        failed |= not ok
     port = published_port(config["services"][backend])
     if port:
         ok, detail = wait_http(f"http://127.0.0.1:{port}/{args.health_path.lstrip('/')}", args.backend_timeout)

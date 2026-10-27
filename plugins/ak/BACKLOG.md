@@ -12,6 +12,23 @@ that it should now work.
 
 ## Open
 
+### A119 - the stack reported healthy while its database was down
+
+**Found 2026-10-27 on a live project.** The local database container had stopped overnight
+(exit 255). `dev_stack.py status` still answered with exit 0, because the backend's health path
+does not touch the database, and every screen failed with a 500. Starting the database with
+`docker compose -f <compose> start db` said "no such service": the override that holds it is a
+second compose file, and a command naming only the project's compose file does not load it.
+
+Changed: `up` and `status` now read the database service's state (when the override is present)
+and open the backend's database connection (`manage.py shell`, `connection.ensure_connection()`);
+either failing is exit 1 with the command that starts it. They print the compose command with
+both files. `templates/PROJECT_CONFIG.md` `DEV_DB` says the same. Tests cover the command and
+the reading of a stopped or missing service.
+
+Not yet done: the gates' `LINT_CMD` and `TEST_CMD` do not run `status` first, so a run started on
+a stopped database still reports its first failures as test failures.
+
 ### A118 - a list flickered on every page change, and five review iterations passed it
 
 **Found 2026-10-26 by the project lead, using a live project's first inquiry screen.** Each
