@@ -12,6 +12,35 @@ that it should now work.
 
 ## Open
 
+### A121 - the look of a screen was decided one review iteration at a time
+
+**Found 2026-10-27 on a live project's first finished list screen.** It took eleven Stage 5
+iterations, each one `approved with follow-ups` and nearly all on how the screen looked: the project
+lead asked for UI changes after seeing it, and every request went through 3b and a full review
+iteration. The review file grew past 100 KB because each iteration appended to it and the next read
+it all. Nobody saw the screen in pictures before the lead did: the reviewer judged a UI from code and
+DOM assertions, and five iterations passed a flicker (A118).
+
+Changed:
+
+- `FRONTEND_TESTING.md` §Visual Baseline: every visible state is screenshotted inside the e2e
+  container (`toHaveScreenshot`), dynamic regions masked. The accepted baseline is what git holds,
+  and `--update-snapshots` never turns a failing comparison green after sign-off.
+- §UI Sign-Off, and a decision gate after G4 in `MASTER_WORKFLOW.md`: `screen_ui_sheet.py` builds a
+  self-contained page with accepted against candidate per state, plus the as-is and to-be as
+  references. The parent asks the user once: `accepted`, or a numbered list of changes. Changes go
+  to 3b in one batch, which makes one UI round, and a UI round is not a review iteration. Stage 5
+  starts on the frontend track only after the latest round is accepted, and the reviewer does not
+  judge the look again. In a batch, the sheets of every screen are asked about once.
+- `Code_Review/{screen}.md` holds the current review only, and earlier iterations go to
+  `{screen}.history.md`. The three-iteration bound counts review-driven iterations only.
+- Templates (Test_Instruction §4.6 sign-off table, Code_Review), test-screen, review-screen,
+  modernize-screen, the tester and reviewer agents, and the group prompt follow. Cards regenerated.
+
+Not yet done: no screen has run a sign-off round. A project keeps its own copies of
+`Test_Instruction/README.md` and `Code_Review/README.md`, which need refreshing from the templates,
+and an existing review file needs splitting into current state and history by hand once.
+
 ### A120 - every stage read every manual, and one context carried the whole pipeline
 
 **Found 2026-10-27 reviewing a live project's first finished screen.** Every modernize skill told

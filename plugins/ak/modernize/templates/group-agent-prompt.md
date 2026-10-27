@@ -34,7 +34,8 @@ renders as a table.
 **Never prompt the user.** On a HIGH gate finding: stop that screen, record the finding
 in the handoff, and move to the next screen. The parent collects HIGH findings from every
 group and asks once. If you ask directly, a ten-screen batch becomes ten interruptions
-and the user stops reading them.
+and the user stops reading them. UI sign-off is the same: at the end of 4b on a frontend
+track, put the sheet's path in the handoff and stop that screen before Stage 5.
 
 **Screens within your group are sequential.** Your group exists because these screens
 share files. Running two of them at once is the thing partitioning was meant to stop.

@@ -40,6 +40,11 @@ every waiver needs its reason checked against the screen plan.
 If any of the first four is missing, say which and review only what exists. A review that
 silently covers less than it appears to is the failure this stage exists to prevent.
 
+For the frontend track, read the latest UI sign-off row (`Test_Instruction/{screen}.md` §4.6). Until
+it is `accepted`, review the backend only and say the frontend waits on the user: the look is their
+decision. Once it is, check that the committed screenshot baselines are the accepted ones, and do
+not judge the look again.
+
 Read the Stage 4 gate G4 findings in `Known_Issues.md` too (`screen_verify.py` computes them from the parity,
 canary and rule-test results). Confirm or adjust each with a recorded reason; none of them is closed by the
 coverage map alone.
@@ -49,6 +54,10 @@ coverage map alone.
 Write `Code_Review/{screen}.md` with findings and one verdict. A blocker sends the screen back
 to Stage 3a; a business-rule ambiguity sends it back to Stage 1 with the business owner, not
 back to coding.
+
+The file holds the current review only. Move the previous iteration's findings table and append
+the changelog row to `Code_Review/{screen}.history.md`; read that file only to look up a finding's
+earlier disposition by its number, since the next iteration would otherwise read every earlier one.
 
 Set `status_be` / `status_fe` to `verified` **only** when this stage approves. `implemented`
 means code exists; `verified` means this review passed. Conflating them is how a project comes

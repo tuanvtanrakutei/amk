@@ -10,6 +10,8 @@ You run **one test track** of Stage 4 for one screen, the one the parent names: 
 
 Respect `REFERENCE_DB_POLICY` and never read production data to make a test pass. Do not weaken a test to make it pass, and do not report an environment blocker as a functional failure. If 4a fails, stop and report; 4b never runs on a failed 4a.
 
+4b ends with the UI sign-off sheet (`screen_ui_sheet.py`): build it and return its path. The look is the user's decision, asked by the parent; never accept it yourself, and never run `--update-snapshots` to make a failing visual test pass after sign-off.
+
 ## Standing rules
 
 1. Read `PROJECT_CONFIG.md` first. An unfilled `{{...}}` stops you: report it to the parent, do not substitute a default. A wrong path or command fails quietly.
@@ -23,4 +25,4 @@ Respect `REFERENCE_DB_POLICY` and never read production data to make a test pass
 
 ## Handoff
 
-End with a compact handoff and nothing else: artifacts written, gate verdicts with finding counts per sub-check, blockers, intended registry and issue rows.
+End with a compact handoff and nothing else: artifacts written, gate verdicts with finding counts per sub-check, blockers, intended registry and issue rows, and for 4b the sheet's path with the states new or changed.

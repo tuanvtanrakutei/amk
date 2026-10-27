@@ -25,7 +25,7 @@ Classify every frontend assertion into one tier and automate everything above ti
 
 | Tier | What it covers | How |
 |---|---|---|
-| **1 — UI and interaction** | Controls exist and are reachable; interactions fire; loading, empty, and error states render; keyboard and focus behavior recorded as preserved actually works | `{{FE_E2E_TEST_CMD}}` against a running backend |
+| **1 — UI and interaction** | Controls exist and are reachable; interactions fire; loading, empty, and error states render; keyboard and focus behavior recorded as preserved actually works; each state's screenshot matches the accepted baseline | `{{FE_E2E_TEST_CMD}}` against a running backend |
 | **2 — Data and output** | Values shown match the API response; grid column order and totals match the plan; a generated file's contents match expectations, verified by **parsing** the file rather than eyeballing it | End-to-end test plus programmatic parsing of the downloaded artifact |
 | **3 — Residual visual** | Print layout, page breaks, pixel-level report appearance — things that only a human comparing against a legacy sample can settle | Manual, with the exact steps and the legacy sample to compare against recorded here |
 
@@ -84,6 +84,9 @@ Workflow — frontend (4b):
    sample to compare against plus the exact steps.
 5. Record every failure as a finding with expected versus actual. Do not weaken an assertion to make
    a test pass; fix the locator, not the expectation.
+6. Screenshot every visible state inside the e2e container, build the UI sign-off sheet, add a
+   row to section 4.6 with decision and by left `pending`, and return the sheet's path. The user
+   decides; never accept the look yourself.
 
 Rules:
 - You are testing, not fixing. If the code deviates from the plan, record it as a finding with root
@@ -200,6 +203,20 @@ Keep this list short. An item here that could be parsed programmatically belongs
 {{FE_E2E_TEST_CMD}}
 ```
 
+### 4.6 UI Sign-Off
+
+One row per round. Only the user fills `Decision` and `By`; the look of a screen is their call,
+so the tester writes the row with both `pending`. The sheet itself is not kept here: it embeds
+every picture and the local paths of its references, so it is written under the e2e run's output
+folder, which is not committed, and the round's pictures are in git once they are accepted.
+`Accepted in commit` names the commit that adds them.
+
+| Round | Date | States new / changed | Accepted in commit | Decision | By |
+|---|---|---|---|---|---|
+
+Decision is `accepted`, or the user's numbered list of changes naming the states. Stage 5 does not
+start on the frontend track until the latest round is `accepted`.
+
 ## 5. Legacy Parity Comparison
 
 The same parameter set run against the legacy application, and what differed.
@@ -228,7 +245,7 @@ Anything affecting more than one screen is promoted to `Known_Issues.md`; note t
 
 1. Record the exact command, not a paraphrase. The reviewer reruns it.
 2. A rule with no test is written down, never omitted. An invisible gap is worse than a known one.
-3. Never weaken an assertion to turn a test green. Fix the selector or the setup; if the expectation was wrong, that is a screen-plan correction.
+3. Never weaken an assertion to turn a test green. Fix the selector or the setup; if the expectation was wrong, that is a screen-plan correction. After UI sign-off, regenerating a screenshot baseline with `--update-snapshots` is the same thing.
 4. Distinguish an environment blocker from a functional failure. Conflating them makes the test signal useless.
 5. Keep tier 3 minimal and justify each entry.
 6. Update the index table when adding a file.

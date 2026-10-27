@@ -93,6 +93,7 @@ Gates:
 - G1 after Stage 1, G2 after Stage 2, G3 after Stage 3b, G4 after Stage 4 (the `test-screen` skill runs it)
 - On a HIGH gate finding, prompt the user with `examine` / `defer` / `cancel` and wait
 - On MEDIUM or LOW, file a `traceability` row and continue
+- UI sign-off after Stage 4 on a frontend track: the tester returns the sheet's path; ask the user once (`accepted`, or a numbered list of changes naming the states) and wait. Changes go to `ak:frontend-coder` in one batch, then 4b again: a UI round, not a review iteration. Never answer it yourself, and do not start Stage 5 on the frontend before `accepted`
 - Apply the registry and issue-log update gates at the moments defined, and nowhere else
 
 **Escalation.** A stage agent that fails the same gate twice is re-dispatched once with `model: opus` and the failure output before you stop and report. A stronger model is the cheap second try; a third failure is a finding for the user, not another retry.
@@ -109,7 +110,7 @@ Do not improvise the orchestration — it is encoded:
 2. Write one envelope per group from `templates/group-task-envelope.json`, filling `write_paths` with **only** that group's artifacts and code directories. `Screens_Registry.md` and `Known_Issues.md` never appear in a group's `write_paths`.
 3. Dispatch each group agent with `templates/group-agent-prompt.md` plus its envelope. Group agents read the stage cards, as above, not the full manuals.
 4. Collect the per-screen handoffs. Write the `intended_registry_row` and `intended_issue_rows` yourself — an intended row is a request, not a record.
-5. Collect HIGH findings from every group and prompt the user **once** with a numbered list, then dispatch the decisions back.
+5. Collect HIGH findings from every group and prompt the user **once** with a numbered list, then dispatch the decisions back. Collect the UI sign-off sheets the same way: one question for the batch, one numbered section per screen.
 
 `MASTER_WORKFLOW.md` §"Multi-Screen Batch" remains the explanation of why. On a conflict, that document wins and the JSON is the bug.
 

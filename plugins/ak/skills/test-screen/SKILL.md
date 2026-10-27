@@ -45,6 +45,18 @@ report; do not proceed to 4b to produce a greener-looking summary.
   if defined), plus the output comparison against the legacy samples. Keep the runner's JUnit result
   here too (Playwright: `--reporter=junit` with `PLAYWRIGHT_JUNIT_OUTPUT_FILE=Test_Instruction/{screen}.frontend.junit.xml`),
   and name the rule a test proves in its title (`BR-ORD-01: ...`), since a result file shows titles, not comments.
+  4b ends with the visual run (`FRONTEND_TESTING.md` Visual Baseline): every visible state photographed
+  inside the e2e container. Write candidates with `--update-snapshots` only when the screen has no
+  accepted baseline yet or the parent sent a UI round; otherwise a failed comparison is a finding, never
+  a reason to regenerate. Then build the sheet:
+
+  ```bash
+  python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_ui_sheet.py" --screen "<screen>" --shots <snapshot dir> [--ref as-is=<screenshot>] [--ref to-be=<wireframe.html#anchor>] --out <e2e output dir>/ui-signoff/{screen_key}-round-N.html
+  ```
+
+  Add the round's row to §4.6 with decision and by `pending`, and return the sheet's path. The parent
+  (you, when this skill runs alone) asks the user once: `accepted`, or a numbered list of changes naming
+  the states. Never answer it. A sheet with every state unchanged needs no round.
 - **Close Stage 4** with the evidence and gate G4 (the section after the next one). Stage 4 is
   not done, and `Backend: pass` is not written in the header, until G4 has run.
 
@@ -187,4 +199,5 @@ a finding. G4 reads the files and runs nothing, so run steps 1 to 3 after the la
   rule that was waived, G4 says to drop the waiver.
 
 Report the real numbers, the baseline, every skipped case with its reason, and the G4 findings.
-End with the next step and offer to run it: `/ak:review-screen <screen>` once G4 has no open HIGH.
+End with the next step and offer to run it: `/ak:review-screen <screen>` once G4 has no open HIGH
+and, for a frontend track, the latest UI round is `accepted`.

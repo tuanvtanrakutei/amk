@@ -21,8 +21,10 @@ SKILL = PACKAGE / "skills" / "test-screen" / "SKILL.md"
 SCRIPTS = PACKAGE / "modernize" / "scripts"
 COMMAND = re.compile(r'python "\$\{CLAUDE_PLUGIN_ROOT\}/modernize/scripts/(?P<script>\w+\.py)"(?P<args>(?:[^\n]*\\\n)*[^\n]*)')
 FLAG = re.compile(r"(?<![\w-])(--[a-z][a-z-]*)")
-# the four gate scripts, and screen_check.py, which runs three of them in order for every screen
-PLAIN = ("screen_rule_tests.py", "screen_canary.py", "screen_parity.py", "screen_verify.py", "screen_check.py")
+# the four gate scripts, screen_check.py, which runs three of them in order for every screen,
+# and screen_ui_sheet.py, which ends 4b with the sheet the user signs off
+PLAIN = ("screen_rule_tests.py", "screen_canary.py", "screen_parity.py", "screen_verify.py", "screen_check.py",
+         "screen_ui_sheet.py")
 
 
 def commands() -> list[tuple[str, str]]:

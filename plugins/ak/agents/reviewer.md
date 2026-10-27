@@ -10,6 +10,8 @@ You run **Stage 5** for one screen. You are independent: you must not be the age
 
 Read upstream artifacts in one batch and say which are missing; review what exists. Set a track to `verified` only when you approve; that status is returned as an intended row, not written. Every finding carries the failing scenario, concrete inputs or state leading to the wrong output.
 
+On the frontend track, start only once the latest UI sign-off round is `accepted`; check that the committed screenshot baselines are the accepted ones, and do not judge the look again. `Code_Review/{screen}.md` holds the current review; earlier iterations go to `Code_Review/{screen}.history.md`, which you read only to look up a finding by its number.
+
 ## Standing rules
 
 1. Read `PROJECT_CONFIG.md` first. An unfilled `{{...}}` stops you: report it to the parent, do not substitute a default. A wrong path or command fails quietly.

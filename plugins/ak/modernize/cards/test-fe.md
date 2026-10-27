@@ -20,7 +20,10 @@ flowchart LR
     G3 --> S4a["4a Backend<br/>test"]
     S4a --> S4b["4b Frontend<br/>test"]
     S4b --> G4{{"G4<br/>Verification"}}
-    G4 --> S5["Stage 5<br/>Review"]
+    G4 --> UI{"UI sign-off<br/>(user, frontend)"}
+    UI -->|changes| S3b
+    UI -->|accepted| S5["Stage 5<br/>Review"]
+    G4 -->|backend only| S5
     S5 -->|blocker| S3a
     S5 -->|approved| S6["Stage 6<br/>Final Acceptance"]
     S6 -->|fix required| S3a
@@ -37,8 +40,9 @@ flowchart LR
 | 3b. Frontend coding | `Coding_Records/` + `{{FRONTEND_ROOT}}` | code + `Coding_Records/{screen}.md` §Frontend | `{{FE_LINT_CMD}}` passes |
 | — | — | — | **G3 Implementation Coverage** (API + UI) |
 | 4a. Backend test | `Test_Instruction/` | `Test_Instruction/{screen}.md` §Backend + test run | Backend tests green, or blocker recorded with rerun command |
-| 4b. Frontend test | `Test_Instruction/` | `Test_Instruction/{screen}.md` §Frontend + E2E run | Frontend tests green, or blocker recorded with rerun command |
+| 4b. Frontend test | `Test_Instruction/` | `Test_Instruction/{screen}.md` §Frontend + E2E run | Frontend tests green, or blocker recorded with rerun command; state screenshots taken in the e2e container and the UI sign-off sheet built |
 | — | — | — | **G4 Verification Evidence**, computed |
+| — UI sign-off (frontend track; the user decides) | `Test_Instruction/` | the sheet from `screen_ui_sheet.py`, a sign-off row in `Test_Instruction/{screen}.md` §4 | Latest round `accepted` by the user; a list of changes goes back to 3b as one batch |
 | 5. Review | `Code_Review/` | `Code_Review/{screen}.md` | Verdict `approved` or `approved with follow-ups`; traceability rows closed |
 | 6. Final acceptance | `Final_Acceptance/` | `Final_Acceptance/{screen}.md` | Recommendation `approve` or `approve with follow-ups`, and `User decision: accepted` |
 | — (any stage) | `Bug_Reports/` | `Bug_Reports/{screen}.md` | No gate — filed the moment a single-screen defect is found; an open High-severity entry is a Stage 5 finding |
@@ -46,6 +50,8 @@ flowchart LR
 **Test runs before review** — a reviewer needs test evidence to judge legacy parity. Reviewing on red tests is not reviewing.
 
 **Review is separate from acceptance.** Stage 5 answers "is this correct?"; Stage 6 answers "do we take it?" Those questions have different owners, and merging them produces a reviewer who either rubber-stamps business risk or blocks sound code over a business preference. Stage 6 is a decision gate, not a second technical pass — see `Final_Acceptance/README.md`.
+
+**The look is signed off before review.** UI sign-off is a decision gate like Stage 6: the user accepts the screen's look from pictures, so requests about the look are batched into UI rounds rather than review iterations, and the reviewer checks the code without re-judging the look. See `FRONTEND_TESTING.md` §UI Sign-Off.
 
 **Coverage gates** catch drift between stages. Full specification in `TRACEBACK_GATES.md`.
 
@@ -208,10 +214,19 @@ Stage 4b — Frontend test:
 - Requires the backend running and Stage 4a green.
 - Run {{FE_E2E_TEST_CMD}} (and {{FE_UNIT_TEST_CMD}} if defined).
 - Compare rendered output against legacy output samples for report and export screens.
+- Screenshot every visible state inside the e2e container (FRONTEND_TESTING.md Visual Baseline),
+  then build the sheet with screen_ui_sheet.py and return its path.
 - Closing gate: tests green, or an explicit blocker with a recorded rerun command.
+
+UI sign-off (frontend track, after G4):
+- Ask the user once: `accepted`, or a numbered list of changes naming the states. Never answer it.
+- Changes go back to 3b in one batch, then 4b and a new sheet: a UI round, not a review iteration.
 
 Stage 5 — Review:
 - Follow the agent prompt in Code_Review/README.md. Cover backend and frontend.
+- Frontend track: start only once the latest UI round is accepted. Check that the committed
+  baselines are the accepted ones; do not judge the look again.
+- Code_Review/{screen}.md holds the current review; earlier iterations go to {screen}.history.md.
 - Confirm every open traceability row for this screen; also run the independent coverage
   re-check so a gate omission is caught here.
 - Read Bug_Reports/{screen}.md if it exists. An open High-severity entry is itself a blocker;
@@ -234,6 +249,8 @@ Loop rule:
 - A business-rule or design-level blocker stops the run; ask before editing the Stage 2 artifact.
 - A Stage 6 `fix required` returns to Stage 3; `test rerun required` returns to Stage 4; a business
   decision stops the run and goes to the user.
+- A request about the look after Stage 5 approval reopens UI sign-off (3b, 4b, a round), then one
+  diff-only review iteration.
 
 Reporting:
 - After each stage, post one paragraph: what was produced, closing gate result with gate finding
@@ -254,8 +271,9 @@ Reporting:
 | 3a | Stages 1–2, `{{BACKEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}`, `{{TABLE_MAP_DOC}}`, prior gate rows | Code under `{{BACKEND_ROOT}}`, `Coding_Records/{screen}.md` §Backend |
 | 3b | Stages 1–2, `{{FRONTEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}`, backend contract, prior gate rows | Code under `{{FRONTEND_ROOT}}`, `Coding_Records/{screen}.md` §Frontend |
 | 4a | Stages 1–3, reference data per `{{REFERENCE_DB_POLICY}}` | `Test_Instruction/{screen}.md` §Backend, test output, API collection artifacts |
-| 4b | Stages 1–3, running backend, legacy output samples | `Test_Instruction/{screen}.md` §Frontend, E2E results, visual comparison notes |
-| 5 | All upstream artifacts, code, test output, all traceability rows for the screen | `Code_Review/{screen}.md`, registry status, issue-row closures |
+| 4b | Stages 1–3, running backend, legacy output samples, the accepted screenshot baselines in git | `Test_Instruction/{screen}.md` §Frontend, E2E results, visual comparison notes, candidate screenshots, the UI sign-off sheet |
+| UI sign-off | The sheet | The round's row in `Test_Instruction/{screen}.md` §4 (decision and by from the user only); on `accepted`, the candidates committed as the baseline |
+| 5 | All upstream artifacts, code, test output, the latest UI sign-off row, all traceability rows for the screen | `Code_Review/{screen}.md` (current state), `Code_Review/{screen}.history.md` (append), registry status, issue-row closures |
 | 6 | All four upstream artifacts, especially the Stage 5 verdict | `Final_Acceptance/{screen}.md` and its index row. **Not** the registry — `verified` is granted at Stage 5 |
 
 <!-- from MASTER_WORKFLOW.md -->
@@ -278,6 +296,8 @@ Reporting:
 | Stage 4a tests red | Fix in 3a, re-run 4a |
 | Stage 4b requires a backend that is not running | Stop 4b, report the blocker; 4a green is a prerequisite |
 | Stage 4b E2E flaky | Re-run once; if still failing, record as a blocker with the exact command rather than weakening the assertion |
+| A visual comparison fails after UI sign-off | A finding with Playwright's diff image. Never `--update-snapshots` to make it pass; a wanted change of look needs a new sign-off round |
+| The user asks for a UI change after Stage 5 approval | Reopen UI sign-off (3b, 4b, a round); then one diff-only review iteration |
 | Reference data unavailable | Record the parity limitation with a rerun command and continue to Stage 5 with that status visible |
 | Gate HIGH finding | Block; prompt `examine` / `defer` / `cancel` |
 | Gate MEDIUM or LOW finding | Continue; file a `traceability` row; reviewer confirms at Stage 5 |
@@ -813,6 +833,22 @@ Derive the case list from the screen plan's control inventory and interaction ta
 - **Transitions, not only end states**: hold back the response of a page change (and of every other reload of data on screen) and assert what is shown while it is pending — the previous rows, the busy marker, no loading line. A test that waits for the new page and checks it passes just as well on a table that flickered on the way. Check the case fails against a hook that empties the rows while fetching.
 - **Legacy parity behaviors** the screen plan marked preserved: keyboard navigation, focus order, locked versus disabled fields, message wording.
 - **Output path**: for a report or export screen, the request fires with the right parameters, and the returned artifact's content matches the legacy baseline.
+- **State screenshots**: a picture of every visible state, compared with the accepted one (Visual Baseline below).
+
+<!-- from FRONTEND_TESTING.md -->
+> Source: FRONTEND_TESTING.md § Visual Baseline
+
+## Visual Baseline
+
+An assertion on the DOM passes on a screen that looks wrong, and a screen judged only from code and DOM assertions is first seen in pictures by the person who has to accept it. So the end-to-end spec also photographs the screen and compares the pictures with the accepted ones.
+
+- **What is captured.** `toHaveScreenshot` of the screen in each visible state: first load with data, empty result, error, refreshing (the response held back, as in the transition case above), and each dialog or panel the plan's interaction table opens. One file per state, `<screen_key>-<state>.png`.
+- **Only inside the end-to-end container**, the image `{{FE_E2E_TEST_CMD}}` runs in. Fonts and rendering differ per host, so a baseline made on one host fails on every other.
+- **Stable input.** Mask the regions that change by themselves (today's date, a timestamp, a clock), and take the data from the fixtures the UI tier already uses.
+- **Candidates and baseline.** `{{FE_E2E_TEST_CMD}}` with Playwright's `--update-snapshots` writes candidates into the working tree. The accepted baseline is what git holds: a candidate becomes one only when UI sign-off accepts it and it is committed with the screen's code.
+- **Never to turn a test green.** After sign-off, do not run `--update-snapshots` to make a failing visual test pass; that is the visual form of weakening an assertion. A visual change after sign-off needs a new sign-off round.
+- **Cases and findings.** Visual cases are UI-tier cases (`TC-{SCREEN}-UI-NN`). A failed comparison is a finding, with the diff image Playwright writes as its actual.
+- **For the coder.** Each state must settle and hold still: no animation still running once it is shown, and a region that changes by itself is an element of its own, so the test can mask it without masking its neighbours.
 
 <!-- from FRONTEND_TESTING.md -->
 > Source: FRONTEND_TESTING.md § Recording Results
@@ -828,11 +864,26 @@ If the team also wants a spreadsheet view for QA, generate it **from** that sect
 Every finding carries: case id, expected, actual, root cause where known, impact, and suggested fix. A finding without an expected-versus-actual pair is an opinion.
 
 <!-- from FRONTEND_TESTING.md -->
+> Source: FRONTEND_TESTING.md § UI Sign-Off
+
+## UI Sign-Off
+
+How a screen looks is a decision for a person, the project lead's call, so no agent approves it. Asked once per round from pictures, it costs one answer; found by the user after review, each request about the look costs a coding pass and a full review iteration.
+
+1. Once the suite has run and written its candidates, the tester builds the sheet with `screen_ui_sheet.py`: per state, the accepted picture (what git holds) beside the candidate, marked new, changed, unchanged or removed, with the as-is screenshot or the to-be wireframe as references when the screen has them. The sheet goes under the e2e run's output folder, never into the documentation: it embeds every picture and the local paths of its references. The tester returns the sheet's path and the states that are new or changed, and stops there.
+2. The parent asks the user once: reply `accepted`, or a numbered list of changes naming the states.
+3. Changes go back to Stage 3b all in one batch, then 4b runs again and a new sheet shows accepted against candidate per state. That is one **UI round**, recorded in `Test_Instruction/{screen}.md` §4. Rounds are the user's loop, with no limit; they are not Stage 5 iterations.
+4. On `accepted`, the candidates are committed with the screen's code, and the sign-off row names the round and the states accepted.
+
+When every state is unchanged against the accepted baseline there is nothing to sign off, and no round is opened. The tester never answers the question and never fills in the decision; neither does the parent. A screen in Backfill mode gets one round on its current look. A request about the look after Stage 5 approval reopens sign-off (3b, 4b, a round), followed by one diff-only review iteration.
+
+<!-- from FRONTEND_TESTING.md -->
 > Source: FRONTEND_TESTING.md § Relationship To The Pipeline
 
 ## Relationship To The Pipeline
 
 - Runs as Stage 4b, after Stage 4a is green.
+- Ends, for a frontend track, with UI sign-off: Stage 5 does not start before the latest round is `accepted`, and the reviewer checks that the committed baselines are the accepted ones without judging the look again.
 - Its results are one of the inputs the Stage 5 reviewer checks, alongside the backend test results.
 - It does not set `status_fe` — only a Stage 5 approval does that.
 - Findings that affect more than one screen are promoted to `Known_Issues.md`.
