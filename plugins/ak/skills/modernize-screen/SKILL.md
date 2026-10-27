@@ -104,19 +104,16 @@ Gates:
 
 ### Multiple screens
 
-Partition by `module`, treating screens that share a frontend layout, route group, or store as the same group. One background agent per group; screens within a group run sequentially.
+Do not improvise the orchestration: it is code. `${CLAUDE_PLUGIN_ROOT}` is the plugin root, and `<batch>` is the folder the plan names (`.ak/batches/<id>/`, which git must ignore).
 
-Do not improvise the orchestration — it is encoded:
-
-1. Read `orchestration/parallelism.json` for the partition rules and `orchestration/roles.json` for who may write what and who may prompt.
-2. Write one envelope per group from `templates/group-task-envelope.json`, filling `write_paths` with **only** that group's artifacts and code directories. `Screens_Registry.md` and `Known_Issues.md` never appear in a group's `write_paths`.
-3. Dispatch each group agent with `templates/group-agent-prompt.md` plus its envelope. Group agents read the stage cards, as above, not the full manuals.
-4. Collect the per-screen handoffs. Write the `intended_registry_row` and `intended_issue_rows` yourself — an intended row is a request, not a record.
-5. Collect HIGH findings from every group and prompt the user **once** with a numbered list, then dispatch the decisions back. Collect the UI sign-off sheets the same way: one question for the batch, one numbered section per screen.
+1. **Plan.** Run `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/plan_batch.py" --repo . --docs <docs dir> --screens "<screen>,<screen>"`. It resolves each screen against the registry, holds the ones that cannot run and says why (unregistered, blocked, an open blocker row, already verified: pass `--refresh` to refresh one), partitions the rest by `module`, and writes `batch.json` and one envelope per group. Screens that share a frontend layout, route group or store belong in one group, and the registry does not say which: ask the user, or read the code, and pass `--same-group "<screen>,<screen>"`; never guess. A held screen that is only unregistered goes through Agent-Assisted Registration, then plan again. A group's write scope is the module's backend and frontend folders from `PROJECT_CONFIG.md`; a project whose stages also write elsewhere (an end-to-end suite and its snapshot folder, shared constants) names those with `--extra-write` or an optional `GROUP_EXTRA_WRITE_PATHS` row, `{module}` and `{screen_key}` filled in, or a correct group is reported as having written outside its scope. Report the plan to the user before any stage runs.
+2. **Execute.** A group runs Stages 1 to 4b, one screen after another, and stops: Stage 5 is a fresh reviewer's, after the user's UI sign-off, and Stage 6 is yours. Either dispatch each group as an agent with `templates/group-agent-prompt.md` plus its envelope, or, for a batch nobody watches, run `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/run_batch.py" --batch <batch>`, which runs each group as a headless session (`--dry-run` first: it prints every command and the budgets). A headless session costs about $0.15 before it does any work and `--model sonnet` is its default; judge a run from `run.json`, never from an exit code. Group agents read the stage cards, as above, not the full manuals, and the test commands of 4a and 4b run through `stack_lock.py` so two groups never share the stack's test database at once.
+3. **Collect.** Run `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/collect_batch.py" --batch <batch> --repo . --write`. It reads every handoff, checks each against its group's `write_paths` and the working tree against all of them, and writes `report.md`: blockers first, then the numbered HIGH findings, the UI sign-off sheets, and the intended registry and issue rows.
+4. **Decide once.** Prompt the user **once** with the report's numbered HIGH findings, and once with the UI sign-off sheets (one numbered section per screen), then dispatch the decisions back. Subagents never prompt the user.
+5. **Write the shared files yourself.** Write the intended registry and issue rows from the report at the update gates; an intended row is a request, not a record. Never let two agents write the registry or the issue log at the same time.
+6. **Review and accept.** After sign-off, send each green screen's Stage 5 to a fresh `ak:reviewer`, then Stage 6 as for a single screen.
 
 `MASTER_WORKFLOW.md` §"Multi-Screen Batch" remains the explanation of why. On a conflict, that document wins and the JSON is the bug.
-
-Collect HIGH gate findings from subagents and prompt the user **once**, consolidated, then dispatch the decisions back. Subagents never prompt the user directly. Never let two agents write the registry or the issue log at the same time — queue those writes here.
 
 ## Step 6 — Report
 

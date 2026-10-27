@@ -428,49 +428,49 @@ Reporting:
 
 For more than one screen in a single command, partition by module before doing any stage work.
 
-This section explains the intent. The orchestration itself is **encoded**, so it is applied
-the same way on every run rather than re-derived from the prose below:
+This section explains the intent. The orchestration is **encoded**, so it is applied the same way on every run rather than re-derived from the prose below:
 
-| Asset | What it fixes |
+| Asset | What it does |
 |---|---|
-| `orchestration/roles.json` | who may write what, and who may prompt the user |
-| `orchestration/parallelism.json` | the rules in "Parallelism Rules" as data an orchestrator reads |
-| `templates/group-task-envelope.json` | one envelope per group; `write_paths` is the agent's scope |
+| `scripts/plan_batch.py` | resolves the screens against the registry, holds the ones that cannot run (unregistered, blocked, an open blocker row, already verified), partitions the rest by module, and writes `batch.json` and one envelope per group |
+| `orchestration/roles.json`, `orchestration/parallelism.json` | who may write what and who may prompt the user; the rules in "Parallelism Rules" as data |
 | `templates/group-agent-prompt.md` | the group agent's standing instructions |
+| `scripts/stack_lock.py` | one lock around the Stage 4 test commands, so two groups never run a suite in the shared backend container at once |
+| `scripts/collect_batch.py` | reads every handoff, checks each against its group's `write_paths` (and the working tree's real changes against all of them), and writes one report: blockers, the numbered HIGH findings, the UI sign-off sheets, the intended registry and issue rows |
+| `scripts/run_batch.py` | runs each group as a headless `claude -p` session, for a batch nobody is watching, and judges each run from its JSON result |
 
-The mechanism that matters is `write_paths`. A group agent's scope is **data the parent
-controls**, not a paragraph the agent has to remember — and a path outside it produces a
-BLOCKED report rather than a decision the agent makes for itself. Shared-file writes
-(`Screens_Registry.md`, `Known_Issues.md`) are returned to the parent as *intended* rows
-and are not true until the parent writes them.
+The mechanism that matters is `write_paths`. A group agent's scope is **data the parent controls**, not a paragraph the agent has to remember, and a path outside it produces a BLOCKED report rather than a decision the agent makes for itself. It is also **checked after the fact**: an agent's report of what it wrote is not evidence, so `collect_batch.py --repo` compares the working tree with the union of every group's paths. Shared-file writes (`Screens_Registry.md`, `Known_Issues.md`) are returned to the parent as *intended* rows and are not true until the parent writes them.
 
-If this document and `parallelism.json` ever disagree, this document wins and the JSON is
-the bug.
+A group runs Stages 1 to 4b and stops. Stage 5 goes to a fresh reviewer after the user's UI sign-off, and Stage 6 is the parent's, so neither is in a group's envelope: a group that coded a screen does not review it, and a frontend track waits on a person before review. The groups share one checkout and one docker stack, and the stack's test database is shared too, so the test commands of Stages 4a and 4b run through `stack_lock.py` and two suites never overlap; coding and planning stay parallel.
+
+If this document and `parallelism.json` ever disagree, this document wins and the JSON is the bug.
 
 ```text
 Please run the multi-screen modernization pipeline for: [{screen_1}, {screen_2}, ...]
 
-Step A — Resolve and partition:
-1. Resolve every screen against Screens_Registry.md. Register missing ones first.
-2. Partition into groups keyed by module, treating shared frontend layout or store as the same group.
-3. Report the partition to the user before starting any stage.
+Step A — Plan:
+1. Run plan_batch.py with the screens. A screen it holds is reported with its reason; an unregistered one
+   goes through Agent-Assisted Registration first, and the batch is planned again.
+2. Screens that share a frontend layout, route group or store are one group: the registry does not say
+   which, so declare them with --same-group. Never guess.
+3. Report the plan (groups, order, modes, held screens) to the user before starting any stage.
 
 Step B — Execute:
-1. One background agent per group; screens within a group run sequentially.
+1. One agent per group, or one headless session per group (run_batch.py); screens within a group run sequentially.
 2. Never write to the same backend or frontend directory from two agents at once.
 3. Never edit Screens_Registry.md or Known_Issues.md concurrently — queue those writes in the parent.
 
-Step C — Gate findings:
-- Subagents do NOT prompt the user directly on a HIGH gate finding. Each pauses and reports to the
-  parent. The parent collects HIGH findings across all groups and prompts once with a numbered list,
-  then dispatches the decisions back. This avoids fragmented prompts across many screens.
+Step C — Collect:
+- Run collect_batch.py. Subagents do NOT prompt the user on a HIGH gate finding: each stops that screen and
+  reports it. The parent asks once with the report's numbered list, then dispatches the decisions back.
 - UI sign-off is collected the same way: the parent gathers every screen's sheet and asks once,
   one numbered section per screen.
+- The parent writes the intended registry and issue rows, once, after the report.
 
-Step D — Aggregate:
-1. Wait for all groups. A failure in one group does not stop the others.
-2. Report one row per screen: artifacts, verdict, open follow-ups, group.
-3. List blockers first and state whether the green screens can proceed independently.
+Step D — Review and accept:
+1. A group failure does not stop the others. The report lists blockers first and says whether the green
+   screens can proceed independently.
+2. After sign-off, Stage 5 for each green screen goes to a fresh reviewer; Stage 6 is the parent's.
 ```
 
 <!-- /card -->

@@ -14,12 +14,13 @@
       "prohibitions": [
         "Do not perform stage work for a screen a group agent owns; dispatch it.",
         "Do not prompt the user per group. Collect HIGH findings across all groups and prompt once with a numbered list.",
-        "Do not stop the remaining groups when one group fails."
+        "Do not stop the remaining groups when one group fails.",
+        "Never take a group's report of what it wrote as evidence: run collect_batch.py with --repo."
       ]
     },
     {
       "id": "screen_group",
-      "purpose": "Run the full per-screen pipeline for every screen in one module group, sequentially, writing only that group's artifacts and code.",
+      "purpose": "Run Stages 1 to 4b of the per-screen pipeline for every screen in one module group, sequentially, writing only that group's artifacts and code, and stop: Stage 5 is a fresh reviewer's after the user's UI sign-off, and Stage 6 is the parent's.",
       "runs_in_parallel": true,
       "may_prompt_user": false,
       "allowed_writes": [
@@ -37,7 +38,9 @@
         "Never prompt the user. On a HIGH gate finding, pause and report to the parent.",
         "Never write under a backend or frontend directory belonging to another group.",
         "Never widen your own write scope. A needed path outside the allowlist is a BLOCKED report, not a decision you make.",
-        "Never run a formatter or any --fix flag over a whole change list. Lint in check mode and report; a formatter run over an entire diff once reformatted seven files belonging to other people's work in progress."
+        "Never run a formatter or any --fix flag over a whole change list. Lint in check mode and report; a formatter run over an entire diff once reformatted seven files belonging to other people's work in progress.",
+        "Never run Stage 5 or Stage 6 for a screen you coded.",
+        "Never run a Stage 4 test command outside the stack lock: groups share one backend container and its test database."
       ]
     }
   ]

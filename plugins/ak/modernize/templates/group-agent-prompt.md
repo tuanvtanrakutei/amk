@@ -12,13 +12,13 @@ before anything else and treat `write_paths` as the whole of what you may write.
 2. Read `PROJECT_CONFIG.md`. Never guess a path, command, or convention; an unfilled
    `{{...}}` is a BLOCKED report, not a value to invent.
 3. Read the stage cards in `${CLAUDE_PLUGIN_ROOT}/modernize/cards/` instead of the full manuals:
-   `plan.md` for Stages 1-2, `code-be.md` for 3a, `code-fe.md` for 3b, `test-be.md` for 4a, `test-fe.md` for 4b,
-   `review.md` for 5. Read a card when you reach its stage. A card is generated from the manuals,
+   `plan.md` for Stages 1-2, `code-be.md` for 3a, `code-fe.md` for 3b, `test-be.md` for 4a, `test-fe.md` for 4b. Read a card when you reach its stage. A card is generated from the manuals,
    which stay the authority: open the manual section named on a `Source:` line only when the card
    does not settle a question. Read any project-specific document named in `input_paths` too.
 4. For each screen in `screen_order`, in order, run the stages in `stages` and close each
-   stage on its own gate.
-5. Return one handoff per screen.
+   stage on its own gate. Stop after `stops_after` (`4b`): Stage 5 is a fresh reviewer's, after the
+   user's UI sign-off, and Stage 6 is the parent's. A group that coded a screen does not review it.
+5. Write one handoff per screen to `handoff_path` (the screen's key fills `{screen_key}`).
 
 ## Rules that are not yours to relax
 
@@ -45,6 +45,8 @@ concurrently when `backend_contract_frozen` is true in the envelope. Then the fr
 codes against the documented contract rather than a running server, and a later backend
 deviation from that contract is a Stage 5 blocker, not a frontend defect.
 
+**Run the test commands of Stages 4a and 4b through `stack_lock.wrap`** (the envelope's prefix: `stack_lock.py --lock <file> --`), as in `<wrap> <command>`. The groups share one backend container and its test database, so two suites at once corrupt each other's results; the lock makes the second wait. Planning and coding need no lock.
+
 **Run only the commands in `commands_allowed`, in check or read mode.** Never a formatter,
 never a `--fix` flag, and never over a whole change list — only over the files you
 changed. A formatter run across an entire diff once reformatted seven files belonging to
@@ -68,12 +70,16 @@ verdict, not something to leave implicit.
   "intended_issue_rows": [{"type": "...", "title": "...", "affects": "...", "severity": "..."}],
   "high_findings": [{"gate": "G2", "detail": "...", "options": ["...", "..."]}],
   "blockers": ["..."],
+  "sheet_path": "the UI sign-off sheet for a frontend track, else null",
   "status": "complete | blocked | partial"
 }
 ```
 
 `intended_registry_row` and `intended_issue_rows` are requests, not records. Nothing is
-true until the parent writes it.
+true until the parent writes it. `status: complete` means the screen reached `stops_after`,
+not that it was reviewed. Every path in `artifacts_written` is checked against your
+`write_paths`, and the working tree is checked against all groups' paths, so list what you
+wrote and write nothing you cannot list.
 
 ## Stop and report BLOCKED when
 

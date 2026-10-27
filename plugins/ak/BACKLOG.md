@@ -12,6 +12,54 @@ that it should now work.
 
 ## Open
 
+### A125 - a multi-screen batch was planned and checked by reading prose, and could not run unattended
+
+**Found 2026-10-27 reading the kit after A120-A124.** The batch was described in `MASTER_WORKFLOW.md` and
+encoded as data, but the parent still partitioned the screens, wrote each envelope, collected handoffs and
+took each group's word for where it had written. Four defects: the static envelope had drifted from the
+pipeline (it listed the plugin manuals as inputs, gave the group Stage 5, and lacked the folders the stages
+now write, so a correct group would be reported as having written outside its scope); `write_paths` was
+enforced by nothing but the agent's report; groups run in one checkout against one docker stack and so share
+one test database; and there was no way to run a batch nobody watches.
+
+Measured the same day with `claude` 2.1.290 (one call, about $0.15): a headless session with no work costs
+about $0.15 to start (46K tokens of system prompt, plugins and tools) and defaults to the user's configured
+model; a run that exhausts its budget returns `is_error: true`, `subtype: error_max_budget_usd` **and exit
+code 0**. A runner that trusts the exit code reports a failed group as finished.
+
+Changed:
+
+- `scripts/plan_batch.py`: resolves the requested screens against the registry, holds those that cannot run
+  and says why (unregistered, blocked, an open blocker row, already verified without `--refresh`, no
+  directory declared for the module), derives modes, partitions by module (`--same-group` for a shared
+  frontend layout, which the registry does not state and which is never guessed), and writes `batch.json`
+  and one envelope per group. The envelope is generated: write paths, input paths (project documents, not
+  the plugin manuals), stages 1 to 4b, the stack lock. It refuses when `.ak/` is not git-ignored.
+- `scripts/collect_batch.py`: reads every handoff, checks `artifacts_written` against the group's
+  `write_paths`, checks the working tree's real changes against all groups' paths (a forbidden or unowned
+  change is a blocker), and writes one report: blockers first, the HIGH findings numbered for one question to
+  the user, the UI sign-off sheets, the intended registry and issue rows. It never writes either file.
+- `scripts/stack_lock.py`: runs a command under an exclusive lock; Stage 4a and 4b commands go through it.
+- `scripts/run_batch.py`: runs each group as a headless `claude -p` session (default `--model sonnet`,
+  budget per group), judges success from the JSON result, never from the exit code, writes `run.json`, then
+  runs `collect_batch.py`. `--dry-run` prints every command and the budgets.
+- A group now stops after Stage 4b: Stage 5 is a fresh reviewer's after UI sign-off (A120, A121), Stage 6 is
+  the parent's. `MASTER_WORKFLOW.md`, `modernize-screen`, `group-agent-prompt.md`, `roles.json` and
+  `parallelism.json` follow; the envelope template is now an annotated example of the generated output.
+
+Measured on a copy of a live project's docs: the plan held the verified and the unregistered screens with
+the right reasons and gave one group with the right backend and frontend folders; the collector caught a
+group's write to `Screens_Registry.md`, a missing handoff and a stray change outside every group.
+
+Not done: **`run_batch.py` was never run against the real CLI** beyond the one measurement. The prompt goes
+in on stdin (the `claude.cmd` wrapper on Windows mangles multi-line arguments), and the default
+`--allowedTools` rules, built as `Bash(<prefix>:*)`, are a guess at the syntax; neither was exercised, and the
+default is not a sandbox: scope is enforced after the fact by the collector. The first real run should be one
+group of one screen with `--budget-usd` small. The stack lock rests on the assumption that two suites in one
+backend container share a test database; that was not reproduced. The live project has a single module, so a
+batch there is one group: the checks and the unattended path are the gain, not parallelism. A project whose
+stages write outside the module's folders (an end-to-end suite and its snapshots) needs `--extra-write`.
+
 ### A124 - each phase's registers were written by a throwaway script, and a Q&A answer lived where an export drops it
 
 **Found 2026-10-09 to 2026-10-12 on a live project, and again on review 2026-10-27.** A workspace worked
