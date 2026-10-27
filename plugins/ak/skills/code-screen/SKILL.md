@@ -6,7 +6,10 @@ description: "Implement one screen from its existing, already-frozen screen plan
 # Code One Screen
 
 Run **Stages 3a and 3b** for the screen named in the request, against the contract its
-screen plan already froze. `MASTER_WORKFLOW.md` is the authority on both stages.
+screen plan already froze. `MASTER_WORKFLOW.md` is the authority on both stages; read the stage
+cards `${CLAUDE_PLUGIN_ROOT}/modernize/cards/code-be.md` (3a) and `code-fe.md` (3b) rather than the
+manuals in full, and open a manual section only when a card does not settle a question. When the
+runtime has them, dispatch `ak:backend-coder` for 3a and `ak:frontend-coder` for 3b (both sonnet).
 
 The pipeline manuals named here by bare filename (`MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md`,
 `LEGACY_EVIDENCE.md`, the coding and testing rule documents, `CONVENTIONS.md`) ship with this plugin in
@@ -29,7 +32,7 @@ for you.
    contract from the legacy evidence here; that is Stage 2's job and skipping it is how a
    screen ends up implemented against nobody's agreement.
 2. Its gap matrix must be populated. An empty gap matrix means Stage 2 never closed G2.
-3. Read `PROJECT_CONFIG.md`, then the backend, frontend and conventions rule documents, and for
+3. Read `PROJECT_CONFIG.md`, then the card for each track you run, and for
    Stage 3b `FE_PATTERN_DOCS` and `UI_DESIGN_DOC`.
 4. Resolve and announce `be_mode` and `fe_mode` before editing anything.
 

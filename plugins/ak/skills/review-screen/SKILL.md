@@ -7,7 +7,10 @@ description: "Review one screen against every upstream artifact and record a ver
 
 Run **Stage 5** for the screen named in the request, following `Code_Review/README.md`.
 `TRACEBACK_GATES.md` governs how a gate finding is classified and whether it may be upgraded
-or downgraded here.
+or downgraded here. Read the stage card `${CLAUDE_PLUGIN_ROOT}/modernize/cards/review.md`, which
+carries both, rather than the manuals in full; open a manual section only when the card does not
+settle a question. When the runtime has the `ak:reviewer` agent (opus), dispatch it as a fresh agent
+that did not write the code.
 
 The pipeline manuals named here by bare filename (`MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md`,
 `LEGACY_EVIDENCE.md`, the coding and testing rule documents, `CONVENTIONS.md`) ship with this plugin in

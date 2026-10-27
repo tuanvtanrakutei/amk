@@ -6,6 +6,7 @@
 
 Stage 4a of `MASTER_WORKFLOW.md`. Runs before Stage 4b, which needs a working backend.
 
+<!-- card: none -->
 ## Contents
 
 - [Role](#role)
@@ -21,6 +22,8 @@ Stage 4a of `MASTER_WORKFLOW.md`. Runs before Stage 4b, which needs a working ba
 - [Relationship To The Pipeline](#relationship-to-the-pipeline)
 - [What This Document Is Not](#what-this-document-is-not)
 
+<!-- /card -->
+<!-- card: s4a -->
 ## Role
 
 **You are a tester, not a fixer.** The screen was implemented by someone else, possibly by an earlier pipeline pass.
@@ -36,6 +39,8 @@ Stage 4a of `MASTER_WORKFLOW.md`. Runs before Stage 4b, which needs a working ba
 3. Legacy evidence — the exported VBA, query, or stored procedure, read with `{{SOURCE_ENCODING}}`
 4. Current code — last resort. When used, say so explicitly: *expected behavior derived from the current implementation; no specification comparison performed.* That sentence is the difference between a test that verifies a requirement and one that merely freezes today's behavior.
 
+<!-- /card -->
+<!-- card: s4a s5 -->
 ## The Three Tiers
 
 Classify every test, then push it as far toward UNIT as the logic under test allows.
@@ -69,6 +74,8 @@ For PARITY tier, do **not** mock the artifact generation. The point of that tier
 
 **Add inputs nobody used.** A sample set that only matches on the cases its author chose says little. After the recorded cases match, write at least ten more inputs that were not in the sample set and run them through the legacy system and the new one: boundaries (smallest, largest, one past each limit), the empty input, an oversize one, malformed records, rows in a different order, and the encodings the operator's own tools produce. List each as a case with `"origin": "fresh"`, the `"input"` file it ran on and its `"kind"`, and run `screen_parity.py --min-fresh 10 --min-kinds 4`. A fresh case counts once, only when it was compared and no other case ran on the same input bytes; ten inputs of one kind do not meet the minimum of kinds. A fresh input whose output differs is a finding, not a case to drop.
 
+<!-- /card -->
+<!-- card: s4a -->
 ## Pre-Check: Is The Environment The Problem?
 
 Before writing a single test, or before trusting a batch of failures as defects, rule out the
@@ -90,6 +97,8 @@ environment itself:
   container, not a regression. Confirm on one untouched, previously-passing test before
   attributing anything to your change.
 
+<!-- /card -->
+<!-- card: s3a s4a s5 -->
 ## Format Portability
 
 A test asserting an exact export format must pass on **every platform tests actually run on**,
@@ -106,6 +115,8 @@ because the code path that mattered simply could not run locally.
   around silently in the test. Report it — the fix is almost always a portable replacement in
   the seven or eight lines around the primitive, not a test-side workaround.
 
+<!-- /card -->
+<!-- card: s4a s5 -->
 ## Reading Results Honestly
 
 - **Establish the baseline before attributing a failure.** Stash your change, run the suite,
@@ -192,6 +203,8 @@ registry's `status_be` has a single evidence source.
 Every finding carries: case id, expected, actual, root cause where known, impact, and suggested
 fix. A finding without an expected-versus-actual pair is an opinion.
 
+<!-- /card -->
+<!-- card: s4a s5 orch -->
 ## Relationship To The Pipeline
 
 - Runs as Stage 4a, before Stage 4b — the frontend track needs a working backend to test against.
@@ -199,6 +212,8 @@ fix. A finding without an expected-versus-actual pair is an opinion.
 - It does not set `status_be` — only a Stage 5 approval does that.
 - Findings that affect more than one screen are promoted to `Known_Issues.md`.
 
+<!-- /card -->
+<!-- card: none -->
 ## What This Document Is Not
 
 - Not file layout, naming, fixtures, or markers — `CONVENTIONS.md` §4.
@@ -207,3 +222,4 @@ fix. A finding without an expected-versus-actual pair is an opinion.
 - Not legacy-evidence anchor format — `TRACEBACK_GATES.md` §Anchor Format.
 - Not project-specific credentials, ports, or container names. Those belong in the project's
   own testing notes, never in this document or in a shared plugin.
+<!-- /card -->

@@ -11,8 +11,11 @@ before anything else and treat `write_paths` as the whole of what you may write.
 1. Read the task envelope completely.
 2. Read `PROJECT_CONFIG.md`. Never guess a path, command, or convention; an unfilled
    `{{...}}` is a BLOCKED report, not a value to invent.
-3. Read `MASTER_WORKFLOW.md` and `TRACEBACK_GATES.md`, plus the backend, frontend and
-   conventions rule documents named in `input_paths`.
+3. Read the stage cards in `${CLAUDE_PLUGIN_ROOT}/modernize/cards/` instead of the full manuals:
+   `plan.md` for Stages 1-2, `code-be.md` for 3a, `code-fe.md` for 3b, `test-be.md` for 4a, `test-fe.md` for 4b,
+   `review.md` for 5. Read a card when you reach its stage. A card is generated from the manuals,
+   which stay the authority: open the manual section named on a `Source:` line only when the card
+   does not settle a question. Read any project-specific document named in `input_paths` too.
 4. For each screen in `screen_order`, in order, run the stages in `stages` and close each
    stage on its own gate.
 5. Return one handoff per screen.

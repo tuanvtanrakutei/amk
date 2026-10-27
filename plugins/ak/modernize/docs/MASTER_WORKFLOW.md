@@ -6,6 +6,7 @@ This document is the orchestrator for turning legacy Access evidence into a revi
 
 When the user asks to implement a screen, the agent reads this file, resolves placeholders from `PROJECT_CONFIG.md`, and runs the stages below in order with coverage gates between them.
 
+<!-- card: none -->
 ## Contents
 
 - [The Pipeline](#the-pipeline)
@@ -34,6 +35,8 @@ When the user asks to implement a screen, the agent reads this file, resolves pl
 - [Scope Boundaries](#scope-boundaries)
 - [Folder Map](#folder-map)
 
+<!-- /card -->
+<!-- card: pre s1 s2 s3a s3b s4a s4b s5 s6 orch -->
 ## The Pipeline
 
 ```mermaid
@@ -81,6 +84,8 @@ flowchart LR
 
 Stage 1 needs the extraction's registers. A project whose Stage 0 was manual export (`{{AK_RUN_DIR}}` is `n/a`) has none to compute from, so pre-flight stops and reports it; run the extraction first.
 
+<!-- /card -->
+<!-- card: pre s1 -->
 ## Stage 0 — Legacy Analysis (External To This Pipeline)
 
 Stage 0 is not performed by **this pipeline** — Stages 1-6 below never run extraction, and running
@@ -94,6 +99,8 @@ The pipeline consumes whatever Stage 0 produced, provided it satisfies the hando
 
 At pre-flight the agent verifies the contract is satisfied for the target screen. It does **not** attempt extraction itself, and does not check whether Stage 0 has been run recently or at all beyond what the contract requires — that determination belongs to whoever decided to start Stage 1. If evidence is missing, it stops and reports which objects are absent.
 
+<!-- /card -->
+<!-- card: pre s2 s3a s3b s4a s4b s5 -->
 ## Run Modes
 
 A screen has **two independent implementation tracks** — backend and frontend — and they are frequently at different maturity. Mode is therefore resolved per track, not per screen.
@@ -114,12 +121,16 @@ Three modes are resolved at pre-flight:
 
 Two real states worth naming. `be_mode: Backfill, fe_mode: Greenfield` — backend shipped earlier, frontend not started. `be_mode: Refresh, fe_mode: Backfill` — backend already verified by this pipeline while the frontend has code that has never been gated, which is the normal state when frontend work is brought into scope after the backend. The agent announces all three modes in one line before Stage 1.
 
+<!-- /card -->
+<!-- card: s3a s3b s5 -->
 ### Backfill Rules
 
 - Stage 3a and 3b produce **documentation of existing code**, not new code. If the stage produces code changes without an explicit user request, reject them and re-run the stage as document-only.
 - If a lint command fails on files **not touched in this change**, record it in `Known_Issues.md` as a tooling issue rather than blocking the stage. The Stage 5 reviewer decides merge impact.
 - G3 in Backfill is usually a no-op for the affected track, because the code already exists. That is expected, not a sign the gate did nothing.
 
+<!-- /card -->
+<!-- card: pre s6 -->
 ## Pre-Flight Check
 
 Run once per screen, before Stage 1. These reads are independent — batch them into a single tool-call message.
@@ -153,6 +164,8 @@ Run once per screen, before Stage 1. These reads are independent — batch them 
    - Exit `1` → run the same command with `up`; with `{{DEV_DB}}` = `local-container` that also starts the local database and applies the migrations. Proceed when it exits `0`.
    - Exit `2` → **stop**: docker is not reachable, or the override it would write is not ignored by git. Name the one thing the user has to do.
 
+<!-- /card -->
+<!-- card: s3a s3b orch -->
 ### Concurrent Activity Soft-Lock
 
 Before the first write in Stage 3a or 3b, check whether a human or another agent is working on the same area. There is no true lock; this is a git-activity check.
@@ -171,6 +184,8 @@ git status --short {{BACKEND_ROOT}}
 
 Repeat the check with `{{FRONTEND_ROOT}}` before Stage 3b.
 
+<!-- /card -->
+<!-- card: pre -->
 ### Agent-Assisted Registration
 
 When the requested screen is not in `Screens_Registry.md`, do not halt with a bare request for manual entry. Detect, propose, wait.
@@ -194,6 +209,8 @@ Flag any field where detection was inconclusive as pending user choice.
 
 This flow never writes a registry row without an explicit `ok`. Scope decisions stay with the user; detection is the agent's job.
 
+<!-- /card -->
+<!-- card: pre s1 s2 s3a s3b s4a s4b s5 orch -->
 ## Parallelism Rules
 
 Stages are sequential because each consumes the previous artifact. Parallelism is allowed in specific, bounded places.
@@ -209,12 +226,16 @@ Stages are sequential because each consumes the previous artifact. Parallelism i
 
 Writes are never batched. Any call depending on a prior result runs sequentially.
 
+<!-- /card -->
+<!-- card: s2 s3a s3b s4a s4b s5 orch -->
 ### Rule 2 — Do not parallelize across stages within one screen
 
 Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the contract Stage 2 froze. Stage 4a needs Stage 3a's code. Stage 4b needs a running backend, therefore Stage 4a first. Stage 5 needs test evidence. None of these pairs may overlap.
 
 **Exception:** 3a and 3b may run concurrently **only** when the Stage 2 backend contract is explicitly marked frozen in the screen plan. The frontend then codes against the documented contract, not against a running server. If the backend implementation later deviates from the frozen contract, that deviation is a Stage 5 blocker, not a frontend defect.
 
+<!-- /card -->
+<!-- card: orch -->
 ### Rule 3 — Parallelize across screens only when modules differ
 
 | Composition | Parallel? | Why |
@@ -227,10 +248,14 @@ Partition the requested set into module groups, run one background agent per gro
 
 Frontend files are a second axis: if two screens share a frontend layout, route group, or store, treat them as same-module for partitioning even when their backend modules differ.
 
+<!-- /card -->
+<!-- card: s4a s4b s5 -->
 ### Rule 4 — Sub-task parallelism inside stages 4 and 5
 
 Within Stage 4a, independent test suites may run concurrently. Within Stage 5, evidence reads for the checklist groups may be batched; findings and verdict are written sequentially afterwards.
 
+<!-- /card -->
+<!-- card: pre s2 s3a s3b s4a s4b s5 orch -->
 ## Update Gates For Registry And Issue Log
 
 `Screens_Registry.md` and `Known_Issues.md` go stale within a few changes unless writes are tied to pipeline events. These are the only permitted write moments.
@@ -246,6 +271,8 @@ Gates G1 to G4 also write `traceability` rows — see `TRACEBACK_GATES.md`.
 
 **Forbidden:** changing a status without a triggering event; closing an issue row without naming the resolving change or review; two agents writing either file concurrently (the parent queues those writes).
 
+<!-- /card -->
+<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
 ## Traceback Gates
 
 Four gates sit between stages. G1 to G3 check coverage; G4 checks that the verification is evidence:
@@ -259,6 +286,8 @@ Severity drives the action: **HIGH** blocks and prompts the user with `examine` 
 
 Full specification — classification examples per gate, anchor format, the `examine` sub-flow, mode-aware behavior, and upgrade rules — is in `TRACEBACK_GATES.md`.
 
+<!-- /card -->
+<!-- card: pre s1 s2 s3a s3b s4a s4b s5 s6 orch -->
 ## Master Agent Prompt
 
 ```text
@@ -354,6 +383,8 @@ Reporting:
   traceability rows filed, resolved, deferred, and closed as will-not-fix.
 ```
 
+<!-- /card -->
+<!-- card: pre orch -->
 ## How To Invoke
 
 1. **Natural language** — "implement screen X".
@@ -361,6 +392,8 @@ Reporting:
 3. **Single track** — "implement the frontend for screen X" runs Stages 3b and 4b, requiring backend artifacts to exist.
 4. **Multi-screen batch** — see below.
 
+<!-- /card -->
+<!-- card: orch -->
 ## Multi-Screen Batch
 
 For more than one screen in a single command, partition by module before doing any stage work.
@@ -408,6 +441,8 @@ Step D — Aggregate:
 3. List blockers first and state whether the green screens can proceed independently.
 ```
 
+<!-- /card -->
+<!-- card: s1 s2 s3a s3b s4a s4b s5 s6 -->
 ## Stage Inputs And Outputs
 
 | Stage | Reads | Writes |
@@ -421,6 +456,8 @@ Step D — Aggregate:
 | 5 | All upstream artifacts, code, test output, all traceability rows for the screen | `Code_Review/{screen}.md`, registry status, issue-row closures |
 | 6 | All four upstream artifacts, especially the Stage 5 verdict | `Final_Acceptance/{screen}.md` and its index row. **Not** the registry — `verified` is granted at Stage 5 |
 
+<!-- /card -->
+<!-- card: pre s1 s2 s3a s3b s4a s4b s5 orch -->
 ## Failure Handling
 
 | Symptom | Action |
@@ -445,12 +482,16 @@ Step D — Aggregate:
 | Stage 5 blocker | Return to the appropriate coding stage; re-run affected downstream stages |
 | Stage 5 finding is a business-rule ambiguity | Stop. File a `business` row in `Known_Issues.md`, get the owner's answer, then re-plan from Stage 2 and re-run downstream |
 
+<!-- /card -->
+<!-- card: s2 s3a s3b s4a s4b s5 s6 orch -->
 ## Idempotency
 
 Every stage is idempotent. Re-running refreshes the artifact against current evidence and code; it does not duplicate work. A pre-existing artifact is never the source of truth — current code and current evidence are. Prior reviewer notes and open decisions are preserved on refresh.
 
 This property is what makes recovery from an interrupted run cheap: re-invoke the pipeline for the same screen and it resumes by observing which artifacts already exist.
 
+<!-- /card -->
+<!-- card: s3a s3b s5 orch -->
 ## Loop Handling
 
 A Stage 5 blocker sends the pipeline back to a coding stage. Iterations must stay traceable and must not double reviewer cost each pass.
@@ -459,6 +500,8 @@ A Stage 5 blocker sends the pipeline back to a coding stage. Iterations must sta
 - **Diff-only review.** From the second iteration on, the reviewer scopes the review to the files listed in the latest coding-record iteration. Checklist items already passing carry forward, marked as carried. A new blocker may only be filed if the latest changes introduced it or it was genuinely missed earlier — the reviewer states which.
 - **Bounded.** Maximum three iterations per run. If blockers remain, halt and escalate. An iteration that changes nothing is not a new iteration.
 
+<!-- /card -->
+<!-- card: s2 s3a s3b s4a s4b s5 orch -->
 ## Abort And Cleanup
 
 When a run aborts mid-stage, clean up before telling the user it stopped.
@@ -474,6 +517,8 @@ When a run aborts mid-stage, clean up before telling the user it stopped.
 
 After cleanup, confirm the working tree matches its pre-run state, report what was reverted, deleted, and left in place, and apply the abort update gate. If a clean state cannot be reached, escalate with the exact commands the user needs to run.
 
+<!-- /card -->
+<!-- card: s2 s3a s3b -->
 ## Cross-Subsystem Model Coordination
 
 Applies when `PROJECT_CONFIG.md` §9 declares that models are owned elsewhere (`MIGRATIONS_POLICY: external`).
@@ -482,6 +527,8 @@ Detection happens in Stage 2, while mapping legacy fields: a field named in the 
 
 On detection: stop the stage, set the track status to `blocked`, open a `Known_Issues.md` row naming the missing table or field and every screen that needs it, and ask the user which module owns it and when it will exist. Do not create the model in this subsystem, do not generate a migration, do not duplicate a model from another module for convenience, and do not paper over the gap with a nullable placeholder field.
 
+<!-- /card -->
+<!-- card: s2 s3a s3b s4a s4b s5 s6 -->
 ## Scope Boundaries
 
 **In scope:** per-screen backend implementation, per-screen frontend implementation, tests for both, the review gate, the acceptance gate, coverage traceability, and the documentation artifacts listed in the pipeline table.
@@ -495,6 +542,8 @@ On detection: stop the stage, set the track status to `blocked`, open a `Known_I
 - Cross-screen refactors, which are separate work outside the per-screen pipeline.
 - Redesign of business behavior. This pipeline modernizes the implementation, not the business rules; a proposed behavior change is an open decision for the business owner, recorded rather than implemented.
 
+<!-- /card -->
+<!-- card: pre orch -->
 ## Folder Map
 
 ```
@@ -513,3 +562,4 @@ On detection: stop the stage, set the track status to `blocked`, open a `Known_I
 ├── Bug_Reports/              ← single-screen defects, filed at any stage, no gate
 └── (evidence directories and rule documents per PROJECT_CONFIG.md)
 ```
+<!-- /card -->

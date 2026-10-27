@@ -12,6 +12,38 @@ that it should now work.
 
 ## Open
 
+### A120 - every stage read every manual, and one context carried the whole pipeline
+
+**Found 2026-10-27 reviewing a live project's first finished screen.** Every modernize skill told
+the agent to read `MASTER_WORKFLOW.md` in full plus the rule documents: about 190 KB of manuals
+(230 KB with the project's config and stage templates) before a stage did any work, re-read by
+every standalone skill and every group agent. The whole pipeline ran in one context on one model,
+so a coding stage carried the planning stage's reads, and mechanical work (running gate scripts,
+reading their exit codes) ran on the same model as the planning and the review.
+
+Changed:
+
+- The manuals carry markers (`<!-- card: s2 s3a -->` ... `<!-- /card -->`, invisible when rendered)
+  naming which stages need each section; every `##`+ heading sits in exactly one block, `none` for
+  contents tables and rationale. Only marker lines were added; no manual text changed.
+- `modernize/scripts/build_stage_cards.py` generates one card per stage into `modernize/cards/`
+  from `cards.json`: plan, code-be, code-fe, test-be, test-fe, review, accept, parent. Pre-flight is
+  only in the parent's card: it runs once per screen and its result goes into each dispatch.
+- Card sizes as a share of the manuals: plan 50%, code-be 47%, code-fe 35%, test-be 48%,
+  test-fe 34%, review 73% (the reviewer checks code against nearly every rule), accept 11%,
+  parent 31%. Each stage agent starts from a fresh context holding its card (the largest, review,
+  is 0.14 MB) instead of a context holding all the manuals plus every earlier stage's work.
+- `agents/`: planner and reviewer on opus, backend-coder, frontend-coder and tester on sonnet,
+  gate-runner on haiku with no edit tools. `modernize-screen` dispatches each stage to its agent,
+  re-dispatches once on opus after the same gate fails twice, and runs Stage 6 itself. The
+  standalone stage skills and `group-agent-prompt.md` read the cards.
+- `tests/test_stage_cards.py`: marker validity, committed cards equal what the manuals generate
+  (a manual edited without regenerating fails), and a size budget per card against tagging drift.
+
+Not yet done: no screen has run through the agents yet, so the token saving is computed from file
+sizes, not measured on a run. The next screen on a live project should be measured before and after.
+Plugin `agents/` is Claude Code only; another runtime follows the inline fallback in `modernize-screen`.
+
 ### A119 - the stack reported healthy while its database was down
 
 **Found 2026-10-27 on a live project.** The local database container had stopped overnight

@@ -38,7 +38,7 @@ If the request is otherwise ambiguous — a screen name that does not match, an 
 
 ## Step 3 — Read The Orchestrator
 
-Read `MASTER_WORKFLOW.md` in full. Do not skim. It defines:
+Read `${CLAUDE_PLUGIN_ROOT}/modernize/cards/parent.md`. It is generated from the manuals and holds what the parent needs: pre-flight, run modes, registration, and the orchestrator sections of `MASTER_WORKFLOW.md`. Open a `MASTER_WORKFLOW.md` section (named on the card's `Source:` lines) only when the card does not settle a question; `MASTER_WORKFLOW.md` stays the authority. Between them they define:
 
 - The pipeline: Stage 0 handoff, Stages 1 through 6, where 3a/3b and 4a/4b split, and why Stage 5 review is separate from Stage 6 acceptance
 - Run Modes, resolved separately as `doc_mode`, `be_mode`, and `fe_mode`
@@ -49,9 +49,9 @@ Read `MASTER_WORKFLOW.md` in full. Do not skim. It defines:
 - Traceback Gates G1, G2, G3, and G4 — summarized there, specified fully in `TRACEBACK_GATES.md`
 - Loop Handling, Abort and Cleanup, and the scope boundaries
 
-Also read `LEGACY_EVIDENCE.md` for the project's declared legacy variant. What counts as complete evidence for a `.adp` differs from a split `.accdb`, and the G2 evidence sub-check measures against that difference.
+The legacy variant's evidence rules are in `LEGACY_EVIDENCE.md`, which the stage cards carry. What counts as complete evidence for a `.adp` differs from a split `.accdb`, and the G2 evidence sub-check measures against that difference.
 
-If these documents disagree with anything you believe about this project, the documents win.
+If these documents disagree with anything you believe about this project, the documents win. Each stage's own rules live in its card (`plan`, `code-be`, `code-fe`, `test-be`, `test-fe`, `review`, `accept`) under `${CLAUDE_PLUGIN_ROOT}/modernize/cards/`; the stage agents read those, not the parent.
 
 ## Step 4 — Pre-Flight, Batched
 
@@ -62,7 +62,7 @@ Issue these reads in one message rather than one at a time:
 3. `Known_Issues.md` — grep for each screen name and module, paying attention to `type: traceability` rows
 4. The evidence directories declared in the config, filtered for each screen
 5. The table mapping document
-6. The backend, frontend, and conventions rule documents
+6. The project's own rule documents, if the config names any beyond the plugin manuals; the stage cards carry the plugin's
 7. `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_decisions.py" --queue <AK_RUN_DIR> --screen "<screen>"` for each screen, when a `*_DecisionQueue.json` exists. Exit `1` means an unanswered item with no default names the screen: stop and report it, as for a blocker row. Exit `0`: announce how many items proceed on a default, and plan on those defaults (`MASTER_WORKFLOW.md` Pre-Flight Check, step 8)
 
 Then, for each screen, resolve and announce the three run modes in one line, for example:
@@ -75,12 +75,29 @@ If a screen is absent from the registry, run **Agent-Assisted Registration**: de
 
 ### Single screen
 
-Run the master prompt from `MASTER_WORKFLOW.md` §"Master Agent Prompt", stages in order, honoring each stage's closing gate:
+Run the master prompt from `MASTER_WORKFLOW.md` §"Master Agent Prompt", stages in order, honoring each stage's closing gate. Each stage runs as a subagent with the model that suits it, reading only its card, so no agent carries every manual:
+
+| Stage | Agent | Model | Card |
+|---|---|---|---|
+| 1-2 scope and screen plan | `ak:planner` | opus | `plan` |
+| 3a backend | `ak:backend-coder` | sonnet | `code-be` |
+| 3b frontend | `ak:frontend-coder` | sonnet | `code-fe` |
+| 4a / 4b tests (one dispatch per track) | `ak:tester` | sonnet | `test-be` / `test-fe` |
+| 5 review | `ak:reviewer` | opus | `review` |
+| 6 acceptance | you, not an agent | | `accept` |
+
+Dispatch them one at a time, in stage order, passing the pre-flight result (resolved `PROJECT_CONFIG.md` values or its path, the screen's registry row, the three run modes, the screen's open `Known_Issues.md` rows, the decision-queue summary, the evidence tier), `AK_RUN_DIR`, and the previous stage's handoff. Pre-flight runs once per screen, here in the parent; stage agents do not repeat it and stop and report if the handoff lacks something they need. Run gate scripts and pre-flight commands through `ak:gate-runner`, which reports exit codes and findings and decides nothing. The parent applies the registry and issue-log update gates from the agents' intended rows, prompts the user, and runs Stage 6 itself because acceptance is the user's decision. Stage 5 goes to a fresh agent, never the one that coded.
+
+Gates:
 
 - G1 after Stage 1, G2 after Stage 2, G3 after Stage 3b, G4 after Stage 4 (the `test-screen` skill runs it)
 - On a HIGH gate finding, prompt the user with `examine` / `defer` / `cancel` and wait
 - On MEDIUM or LOW, file a `traceability` row and continue
 - Apply the registry and issue-log update gates at the moments defined, and nowhere else
+
+**Escalation.** A stage agent that fails the same gate twice is re-dispatched once with `model: opus` and the failure output before you stop and report. A stronger model is the cheap second try; a third failure is a finding for the user, not another retry.
+
+**Without these agents.** A runtime that has no agent dispatch (or does not load these definitions) runs the same way inline: for each stage, read that stage's card yourself and carry the stage out in the current context. The card, not the full manuals, is still the instruction set.
 
 ### Multiple screens
 
@@ -90,7 +107,7 @@ Do not improvise the orchestration — it is encoded:
 
 1. Read `orchestration/parallelism.json` for the partition rules and `orchestration/roles.json` for who may write what and who may prompt.
 2. Write one envelope per group from `templates/group-task-envelope.json`, filling `write_paths` with **only** that group's artifacts and code directories. `Screens_Registry.md` and `Known_Issues.md` never appear in a group's `write_paths`.
-3. Dispatch each group agent with `templates/group-agent-prompt.md` plus its envelope.
+3. Dispatch each group agent with `templates/group-agent-prompt.md` plus its envelope. Group agents read the stage cards, as above, not the full manuals.
 4. Collect the per-screen handoffs. Write the `intended_registry_row` and `intended_issue_rows` yourself — an intended row is a request, not a record.
 5. Collect HIGH findings from every group and prompt the user **once** with a numbered list, then dispatch the decisions back.
 

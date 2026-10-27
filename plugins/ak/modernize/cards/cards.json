@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "sources": ["MASTER_WORKFLOW.md", "TRACEBACK_GATES.md", "LEGACY_EVIDENCE.md", "CONVENTIONS.md",
+              "BACKEND_CODING.md", "BACKEND_TESTING.md", "FRONTEND_CODING.md", "FRONTEND_TESTING.md",
+              "PHASE_OUTPUT_GUIDE.md"],
+  "cards": {
+    "plan":    {"stages": ["s1", "s2"]},
+    "code-be": {"stages": ["s3a"]},
+    "code-fe": {"stages": ["s3b"]},
+    "test-be": {"stages": ["s4a"]},
+    "test-fe": {"stages": ["s4b"]},
+    "review":  {"stages": ["s5"]},
+    "accept":  {"stages": ["s6"]},
+    "parent":  {"stages": ["pre", "orch"]}
+  }
+}

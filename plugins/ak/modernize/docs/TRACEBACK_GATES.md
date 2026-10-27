@@ -6,6 +6,7 @@ Sequential stages drift silently. Stage 1 may find a screen the extraction never
 
 Traceback Gates catch **coverage** gaps between stages, while the context is still fresh.
 
+<!-- card: none -->
 ## Contents
 
 - [The Four Gates](#the-four-gates)
@@ -23,6 +24,8 @@ Traceback Gates catch **coverage** gaps between stages, while the context is sti
 - [Output Format](#output-format)
 - [Related Documents](#related-documents)
 
+<!-- /card -->
+<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
 ## The Four Gates
 
 | Gate | Position | What the agent checks |
@@ -36,6 +39,8 @@ G3 has two sub-checks because the pipeline now covers both tracks. Report them s
 
 G4 reads files that other scripts wrote. Where a rule is not in scope for the screen, the person waives it in `screen_rule_tests.py` with a reason, who accepted it and the date (`--waive "BR-X=reason;by=NAME;on=YYYY-MM-DD"`); the gate lists the waiver at LOW and does not re-judge it. A waiver with no reviewer or no date is MEDIUM: nothing records who accepted it. The coverage map's test names are looked up in the test files (`--coverage-map` with `--tests`); a name no file defines is MEDIUM.
 
+<!-- /card -->
+<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
 ## Severity Ladder
 
 | Severity | Behavior |
@@ -68,6 +73,8 @@ Anchors for judgment. **When in doubt, classify one level higher** — a reviewe
 
 The agent classifies per finding. The Stage 5 reviewer may adjust with a recorded reason.
 
+<!-- /card -->
+<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
 ## Anchor Format
 
 Anchors make findings verifiable by grep rather than by memory. Which form to use depends on
@@ -129,6 +136,8 @@ on. An answer that exists only in somebody's memory has no anchor, cannot be che
 and reads identically to a guess. Record it in `{{EVIDENCE_INTERVIEW_DIR}}` with the person
 and the date, then cite the file.
 
+<!-- /card -->
+<!-- card: s1 s2 s3a s3b s4a s4b s5 orch -->
 ## HIGH Confirmation Flow
 
 On a HIGH finding the agent prints plain text and waits:
@@ -164,6 +173,8 @@ Record in the stage report: `examine completed for finding #N — {one line on w
 
 If three rounds of `examine` do not resolve the finding, escalate; only `defer` and `cancel` remain.
 
+<!-- /card -->
+<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
 ## Mode-Aware Behavior
 
 `MASTER_WORKFLOW.md` resolves three modes. Gates behave differently under each.
@@ -176,6 +187,8 @@ If three rounds of `examine` do not resolve the finding, escalate; only `defer` 
 
 G3 respects each track's own mode. With `be_mode: Backfill, fe_mode: Greenfield`, the API sub-check fast-passes while the UI sub-check runs a full check.
 
+<!-- /card -->
+<!-- card: s5 orch -->
 ## Upgrade And Downgrade At Review
 
 The Stage 5 reviewer may change a `traceability` row's severity.
@@ -189,6 +202,8 @@ The Stage 5 reviewer may change a `traceability` row's severity.
 
 Upgrades are rare and require an explicit recorded reason.
 
+<!-- /card -->
+<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
 ## Cross-Gate Visibility
 
 Every gate writes to `Known_Issues.md` with `type: traceability`. Later gates read those rows during their own pre-check, which the pre-flight issue-log grep already covers.
@@ -199,12 +214,16 @@ Every gate writes to `Known_Issues.md` with `type: traceability`. Later gates re
 
 An item missed at G1 therefore resurfaces at G2 as an unmapped-rule risk and at review as an implementation-risk question. It cannot quietly disappear.
 
+<!-- /card -->
+<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
 ## What Gates Do Not Do
 
 - Gates check **coverage**, never correctness. "Does the endpoint exist?" — not "is its output right?" Correctness belongs to Stage 4 tests and the Stage 5 parity review. Output parity is computed outside the gates by `screen_parity.py`, which compares saved legacy output with the new output byte for byte; the review reads its `PARITY.json`.
 - Only HIGH blocks. MEDIUM and LOW never stop the pipeline.
 - Gates do not replace review. They move detection of one subset — coverage — earlier. The reviewer still performs the full correctness pass, plus an independent coverage re-check so a gate omission is caught.
 
+<!-- /card -->
+<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
 ## Output Format
 
 Each gate appends a short report to the stage summary:
@@ -222,6 +241,8 @@ Stage 3b complete.
   - Next: awaiting decision on HIGH #1 before Stage 4a
 ```
 
+<!-- /card -->
+<!-- card: none -->
 ## Related Documents
 
 - `MASTER_WORKFLOW.md` — the pipeline these gates sit inside
@@ -229,3 +250,4 @@ Stage 3b complete.
 - `Known_Issues.md` — where findings are filed
 - `Screen_plans/README.md` — the backend contract and control inventory that G2 and G3 read
 - `Code_Review/README.md` — where the reviewer confirms findings and re-checks coverage independently
+<!-- /card -->

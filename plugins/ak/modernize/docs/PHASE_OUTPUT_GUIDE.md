@@ -8,6 +8,7 @@
 If you have never opened a five-phase run's output before, start here rather than opening five
 long documents cold and guessing which one answers your question.
 
+<!-- card: none -->
 ## Contents
 
 - [1. Quick Start — "I want to understand ..."](#1-quick-start-i-want-to-understand)
@@ -16,6 +17,8 @@ long documents cold and guessing which one answers your question.
 - [4. How This Feeds Modernize](#4-how-this-feeds-modernize)
 - [5. Suggested Reading Order For A Newly Investigated App](#5-suggested-reading-order-for-a-newly-investigated-app)
 
+<!-- /card -->
+<!-- card: s2 -->
 ## 1. Quick Start — "I want to understand ..."
 
 | I want to understand ... | Go to |
@@ -44,6 +47,8 @@ If your question is not above, look in the catalogues (`{APP_ID}_DataCatalogue.m
 owns the subject for its meaning. There is no synthesis document: `ak` retired Phase 6
 (its backlog A78).
 
+<!-- /card -->
+<!-- card: pre s2 -->
 ## 2. File Naming — What You Actually See On Disk
 
 `ak`'s own templates are named e.g. `phase2-screen-analysis.md`; **real run output is not**.
@@ -64,6 +69,8 @@ Do not search by a bare `startswith("phase2")` or similar — the phase number i
 after the app ID, not the start of the filename. See `LEGACY_EVIDENCE.md` §6.2 for why this
 matters mechanically, not just cosmetically.
 
+<!-- /card -->
+<!-- card: s2 -->
 ## 3. The Five Phases At A Glance
 
 | Phase | Title | Answers |
@@ -77,6 +84,8 @@ matters mechanically, not just cosmetically.
 Phases publish strictly in this order — Phase 4 cannot be `PUBLISHED` before Phase 3 is, and
 so on through Phase 5. See `LEGACY_EVIDENCE.md` §6.4 for what that guarantees and does not.
 
+<!-- /card -->
+<!-- card: pre s1 s2 -->
 ## 4. How This Feeds Modernize
 
 Modernize's pre-flight and Stage 1 read these mechanically, not all five documents in
@@ -93,6 +102,8 @@ Everything else in Phase 1, 3, 4 and 5 remains valuable **reading**, for a human
 agent doing Stage 2's screen plan — it is just not parsed by any script. Stage 1 no longer
 writes a business-flow document: what it held is computed from the registers.
 
+<!-- /card -->
+<!-- card: s2 -->
 ## 5. Suggested Reading Order For A Newly Investigated App
 
 1. **`{APP_ID}_Errata.md`** — what a later reading corrected, so you do not build on it.
@@ -103,3 +114,4 @@ writes a business-flow document: what it held is computed from the registers.
 5. **Phase 5** only if a business rule's legacy-vs-documented behavior is in question.
 6. **`{APP_ID}_QuestionList.md` / `{APP_ID}_QA_Report.md`** last — what's still open, and what QA already
    caught, so you don't re-discover either by hand.
+<!-- /card -->

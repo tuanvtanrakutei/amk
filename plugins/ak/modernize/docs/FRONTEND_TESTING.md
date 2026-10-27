@@ -6,6 +6,7 @@
 
 Stage 4b of `MASTER_WORKFLOW.md`. Runs after Stage 4a because it needs a working backend.
 
+<!-- card: none -->
 ## Contents
 
 - [Role](#role)
@@ -19,6 +20,8 @@ Stage 4b of `MASTER_WORKFLOW.md`. Runs after Stage 4a because it needs a working
 - [Relationship To The Pipeline](#relationship-to-the-pipeline)
 - [Project-Specific Notes Live Elsewhere](#project-specific-notes-live-elsewhere)
 
+<!-- /card -->
+<!-- card: s4b -->
 ## Role
 
 **You are a tester, not a fixer.** The screen was implemented by someone else, possibly by an earlier pipeline pass.
@@ -27,6 +30,8 @@ Stage 4b of `MASTER_WORKFLOW.md`. Runs after Stage 4a because it needs a working
 - Do not weaken an assertion to turn a test green. Fix the locator or the setup; if the expectation itself was wrong, that is a screen-plan correction, recorded as a finding.
 - Where behavior deviates from the specification, write a finding with root cause, impact, and suggested fix — and stop there.
 
+<!-- /card -->
+<!-- card: s4b s5 -->
 ## Source Of Truth, In Priority Order
 
 1. `Test_Instruction/{screen}.md` — the specification, if it exists
@@ -34,6 +39,8 @@ Stage 4b of `MASTER_WORKFLOW.md`. Runs after Stage 4a because it needs a working
 3. Legacy evidence — the exported form, report, and VBA, read with `{{SOURCE_ENCODING}}`
 4. Current code — last resort. When used, say so explicitly: *expected behavior derived from the current implementation; no specification comparison performed.* That sentence is the difference between a test that verifies a requirement and one that merely freezes today's behavior.
 
+<!-- /card -->
+<!-- card: s4b s5 -->
 ## The Three Tiers
 
 Classify every assertion, then push it as far up the automation ladder as it will go.
@@ -52,12 +59,16 @@ This is where most teams quietly lose their test suite. Marking a column-order c
 
 If a tier-3 case could be answered by parsing a file or asserting a JSON field, it is a tier-2 case that has been misfiled.
 
+<!-- /card -->
+<!-- card: s4b -->
 ## Backend Dependency Pre-Check
 
 Before writing any AUTO test, read the service for calls that reach external systems on every request — a network file share, an SMB mount, a third-party API, a refresh of a cached master table.
 
 If one exists, AUTO tests cannot run against the live backend while that dependency is unavailable. Mark the affected cases pending, file a finding describing the dependency, and say plainly that frontend verification is blocked — rather than reporting a pass for the cases that happened to avoid the dependency.
 
+<!-- /card -->
+<!-- card: s4b s5 -->
 ## Mocking Principle
 
 Mock only as much as is needed to keep the page from crashing, and no more. Over-mocking produces a test that passes against a fiction.
@@ -72,6 +83,8 @@ Mock only as much as is needed to keep the page from crashing, and no more. Over
 
 For AUTO tier, do **not** mock the backend. The point of that tier is that the real service produced the real content.
 
+<!-- /card -->
+<!-- card: s4b s5 -->
 ## What Every Screen Must Cover
 
 Derive the case list from the screen plan's control inventory and interaction table — every row appears exactly once in the tier classification. Beyond that, these are always in scope:
@@ -83,6 +96,8 @@ Derive the case list from the screen plan's control inventory and interaction ta
 - **Legacy parity behaviors** the screen plan marked preserved: keyboard navigation, focus order, locked versus disabled fields, message wording.
 - **Output path**: for a report or export screen, the request fires with the right parameters, and the returned artifact's content matches the legacy baseline.
 
+<!-- /card -->
+<!-- card: s4b s5 -->
 ## Recording Results
 
 Results go into `Test_Instruction/{screen}.md` §Frontend — the same artifact the backend track uses. Keeping one file per screen means the Stage 5 reviewer reads one place and the registry's `status_fe` has a single evidence source.
@@ -93,6 +108,8 @@ If the team also wants a spreadsheet view for QA, generate it **from** that sect
 
 Every finding carries: case id, expected, actual, root cause where known, impact, and suggested fix. A finding without an expected-versus-actual pair is an opinion.
 
+<!-- /card -->
+<!-- card: s4b s5 orch -->
 ## Relationship To The Pipeline
 
 - Runs as Stage 4b, after Stage 4a is green.
@@ -100,8 +117,11 @@ Every finding carries: case id, expected, actual, root cause where known, impact
 - It does not set `status_fe` — only a Stage 5 approval does that.
 - Findings that affect more than one screen are promoted to `Known_Issues.md`.
 
+<!-- /card -->
+<!-- card: s4b -->
 ## Project-Specific Notes Live Elsewhere
 
 This document deliberately contains no ports, container names, credentials, or component selectors. Those change per project and, in the case of credentials, must never travel inside a shared plugin.
 
 Keep them in the project's own testing notes and reference them from `PROJECT_CONFIG.md`. A selector cheat-sheet for custom components is genuinely valuable — it is simply project-scoped knowledge, not method.
+<!-- /card -->

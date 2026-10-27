@@ -7,7 +7,10 @@ description: "Write and run the tests for one screen - backend suite then fronte
 
 Run **Stages 4a and 4b** for the screen named in the request, then close the stage with the
 evidence and **gate G4**. `MASTER_WORKFLOW.md` is the authority; `{{TEST_METHOD_DOC}}` and the
-frontend testing document define how to choose test cases; `TRACEBACK_GATES.md` specifies G4.
+frontend testing document define how to choose test cases; `TRACEBACK_GATES.md` specifies G4. Read
+the stage card `${CLAUDE_PLUGIN_ROOT}/modernize/cards/test-be.md` (4a) and `test-fe.md` (4b) instead of those manuals in full, and
+open a manual section only when the card does not settle a question. When the runtime has the
+`ak:tester` agent (sonnet), dispatch it once per track.
 
 The pipeline manuals named here by bare filename (`MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md`,
 `LEGACY_EVIDENCE.md`, the coding and testing rule documents, `CONVENTIONS.md`) ship with this plugin in

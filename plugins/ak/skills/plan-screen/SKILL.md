@@ -9,7 +9,10 @@ Run **Stages 1 and 2 only** for the screen named in the request. Produce documen
 no code.
 
 Do not restate the method here. `MASTER_WORKFLOW.md` is the
-authority for what each stage does and what closes it.
+authority for what each stage does and what closes it; read the stage card
+`${CLAUDE_PLUGIN_ROOT}/modernize/cards/plan.md` rather than the manual in full, and open a manual
+section only when the card does not settle a question. When the runtime has the `ak:planner` agent
+(opus), dispatch it for Stages 1 and 2 and relay its handoff.
 
 The pipeline manuals named here by bare filename (`MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md`,
 `LEGACY_EVIDENCE.md`, the coding and testing rule documents, `CONVENTIONS.md`) ship with this plugin in

@@ -6,6 +6,7 @@
 
 Applies to models, serializers, services, views, tests, management commands, and utilities alike.
 
+<!-- card: none -->
 ## Contents
 
 - [1. Naming And Formatting](#1-naming-and-formatting)
@@ -27,6 +28,8 @@ Applies to models, serializers, services, views, tests, management commands, and
   - [5.4 Correlation](#54-correlation)
 - [What This File Is Not](#what-this-file-is-not)
 
+<!-- /card -->
+<!-- card: s2 s3a s3b s4a s4b s5 -->
 ## 1. Naming And Formatting
 
 - `snake_case` for Python identifiers and for JSON field names.
@@ -41,6 +44,8 @@ Applies to models, serializers, services, views, tests, management commands, and
 - Maximum line length `{{MAX_LINE_LENGTH}}`.
 - Master models inherit `{{MODEL_BASE_CLASS}}` where the project defines one.
 
+<!-- /card -->
+<!-- card: s2 s3a s3b s4a s5 -->
 ## 2. Numbers And Dates
 
 ### 2.1 Money And Quantity Use `Decimal`
@@ -66,6 +71,8 @@ tax: Decimal = (amount * Decimal("0.10")).quantize(Decimal("0.01"))
 - Serialize datetimes as ISO 8601 and dates as `YYYY-MM-DD` unless a legacy file contract requires another format, in which case that format belongs to the export layer only, not to the API.
 - Legacy `Date()` and `Now()` were server-local. Preserve that meaning rather than introducing UTC into a system whose users and reports are all in one timezone.
 
+<!-- /card -->
+<!-- card: s3a s4a s5 -->
 ## 3. Type Hints
 
 Required for:
@@ -86,6 +93,8 @@ Conventions:
 
 Type checking may not run in CI. Treat hints as documentation the reviewer reads; inconsistencies are flagged, not blocking.
 
+<!-- /card -->
+<!-- card: s4a s5 -->
 ## 4. Test Layout And Naming
 
 ### 4.1 Structure
@@ -122,6 +131,8 @@ Two rules follow:
 - **Treat `ERROR` and `FAILED` as different findings.** A failure says something is wrong; an error says nothing was checked. When a suite reports errors, resolve them before reading the failures — and never quote a pass count from a run that had errors without saying so.
 - **When consolidating duplicated fixtures, prove the copies are identical first**, mechanically rather than by eye, then delete them in one change. Copies that have drifted encode per-module behaviour that a single shared fixture will silently change. Afterwards, find the imports the deletion orphaned with a linter rule for unused imports rather than by searching for the symbol — the import line contains the name, so a naive search always reports it as still in use.
 
+<!-- /card -->
+<!-- card: s4a s4b s5 -->
 ### 4.3b A Test Must Call The Code It Verifies, Never Restate It
 
 A test that re-implements the query or calculation it is checking — copying the view's `order_by` into the test body, recomputing the expected total with the same formula the service uses — proves only that the copy agrees with itself. It cannot fail when production is wrong, because both sides carry the same fault.
@@ -132,6 +143,8 @@ The second-order damage is worse than the missing coverage. When such a test doe
 - Write expected values as **literals** wherever the value is knowable, not as an expression that reuses production's arithmetic.
 - Treat an intermittent test as a suspected production bug until measured otherwise. Reach for a probe that quantifies the suspected mechanism — collision rates, retry counts, orderings — rather than re-running until green.
 
+<!-- /card -->
+<!-- card: s4a s5 -->
 ### 4.4 Markers
 
 - `@pytest.mark.django_db` on anything touching the ORM.
@@ -142,6 +155,8 @@ The second-order damage is worse than the missing coverage. When such a test doe
 
 No hard threshold. The reviewer expects each public service method to have at least one success and one failure test, and each endpoint to cover a success status and its main error status. A calculation with no test for its rounding boundary is not covered, whatever the percentage says.
 
+<!-- /card -->
+<!-- card: s3a s5 -->
 ## 5. Logging
 
 ### 5.1 Setup
@@ -183,3 +198,4 @@ Where the project sets a trace or request identifier in middleware, it is attach
 - Not the per-screen design — `Screen_plans/{screen}.md`.
 
 Where this file conflicts with `BACKEND_CODING.md`, the backend-specific rule wins. Record the conflict in `Known_Issues.md`.
+<!-- /card -->

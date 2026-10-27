@@ -6,6 +6,7 @@
 
 Target stack: Django + Django REST Framework + PostgreSQL. This document covers what the backend code must look like; it does not cover business interpretation, which is Stages 1 and 2.
 
+<!-- card: none -->
 ## Contents
 
 - [1. Project Layout](#1-project-layout)
@@ -47,6 +48,8 @@ Target stack: Django + Django REST Framework + PostgreSQL. This document covers 
 - [13. Documenting A Coding Decision](#13-documenting-a-coding-decision)
 - [14. What This File Is Not](#14-what-this-file-is-not)
 
+<!-- /card -->
+<!-- card: s2 s3a s4a s5 -->
 ## 1. Project Layout
 
 | Concern | Location |
@@ -61,12 +64,16 @@ The `{module}` value comes from `Screens_Registry.md` for the screen being imple
 
 Business logic lives in the **service layer**, not in views or serializers. A view parses the request, calls a service, and maps the result or exception to a response. When a view starts containing conditionals about business rules, that logic belongs in a service.
 
+<!-- /card -->
+<!-- card: s2 s3a s4a s5 -->
 ## 2. URL Convention
 
 - Every endpoint mounts under `{{API_PREFIX}}`.
 - The module URL prefix is fixed in `Screens_Registry.md`. Changing it requires an issue-log entry, because it is a published contract.
 - Path segments are kebab-case; query and body fields are snake_case.
 
+<!-- /card -->
+<!-- card: s2 s3a s5 -->
 ## 3. Models And Migrations
 
 Follow `{{MIGRATIONS_POLICY}}`.
@@ -101,6 +108,8 @@ The rule exists because the failure it prevents is silent. A write to another su
 - If a field this project needs exists only in another subsystem, that is a scope question, not a modelling one. Follow `{{MISSING_MODEL_ESCALATION}}`.
 - If `{{INTEGRATION_MODULE}}` is `n/a`, this project has no such references and a model appearing to come from elsewhere is a mapping error worth stopping on.
 
+<!-- /card -->
+<!-- card: s2 s3a s5 -->
 ## 4. Evidence And Mapping (Mandatory)
 
 Before writing code:
@@ -111,12 +120,16 @@ Before writing code:
 
 If a table or field is missing from `{{TABLE_MAP_DOC}}`, stop and ask. Silently renaming or inventing a column is how a modernization project ends up with two incompatible schemas.
 
+<!-- /card -->
+<!-- card: s3a s5 -->
 ## 5. View Layer
 
 - Default to DRF generics: `ListAPIView`, `RetrieveAPIView`, `CreateAPIView`, `UpdateAPIView`, `DestroyAPIView`, or the combined variants.
 - Use plain `APIView` only where generics do not fit: file export, bulk actions, and genuinely custom request or response shapes.
 - Keep the view thin. Request parsing, service call, response mapping — nothing else.
 
+<!-- /card -->
+<!-- card: s2 s3a s4a s5 -->
 ## 6. Pagination
 
 - Reuse the project's shared pagination class, `{{PAGINATION_CLASS}}`, so behavior is consistent across screens.
@@ -150,6 +163,8 @@ Do not rely on the default ordering unless the key it uses is explicitly include
 - Never paginate a file export endpoint.
 - For POST endpoints that return data, follow the screen plan. If the contract says no pagination, return all rows with no `pagination` block.
 
+<!-- /card -->
+<!-- card: s3a s5 -->
 ## 7. ORM First, Raw SQL Second
 
 - Use the Django ORM by default.
@@ -157,6 +172,8 @@ Do not rely on the default ordering unless the key it uses is explicitly include
 - Treat relationship columns as scalar fields where the legacy schema did, and enforce integrity at the database level with real foreign keys.
 - Enforce integrity in application code only where the API or the legacy behavior requires it beyond what constraints express.
 
+<!-- /card -->
+<!-- card: s2 s3a s4a s5 -->
 ## 8. Export, Import, And File Endpoints
 
 Legacy Access reports were typically emitted with `DoCmd.OutputTo` or `DoCmd.TransferText`,
@@ -178,6 +195,8 @@ Output format follows the **legacy format**, with exactly one exception: Excel i
 
 Do not change a format opportunistically. Turning a legacy `.txt` into a `.csv` because it seems tidier breaks whatever downstream system consumes it, and that system is usually invisible from inside this project.
 
+<!-- /card -->
+<!-- card: s3a s4a s5 -->
 ### 8.2 Excel Specifics
 
 - Generate with `{{EXCEL_LIB}}`.
@@ -191,6 +210,8 @@ Do not change a format opportunistically. Turning a legacy `.txt` into a `.csv` 
 - Quoting behavior counts. Legacy exports through an ODBC driver sometimes quote numeric columns that a modern writer would leave bare; that difference is a decision to record, not a detail to overlook.
 - For PDF, use `{{PDF_LIB}}`. Introducing another PDF library requires an issue-log entry first.
 
+<!-- /card -->
+<!-- card: s2 s3a s4a s5 -->
 ### 8.4 Import And Upload Endpoints
 
 Access applications import as often as they export — `DoCmd.TransferText acImport`,
@@ -244,6 +265,8 @@ One exception, and it is not a contradiction: on the endpoint that performs the 
 row-level failure *is* a `422`. By then the client has already asked to commit, there is no
 table to work through, and nothing was written.
 
+<!-- /card -->
+<!-- card: s2 s3a s4a s5 -->
 ## 9. Standard API Response
 
 All endpoints return through `{{RESPONSE_CLASS}}`. Do not use the raw framework response, and do not call a generic low-level error helper directly — use the typed helper for the situation so the status contract stays enforceable.
@@ -274,6 +297,8 @@ All endpoints return through `{{RESPONSE_CLASS}}`. Do not use the raw framework 
 4. **503 is for downstream outages** — file share unreachable, reference database timing out, an integration endpoint down. It is not for "no data found".
 5. **500 is the catch-all for the genuinely unexpected.** Log the original exception; never swallow it.
 
+<!-- /card -->
+<!-- card: s3a s5 -->
 ### 9.3 Required Pattern: One Service-Error Handler Per Module
 
 Each module exposes a single private function mapping its service exceptions to responses. Views call it from their `except` block.
@@ -302,6 +327,8 @@ Do not map exceptions inline across several endpoints in the same module. Inline
 - Letting an integrity or protected-delete error reach the client as 500.
 - Inline `isinstance` chains in views instead of the module handler.
 
+<!-- /card -->
+<!-- card: s3a s5 -->
 ## 10. Query Performance And Transactions
 
 ### 10.1 Avoid N+1 Queries
@@ -337,6 +364,8 @@ class EntryService:
 - Do not decorate the whole view. The service is the correct boundary, so error handling and response mapping stay outside the transaction.
 - Use `transaction.on_commit` for post-commit side effects such as writing a file or notifying another system. An external side effect inside the transaction can block or corrupt the rollback path.
 
+<!-- /card -->
+<!-- card: s3a s4a s5 -->
 ### 10.4 "The Latest Row" Needs A Total Order
 
 Any query that narrows a set to one row — `.first()`, `.last()`, `.latest()`, `LIMIT 1` — must order by something **unique**. Ordering on a timestamp alone does not qualify, and the failure is silent: on a tie the database is free to return either row, and no error is raised.
@@ -348,6 +377,8 @@ This is not a rare edge case when the timestamp is a creation stamp. A field pop
 - **Note where the risk concentrates.** A near-empty table often returns physical insertion order by accident, so a small test dataset hides the defect while a populated production table exposes it. The environment that looks safe is the one that is lying.
 - The same rule applies to `Meta.ordering` and to any pagination that orders on a non-unique column, where a tie causes rows to repeat or vanish across pages.
 
+<!-- /card -->
+<!-- card: s3a s5 -->
 ## 11. OpenAPI Documentation
 
 Every endpoint carries a schema annotation so the generated schema and its UI are usable by the frontend and by QA.
@@ -365,6 +396,8 @@ Keep the screen name in a module-level constant and interpolate it, so the summa
 - List every status code the endpoint really returns. An endpoint documented as only 200 will be integrated as if errors cannot happen.
 - Request body schema comes from the request serializer; required parameters must not be omitted.
 
+<!-- /card -->
+<!-- card: s2 s3a s5 -->
 ## 12. Permissions And Authentication
 
 Where the project defines `{{PERMISSION_DECORATOR}}` and `{{PERMISSION_CODE_ENUM}}`:
@@ -386,6 +419,8 @@ The answer decides the severity, and the two cases are far apart:
 
 Record which case applies in the screen plan, so a later reader does not have to infer it — and do not describe a gap as unauthenticated access when the deployed configuration authenticates.
 
+<!-- /card -->
+<!-- card: s3a s4a s5 -->
 ### 12.2 Development Bypasses Must Live In Configuration, Not In Code
 
 Modernization projects almost always run with access control relaxed during development, because the legacy application had no equivalent and the replacement's permission service may not exist yet. That is legitimate. **How the bypass is expressed is what matters.**
@@ -445,6 +480,8 @@ Migration cost, worth stating to the team before doing it: with secure-by-defaul
 
 **Check where the decorator validates.** If it calls an external permission service, a new value added to the local enum does **not** create the permission upstream; the check will fail rather than pass. Codes must exist in the authoritative catalogue before use, which makes "add a new code" a cross-team action, not a local edit.
 
+<!-- /card -->
+<!-- card: s2 s3a s4a s5 -->
 ### 12.3 Read Endpoints Are Not One Category
 
 Access applications have no per-query permission concept, so a port naturally guards the buttons — the writes — and leaves the reads open. The result looks like a deliberate convention and is usually not one. Classify every read endpoint into one of three tiers, because they carry different obligations.
@@ -465,6 +502,8 @@ A screen is often built before the authoritative catalogue has issued its code, 
 - Record the gap **once**, as a `Known_Issues.md` row that every screen without a code points to, and make it a **release gate**: before the first production release, each screen gets its code from the catalogue, the decorator per HTTP method, and one test that a caller without the code is refused (§12.2, question 3). Tier A reads (§12.3) are why it is a gate and not a nice-to-have.
 - Keep the screens that await a code in **one named place** in each layer (a list beside the route-to-code map, a comment beside the view), so the release gate is a search, not an audit.
 
+<!-- /card -->
+<!-- card: s3a s5 -->
 ### 12.5 Auditing Coverage
 
 When measuring decorator coverage across a codebase, attribute each decorator to the block between one `def` or `class` and the next. A fixed-size lookback window silently misses multi-line decorators — a list of codes combined with an OR operator can easily span ten lines — and produces both false positives and an understated coverage figure. Verify any surprising result by opening the file before reporting it, particularly when the finding is a security one.
@@ -480,6 +519,8 @@ Two consequences for how a finding is written up:
 - **Deletion proposals need the call-site list, not a count.** If a finding says "delete these constants", it must enumerate `file:line` for every usage found, so a reviewer can see the search was exhaustive. A finding that cannot produce that list has not established its premise.
 - **A wording or naming cleanup that touches call sites is a behaviour change.** Removing a per-screen constant in favour of a global one changes what the API returns. Classify it as such, size it by the tests that break, and decide the desired value first — in a legacy replacement the older string is sometimes the correct one, and the migration runs the other way.
 
+<!-- /card -->
+<!-- card: s3a s4a s5 -->
 ### 12.6 Read The Surrounding Definitions Before Acting On The First Symbol You Find
 
 A search answers the question you typed, not the question you have. The gap between them is
@@ -513,6 +554,8 @@ The asymmetry worth remembering: a search that finds something proves existence,
 finding nothing proves nothing at all. Absence is only established by a complete result set
 (§12.5) *and* by having looked for the right thing.
 
+<!-- /card -->
+<!-- card: s3a s5 -->
 ## 13. Documenting A Coding Decision
 
 Decisions made while coding go into `Coding_Records/{screen}.md`, not only into code comments. See its README for which section takes what.
@@ -529,3 +572,4 @@ Findings that affect more than one screen are promoted to `Known_Issues.md`.
 - Not the architecture and scope constraints — that is `{{ARCHITECTURE_DOC}}`.
 
 On a workflow conflict the workflow document wins. On a scope conflict the architecture document wins. On a style conflict this file wins for backend-specific matters. Record any conflict in `Known_Issues.md` so the divergent document gets fixed rather than quietly ignored.
+<!-- /card -->
