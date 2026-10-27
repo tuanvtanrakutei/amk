@@ -32,8 +32,17 @@ Sources, each read only when it exists:
                        `legacy-bug` (a decision needed) and `traceability` rows `open (HIGH)`,
                        unless the row points at a decision-queue item.
   registry             a `blocked` track in `Screens_Registry.md` that nothing above names.
+  architecture         every ADR in `decisions/` (`adr.py`) with Status `proposed` (A126): kind
+  decisions            `architecture`, high when its `Blocks` line is not `none`, else medium.
   external asks        `External_Dependencies.md` rows not `done`: something asked of another
                        team or system that a screen waits for (A114).
+
+Decision cards (A126): under the table, every `high` item (at most `CARD_LIMIT`) gets a card
+holding what the owner needs to decide without opening another file: the ask, the options, the
+recommendation or the default the pipeline proceeds on, what changes if that is wrong, the
+evidence ids and how to record. A card holds only what its source holds; a field the source has
+not got is left out, never written as a placeholder. The JSON items carry the same `options`,
+`recommendation` and `if_wrong` where present.
 
 Risk comes from the source's own severity or blocking flag; `RISK_RULES` below is the mapping.
 
@@ -66,13 +75,16 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import adr as adr_records  # noqa: E402  (a sibling script, found beside this one)
+
 GENERATED_MD = "<!-- generated-by: ak review-queue"
 GENERATED_BY = "ak review-queue"
 PAGE = "Review_Queue.md"
 DATA = "review_queue.json"
 DEPENDENCIES = "External_Dependencies.md"
 
-KINDS = ("decision", "erratum", "plan approval", "test sign-off", "review", "issue", "external")
+KINDS = ("decision", "architecture", "erratum", "plan approval", "test sign-off", "review", "issue", "external")
 RISKS = ("high", "medium", "low")
 SEVERITY = {"HIGH": 3, "MEDIUM": 2, "LOW": 1}
 
@@ -80,6 +92,7 @@ SEVERITY = {"HIGH": 3, "MEDIUM": 2, "LOW": 1}
 RISK_RULES = {
     "decision (queue)": "high when no default (BLOCKING) or the item, or what it blocks, is HIGH; "
                         "medium when MEDIUM; low otherwise",
+    "architecture decision": "high when the ADR's `Blocks` is not `none` (or is empty); medium when `none`",
     "decision (coding record)": "high: the track is blocked while the question is open",
     "erratum": "the entry's severity; medium when it has none",
     "plan approval": "medium",
@@ -108,6 +121,7 @@ QUEUE_ID = re.compile(r"(?<![A-Za-z0-9_-])(?:Q[0-9]{1,3}|UK-[A-Z][0-9]{2}|R[DAWS
 F_ID = re.compile(r"(?<![A-Za-z0-9_-])F-[0-9]+(?![A-Za-z0-9_-])")
 BLANK = {"", "-", "–", "—", "n/a", "none", "tbd"}
 ASK_LIMIT = 220
+CARD_LIMIT = 15
 
 
 class CannotRun(Exception):
@@ -429,6 +443,7 @@ def decision_items(project: Project, names: ScreenNames) -> tuple[list[dict[str,
         else:
             risk = "low"
         default = entry.get("default")
+        card_options: list[str] = []
         if bucket == "to_record":
             qa = ", ".join(str(q.get("id")) for q in (entry.get("customer") or {}).get("qa") or [])
             ask = f"The customer answered {ident} (Q&A {qa}): does that answer settle it? {title}"
@@ -436,6 +451,7 @@ def decision_items(project: Project, names: ScreenNames) -> tuple[list[dict[str,
                    f"`{app}_Identifiers.json`, then `$ak decisions --app-root {ws}`")
         elif party == DECIDER or kind in ("DISPOSITION", "SCOPE", "POLICY"):
             options = entry.get("options") or (list(CHOICES) if kind == "DISPOSITION" else [])
+            card_options = [str(o) for o in options]
             choice = (" Choose " + " / ".join(str(o) for o in options) + "." if options else "")
             lean = (" Default: fix, as its Mitigation says." if isinstance(default, dict)
                     and default.get("mitigation") else "")
@@ -452,8 +468,19 @@ def decision_items(project: Project, names: ScreenNames) -> tuple[list[dict[str,
         evidence = f"{page} {ident}"
         if entry.get("evidence_ids"):
             evidence += " (" + ", ".join(str(e) for e in entry["evidence_ids"][:3]) + ")"
+        card: dict[str, Any] = {}
+        if card_options:
+            card["options"] = card_options
+        if bucket != "to_record" and isinstance(default, dict):
+            if default.get("mitigation"):
+                card["recommendation"] = "proceeds on the Mitigation the risk already carries"
+            elif default.get("id"):
+                card["recommendation"] = ("proceeds on " + norm(default["id"])
+                                          + (f" ({norm(default.get('title'))})" if norm(default.get("title")) else ""))
+            if not blank(default.get("if_wrong")):
+                card["if_wrong"] = norm(default["if_wrong"])
         items.append(make("decision", risk, screens, ask, evidence, how, source, f"decision:{ident}",
-                          source_id=ident))
+                          source_id=ident, **card))
     if elsewhere["with_customer"]:
         project.notes.append(f"{elsewhere['with_customer']} decision item(s) are already with the customer "
                              "and are not listed; the question list shows them")
@@ -704,6 +731,39 @@ def external_items(project: Project, names: ScreenNames) -> list[dict[str, Any]]
     return items
 
 
+def adr_items(project: Project) -> list[dict[str, Any]]:
+    """Every ADR still `proposed`: an architecture decision nobody has made (A126)."""
+    items = []
+    for adr in adr_records.load_adrs(project.docs):
+        if adr.status_word != "proposed":
+            continue
+        blocks = adr.list_of("Blocks")
+        risk = "medium" if [b.casefold() for b in blocks] == ["none"] else "high"
+        title = adr.title or adr.ident
+        recommendation, wrong = adr.recommendation()
+        options = adr.options()
+        screens = adr.list_of("Screens")
+        where = project.rel(adr.path)
+        docs = project.rel(project.docs)
+        ask = f"Decide {adr.ident}: {title}" + (f". Recommended: {recommendation}" if recommendation else "")
+        evidence = ", ".join(adr.list_of("Evidence"))
+        card: dict[str, Any] = {}
+        if options:
+            card["options"] = options
+        if recommendation:
+            card["recommendation"] = recommendation
+        if wrong:
+            card["if_wrong"] = wrong
+        if adr.context():
+            card["context"] = adr.context()
+        items.append(make("architecture", risk, screens, ask,
+                          where + (f" ({evidence})" if evidence else ""),
+                          f"`adr.py decide --docs {docs} --adr {adr.ident} --status accepted|rejected "
+                          "--by <name> --note \"<the decision, in the owner's words>\"`",
+                          where, f"adr:{adr.ident}", source_id=adr.ident, **card))
+    return items
+
+
 def blocked_items(project: Project, others: list[dict[str, Any]]) -> list[dict[str, Any]]:
     named = {s for item in others for s in item["screens"]}
     path = project.docs / "Screens_Registry.md"
@@ -743,6 +803,7 @@ def build(project: Project, as_of: date | None = None) -> dict[str, Any]:
     items = decisions + erratum_items(project, names) + coding_items(project) + plan_items(project, known)
     items += test_items(project) + acceptance_items(project) + issue_items(project, known, names)
     items += external_items(project, names)
+    items += adr_items(project)
     items += blocked_items(project, items)
     items.sort(key=order_key)
     counts = {"total": len(items),
@@ -772,6 +833,37 @@ def status_of(item: dict[str, Any], as_of: str) -> str:
     return "overdue" if as_of > item["due"] else f"due {item['due']}"
 
 
+def render_cards(queue: dict[str, Any]) -> list[str]:
+    """One card per `high` item, so the owner decides from the page and opens nothing else.
+
+    A card holds only what its source holds: a field the item does not carry is left out."""
+    high = [i for i in queue["items"] if i["risk"] == "high"]
+    if not high:
+        return []
+    out = ["## Decision cards", "",
+           "One card for each high-risk item above, with what is needed to decide it here.", ""]
+    for number, item in enumerate(high[:CARD_LIMIT], 1):
+        out += [f"### {number}. {item['id']}", "", f"- **Ask:** {item['ask']}"]
+        if item["screens"]:
+            out.append("- **Screens:** " + ", ".join(item["screens"]))
+        if item.get("context"):
+            out.append(f"- **Context:** {item['context']}")
+        if item.get("options"):
+            out.append("- **Options:**")
+            out += [f"  {n}. {o}" for n, o in enumerate(item["options"], 1)]
+        if item.get("recommendation"):
+            label = "Recommendation" if item["kind"] == "architecture" else "The pipeline"
+            out.append(f"- **{label}:** {item['recommendation']}")
+        if item.get("if_wrong"):
+            out.append(f"- **If wrong:** {item['if_wrong']}")
+        if item["evidence"]:
+            out.append(f"- **Evidence:** {item['evidence']}")
+        out += [f"- **How to record:** {item['how_to_record']}", ""]
+    if len(high) > CARD_LIMIT:
+        out += [f"{len(high) - CARD_LIMIT} more high-risk item(s) have no card; their rows are in the table.", ""]
+    return out
+
+
 def render_markdown(queue: dict[str, Any]) -> str:
     out = [f"{GENERATED_MD} -->", "# Review queue", "", "Audience: person", "", count_line(queue), ""]
     if queue["items"]:
@@ -799,6 +891,7 @@ def render_markdown(queue: dict[str, Any]) -> str:
         out.append("")
         by_kind = [f"{n} {k}" for k, n in queue["counts"]["by_kind"].items() if n]
         out += ["By kind: " + ", ".join(by_kind) + ".", ""]
+    out += render_cards(queue)
     if queue["notes"]:
         out += ["## Notes", ""] + [f"- {n}" for n in queue["notes"]] + [""]
     return "\n".join(out).rstrip("\n") + "\n"

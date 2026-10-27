@@ -548,3 +548,172 @@ def test_no_workspace_is_a_note_not_a_failure(tmp_path: Path) -> None:
 
 def test_a_missing_repo_cannot_run(tmp_path: Path) -> None:
     assert run(tmp_path / "absent").returncode == 2
+
+
+# --- architecture decisions and decision cards (A126) -----------------------------------
+
+def adr_text(number: int, title: str, *, status: str = "proposed", blocks: str = "none",
+             screens: str = ENTRY, options: str = "1. keep one database — simple\n2. split it — faster",
+             recommendation: str = "Keep one database.\nIf wrong: a split costs a migration.") -> str:
+    return (f"# ADR-{number:03d}: {title}\n\n- **Status**: {status}\n- **Decided by**:\n- **Date**:\n"
+            f"- **Screens**: {screens}\n- **Evidence**: RD-05, Q7\n- **Blocks**: {blocks}\n\n"
+            f"## Context\n\nThe list screen reads slowly.\n\n## Options\n\n{options}\n\n"
+            f"## Recommendation\n\n{recommendation}\n\n## Decision\n\n## Consequences\n")
+
+
+def with_adrs(tmp_path: Path, **adrs: str) -> Path:
+    repo = build_project(tmp_path)
+    folder = repo / "docs" / "decisions"
+    folder.mkdir()
+    for name, text in adrs.items():
+        (folder / name.replace("_", "-")).write_text(text, encoding="utf-8")
+    return repo
+
+
+def test_a_proposed_adr_is_an_architecture_item(tmp_path: Path) -> None:
+    repo = with_adrs(tmp_path, **{"ADR-001-split.md": adr_text(1, "Split the database", blocks=ENTRY),
+                                  "ADR-002-cache.md": adr_text(2, "Add a cache")})
+    items = by_id(queue_of(repo))
+    blocked, free = items["adr:ADR-001"], items["adr:ADR-002"]
+    assert blocked["kind"] == "architecture" and blocked["risk"] == "high"       # Blocks is not none
+    assert free["risk"] == "medium"                                               # Blocks: none
+    assert blocked["screens"] == [ENTRY] and "Split the database" in blocked["ask"]
+    assert blocked["source"] == "docs/decisions/ADR-001-split.md"
+    assert "adr.py decide --docs docs --adr ADR-001 --status accepted|rejected --by <name>" in blocked["how_to_record"]
+    assert "RD-05, Q7" in blocked["evidence"]
+
+
+def test_an_adr_with_empty_blocks_counts_as_blocking(tmp_path: Path) -> None:
+    repo = with_adrs(tmp_path, **{"ADR-001-x.md": adr_text(1, "x", blocks="")})
+    assert by_id(queue_of(repo))["adr:ADR-001"]["risk"] == "high"
+
+
+def test_only_proposed_adrs_are_listed(tmp_path: Path) -> None:
+    repo = with_adrs(tmp_path, **{"ADR-001-a.md": adr_text(1, "a", status="accepted"),
+                                  "ADR-002-b.md": adr_text(2, "b", status="rejected"),
+                                  "ADR-003-c.md": adr_text(3, "c", status="superseded by ADR-004"),
+                                  "ADR-004-d.md": adr_text(4, "d"), "README.md": "# not a record\n"})
+    assert [i for i in by_id(queue_of(repo)) if i.startswith("adr:")] == ["adr:ADR-004"]
+
+
+def test_no_decisions_folder_means_no_adr_items(tmp_path: Path) -> None:
+    assert not [i for i in queue_of(build_project(tmp_path))["items"] if i["kind"] == "architecture"]
+
+
+def test_adr_item_carries_options_recommendation_and_if_wrong(tmp_path: Path) -> None:
+    repo = with_adrs(tmp_path, **{"ADR-001-x.md": adr_text(1, "x", blocks=ENTRY)})
+    item = by_id(queue_of(repo))["adr:ADR-001"]
+    assert item["options"] == ["keep one database — simple", "split it — faster"]
+    assert item["recommendation"] == "Keep one database."
+    assert item["if_wrong"] == "a split costs a migration."
+    assert item["context"] == "The list screen reads slowly."
+
+
+def test_an_unfilled_adr_template_yields_no_placeholder_fields(tmp_path: Path) -> None:
+    text = adr_text(1, "x", blocks=ENTRY, options="1. <option> — consequence\n2. <option> — consequence",
+                    recommendation="<one option, why, and what changes if it is wrong>")
+    item = by_id(queue_of(with_adrs(tmp_path, **{"ADR-001-x.md": text})))["adr:ADR-001"]
+    assert "options" not in item and "recommendation" not in item and "if_wrong" not in item
+    assert "<" not in item["ask"]
+
+
+def test_architecture_sorts_after_decision_within_a_risk(tmp_path: Path) -> None:
+    repo = with_adrs(tmp_path, **{"ADR-001-x.md": adr_text(1, "x", blocks=ENTRY)})
+    highs = [i["kind"] for i in queue_of(repo)["items"] if i["risk"] == "high"]
+    assert highs == sorted(highs, key=rq.KINDS.index) and "architecture" in highs
+    assert rq.KINDS.index("decision") < rq.KINDS.index("architecture") < rq.KINDS.index("erratum")
+
+
+def card_section(repo: Path) -> str:
+    assert run(repo, "--as-of", "2026-01-09").returncode == 0
+    page = (repo / "docs" / rq.PAGE).read_text(encoding="utf-8")
+    assert "## Decision cards" in page
+    return page.split("## Decision cards")[1].split("\n## Notes")[0]
+
+
+def cards_of(repo: Path) -> dict[str, str]:
+    """Each card by the item id in its heading."""
+    found = {}
+    for card in card_section(repo).split("\n### ")[1:]:
+        head = card.split("\n")[0]
+        found[head.split(". ", 1)[1]] = card
+    return found
+
+
+def test_cards_exist_only_for_high_risk_items(tmp_path: Path) -> None:
+    repo = build_project(tmp_path)
+    queue = queue_of(repo)
+    high = sorted(i["id"] for i in queue["items"] if i["risk"] == "high")
+    assert sorted(cards_of(repo)) == high
+
+
+def test_a_card_holds_the_ask_options_recommendation_and_how_to_record(tmp_path: Path) -> None:
+    repo = with_adrs(tmp_path, **{"ADR-001-x.md": adr_text(1, "Split the database", blocks=ENTRY)})
+    card = cards_of(repo)["adr:ADR-001"]
+    assert "- **Ask:** Decide ADR-001: Split the database" in card
+    assert "  1. keep one database — simple\n  2. split it — faster" in card
+    assert "- **Recommendation:** Keep one database." in card
+    assert "- **If wrong:** a split costs a migration." in card
+    assert "- **Evidence:** docs/decisions/ADR-001-x.md (RD-05, Q7)" in card
+    assert "- **How to record:** `adr.py decide --docs docs --adr ADR-001" in card
+
+
+def test_a_card_leaves_out_what_its_source_does_not_hold(tmp_path: Path) -> None:
+    q1 = cards_of(build_project(tmp_path))["decision:Q1"]
+    for label in ("Options", "Recommendation", "The pipeline", "If wrong", "Context"):
+        assert f"**{label}:**" not in q1, label
+    assert "- **Ask:**" in q1 and "- **How to record:**" in q1
+    assert "None" not in q1 and "TBD" not in q1
+
+
+def test_a_decision_queue_card_shows_the_default_and_its_if_wrong(tmp_path: Path) -> None:
+    repo = build_project(tmp_path)
+    path = repo.parent / "output" / "registers" / f"{APP}_DecisionQueue.json"
+    data = decision_queue()
+    data["items"].append(queue_item("Q20", "blocking", posture="BLOCKING", kind="SCOPE", party="decider",
+                                    default={"id": "AS-07", "title": "ship it later", "if_wrong": "the plan changes"},
+                                    blocks=[{"id": "F-003", "title": LIST, "severity": "HIGH"}],
+                                    options=["now", "later"], evidence_ids=["E-9"]))
+    path.write_text(json.dumps(data), encoding="utf-8")
+    item = by_id(queue_of(repo))["decision:Q20"]
+    assert item["options"] == ["now", "later"]
+    assert item["recommendation"] == "proceeds on AS-07 (ship it later)" and item["if_wrong"] == "the plan changes"
+    card = cards_of(repo)["decision:Q20"]
+    assert "  1. now\n  2. later" in card and "- **The pipeline:** proceeds on AS-07 (ship it later)" in card
+    assert "- **If wrong:** the plan changes" in card
+
+
+def test_a_disposition_card_lists_the_closed_choices(tmp_path: Path) -> None:
+    repo = build_project(tmp_path)
+    path = repo.parent / "output" / "registers" / f"{APP}_DecisionQueue.json"
+    data = decision_queue()
+    data["items"].append(queue_item("RD-09", "blocking", posture="BLOCKING", kind="DISPOSITION", party="decider"))
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert by_id(queue_of(repo))["decision:RD-09"]["options"] == list(rq.CHOICES)
+
+
+def test_cards_are_capped_and_the_rest_counted(tmp_path: Path) -> None:
+    repo = build_project(tmp_path)
+    path = repo.parent / "output" / "registers" / f"{APP}_DecisionQueue.json"
+    data = decision_queue()
+    data["items"] += [queue_item(f"Q{100 + n}", "blocking", posture="BLOCKING") for n in range(20)]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    high = [i for i in queue_of(repo)["items"] if i["risk"] == "high"]
+    assert len(high) > rq.CARD_LIMIT
+    assert len(cards_of(repo)) == rq.CARD_LIMIT
+    assert f"{len(high) - rq.CARD_LIMIT} more high-risk item(s) have no card" in card_section(repo)
+
+
+def test_no_high_item_no_cards_section(tmp_path: Path) -> None:
+    repo = build_project(tmp_path, full=False)
+    assert run(repo).returncode == 0
+    assert "Decision cards" not in (repo / "docs" / rq.PAGE).read_text(encoding="utf-8")
+
+
+def test_the_page_with_cards_is_deterministic_and_lf(tmp_path: Path) -> None:
+    repo = with_adrs(tmp_path, **{"ADR-001-x.md": adr_text(1, "x", blocks=ENTRY)})
+    run(repo, "--as-of", "2026-01-09")
+    first = (repo / "docs" / rq.PAGE).read_bytes(), (repo / "docs" / rq.DATA).read_bytes()
+    run(repo, "--as-of", "2026-01-09")
+    assert ((repo / "docs" / rq.PAGE).read_bytes(), (repo / "docs" / rq.DATA).read_bytes()) == first
+    assert all(b"\r" not in b for b in first)
