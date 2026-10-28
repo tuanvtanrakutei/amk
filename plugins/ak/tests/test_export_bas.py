@@ -25,10 +25,17 @@ import pytest
 
 PACKAGE = Path(__file__).resolve().parents[1]
 BAS_FILES = sorted((PACKAGE / "tools").glob("*.bas"))
+# Only a module that escapes JSON can get an escape wrong; a case per other module would skip on
+# every run, and a skip that always happens teaches a reader to stop reading the skipped column.
+JSON_BAS_FILES = [p for p in BAS_FILES if b"JsonEscape" in p.read_bytes()]
 
 
 def test_there_is_at_least_one_bas_to_check() -> None:
     assert BAS_FILES, "no .bas shipped; this test would pass vacuously"
+
+
+def test_there_is_at_least_one_bas_that_escapes_json() -> None:
+    assert JSON_BAS_FILES, "no .bas calls JsonEscape; the escape test below would check nothing"
 
 
 @pytest.mark.parametrize("path", BAS_FILES, ids=lambda p: p.name)
@@ -58,12 +65,10 @@ def test_no_string_literal_contains_a_raw_control_character(path: Path) -> None:
                 )
 
 
-@pytest.mark.parametrize("path", BAS_FILES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", JSON_BAS_FILES, ids=lambda p: p.name)
 def test_json_escapes_are_two_character_sequences(path: Path) -> None:
     """Only for a file that escapes JSON at all."""
     raw = path.read_bytes()
-    if b"JsonEscape" not in raw:
-        pytest.skip("no JSON escaping in this module")
     backslash = chr(92).encode("ascii")
     for control, escape in ((b"vbCr", b"r"), (b"vbLf", b"n"), (b"vbTab", b"t")):
         wanted = control + b', "' + backslash + escape + b'")'

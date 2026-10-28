@@ -217,6 +217,18 @@ A customer's answers are interview evidence, and in a Notion Q&A database they a
 - `specifications/errata-contract.yaml`. Correct the document **and** register the entry; never silently edit a published claim, because removing the prose destroys the record that the analysis changed its mind.
 - Record the cause class. `DESCRIBED_NOT_COUNTED` - a correct count described from the members you happened to open - has already cost this project two corrections.
 
+## Skills from other plugins, where they help
+
+None is required; use one only when it is installed, and keep its output as evidence the usual way (a path, a
+location, a class).
+
+| Step | Skill | Use |
+|---|---|---|
+| Phase 1, data understanding | `data:explore-data`, `data:validate-data`, `data:sql-queries` | profile the snapshot's tables (row counts, nulls, distinct values, keys that do not join) and write the probe queries; each result is a `DATA_STATE` item citing the query |
+| Interview answers | `product-management:synthesize-research` | group many answers by theme before they become `INTERVIEW` items; every item still names its person and date |
+| Phase 4 and the owner's page | `archify`, `diagrams:diagram` | draw a workflow or an integration for a reader; the phase's own diagrams stay the ones `$ak facts` generates from the matrix |
+| Owner review | `engineering:architecture` | draft and challenge an ADR's options (`/ak:owner-review`) |
+
 ## Check the evidence a phase needs before starting it
 
 - Before each Phase N, run `scripts/ak.py phase requirements --app-root <APP_ROOT> --phase N`.

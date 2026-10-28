@@ -159,7 +159,7 @@ def test_a_directory_with_no_phase_documents_is_an_error(tmp_path: Path) -> None
 
 # --- the regression the contract is judged by -------------------------------
 
-@pytest.mark.skipif(not HAS_REFERENCE, reason="AK_REFERENCE_SET is not set to the reference set")
+@pytest.mark.skipif(not HAS_REFERENCE, reason="needs the reference set: runs before every release, AK_REFERENCE_SET=<reference folder> python plugins/ak/scripts/check_release.py")
 def test_the_reference_set_passes_every_content_check() -> None:
     """If this fails, the contract is wrong - not the reference.
 
@@ -170,7 +170,7 @@ def test_the_reference_set_passes_every_content_check() -> None:
     assert run(REFERENCE, "--group", "content") == 0
 
 
-@pytest.mark.skipif(not HAS_REFERENCE, reason="AK_REFERENCE_SET is not set to the reference set")
+@pytest.mark.skipif(not HAS_REFERENCE, reason="needs the reference set: runs before every release, AK_REFERENCE_SET=<reference folder> python plugins/ak/scripts/check_release.py")
 def test_the_reference_set_fails_apparatus_and_that_is_the_point() -> None:
     """It cites its sources in prose and has no machine-checkable trail.
 
@@ -449,7 +449,7 @@ def test_the_gold_standard_allocates_nothing_off_scheme() -> None:
     """Calibration, the same way the content checks are calibrated: if the reference set
     trips this, the scheme is written wrong and the documents are not."""
     if not HAS_REFERENCE:
-        pytest.skip(f"reference set not on this machine: {REFERENCE}")
+        pytest.skip("needs the reference set: runs before every release, AK_REFERENCE_SET=<reference folder> python plugins/ak/scripts/check_release.py")
     offenders = {}
     for path in sorted(REFERENCE.glob("*.md")):
         if not checker.PHASE_FILE.search(path.name):

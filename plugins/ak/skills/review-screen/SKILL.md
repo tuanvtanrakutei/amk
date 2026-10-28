@@ -60,6 +60,13 @@ Read the Stage 4 gate G4 findings in `Known_Issues.md` too (`screen_verify.py` c
 canary and rule-test results). Confirm or adjust each with a recorded reason; none of them is closed by the
 coverage map alone.
 
+## Optional pre-pass
+
+When the Engineering plugin is installed, run `engineering:code-review` over the screen's diff, and the built-in
+`security-review` when the screen adds an endpoint or a permission check, before the checklist. Fold what they find
+into the findings table with a file and line, like any other finding; they shorten the reading pass, they do not
+replace it, and they know nothing of legacy parity or the traceability rows, which stay this review's.
+
 ## Verdict
 
 Write `Code_Review/{screen}.md` with findings and one verdict. A blocker sends the screen back

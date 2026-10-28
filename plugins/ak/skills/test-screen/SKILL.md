@@ -59,6 +59,9 @@ report; do not proceed to 4b to produce a greener-looking summary.
   Add the round's row to §4.6 with decision and by `pending`, and return the sheet's path. The parent
   (you, when this skill runs alone) asks the user once: `accepted`, or a numbered list of changes naming
   the states. Never answer it. A sheet with every state unchanged needs no round.
+  When the Design plugin is installed, run `design:accessibility-review` on the candidate screenshots before
+  the question goes out, and put its findings beside the sheet: contrast, focus order and labels are
+  cheaper to fix in the same round than after sign-off. The look itself stays the user's decision.
 - **Close Stage 4** with the evidence and gate G4 (the section after the next one). Stage 4 is
   not done, and `Backend: pass` is not written in the header, until G4 has run.
 

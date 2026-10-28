@@ -42,6 +42,9 @@ screens: run it on the strongest model.
 6. **Present it.** Give the owner the count line and the cards, highest risk first, as numbered
    questions they can answer in one message. When the owner prefers a page, offer it as one; the
    cards are already on `docs/Review_Queue.md`.
+   When the owner wants a status note rather than the questions (a weekly digest for others),
+   `product-management:stakeholder-update` can write it from the count line and the cards, if installed;
+   a workflow an ADR changes reads better as a diagram (`archify`, or `diagrams:diagram`) than as prose.
 7. **Record only what the owner said.** An ADR: `adr.py decide --docs <docs> --adr ADR-NNN --status accepted --by <name> --note "<the owner's words>"`.
    A queue item: the command its card's *How to record* names (`$ak decisions --decide ...`,
    `--assume ... --if-wrong ... --by ...`). Then rerun steps 4 and 5 so the page shows what is left.

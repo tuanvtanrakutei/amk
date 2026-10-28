@@ -12,6 +12,53 @@ that it should now work.
 
 ## Open
 
+### A131 - skills the user has installed were never offered where they help
+
+**Found 2026-10-27 reviewing the pipeline against the plugins a user's Claude has.** Design, data,
+engineering, diagram and product-management skills cover steps the kit does by hand or not at all:
+accessibility of a screen before its look is signed off, profiling the legacy data in Phase 1, a code
+pre-pass before review, a design system for `UI-DESIGN.md`, a digest for the owner. Only the ADR step
+(A126) named one.
+
+Changed: each skill names the optional skill at its step, used only when installed, with no step depending
+on it.
+
+- `test-screen`: `design:accessibility-review` on the candidates before UI sign-off.
+- `review-screen`: `engineering:code-review` and `security-review` as a pre-pass, folded into the findings;
+  parity and traceability stay the review's.
+- `bootstrap-project`: `design:design-system` for the `UI-DESIGN.md` draft.
+- `owner-review`: `product-management:stakeholder-update` for a digest, and `archify` or `diagrams:diagram`
+  for a workflow an ADR changes.
+- `investigate`: a table for the data skills in Phase 1, `synthesize-research` for interview answers, the
+  diagram skills, and `engineering:architecture`.
+
+Not done: none of these was run inside the pipeline; each is offered, not measured.
+
+### A130 - a release could go out with its versions disagreeing and its calibration never run
+
+**Found 2026-10-28 preparing 2.28.0.** The release branch carried an uncommitted edit that turned the
+investigate skill's heading back to the previous version, and nothing compared the eight places the
+version is written. The three tests that calibrate the phase contract against the reference set skip on
+every pull request (they read customer documents that cannot be in the repository), and nothing required
+them to run anywhere: they passed when run by hand, but a release could ship without anyone running them.
+A fourth skip, in `test_export_bas.py`, happened on every run: a JSON-escape case for a module that does no
+JSON, which teaches a reader to stop reading the skipped column.
+
+Changed:
+
+- `scripts/check_release.py`: the version in all eight places must agree, and with `AK_REFERENCE_SET` the
+  three calibration tests must run and pass. Without the variable it stops, unless `--skip-reference`
+  gives the reason, which is printed. `CONTRIBUTING.md` §Releases makes it the step before tagging.
+- The calibration tests' skip reason says how to run them.
+- `test_export_bas.py` generates the JSON-escape case only for modules that escape JSON, and asserts there
+  is at least one: no skip, and removing the module still fails.
+- Bootstrap: a pattern or design document the project does not have yet is created in `DOCS_DIR`, not at
+  the repository root, so a team that keeps its modernization documents in their own folder keeps those
+  with them. An existing one stays where it is.
+
+Measured: the check passes on this repository with the reference set (3 passed) and stops without it. A
+pull request now shows exactly three skips, each with its reason.
+
 ### A129 - every project's stage READMEs were copies, and five of seven had already fallen behind
 
 **Found 2026-10-27 on a live project.** Bootstrap copied seven READMEs (61 KB) into every project. They
