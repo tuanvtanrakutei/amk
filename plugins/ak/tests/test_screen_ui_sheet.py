@@ -266,3 +266,121 @@ def test_git_state_is_untouched(repo: Path, tmp_path: Path) -> None:
     before = git(repo, "status", "--porcelain")
     assert run(shots, tmp_path / "sheet.html")[0] == 0
     assert git(repo, "status", "--porcelain") == before
+
+
+# ---------------------------------------------------------------- Playwright suffix, the record, the default sheet path
+
+def seeded(repo: Path) -> Path:
+    """A repository with one commit and an empty-of-baselines snapshot folder `snaps`."""
+    (repo / "README").write_text("x", encoding="utf-8")
+    commit(repo)
+    return repo / "snaps"
+
+
+def run_default(shots: Path, *extra: str, screen: str = SCREEN) -> tuple[int, dict | None, str]:
+    done = subprocess.run([sys.executable, str(SCRIPT), "--screen", screen, "--shots", str(shots), "--json", *extra],
+                          capture_output=True, text=True, encoding="utf-8")
+    return done.returncode, json.loads(done.stdout) if done.returncode == 0 else None, done.stderr
+
+
+@pytest.mark.parametrize("suffix", ["-chromium-linux", "-chromium-win32", "-firefox-darwin", "-webkit-darwin", "-chromium-linux".upper()])
+def test_a_playwright_platform_suffix_is_not_part_of_the_state_name(repo: Path, tmp_path: Path, suffix: str) -> None:
+    shots = seeded(repo)
+    put(shots, f"order-list-first-load{suffix}.png", "a1")
+    out = tmp_path / "sheet.html"
+    assert run(shots, out)[0] == 0
+    text = out.read_text(encoding="utf-8")
+    assert "<h3>first-load " in text
+
+
+def test_a_name_that_only_looks_like_a_suffix_is_kept(repo: Path, tmp_path: Path) -> None:
+    shots = seeded(repo)
+    put(shots, "order-list-dark-mode.png", "a1")
+    put(shots, "order-list-chromium-linux.png", "b1")
+    out = tmp_path / "sheet.html"
+    assert run(shots, out)[0] == 0
+    text = out.read_text(encoding="utf-8")
+    assert "<h3>dark-mode " in text and "<h3>chromium-linux " in text
+
+
+def test_record_holds_the_hash_of_every_candidate_state(repo: Path, tmp_path: Path) -> None:
+    import hashlib
+    shots = shots_with_history(repo)
+    rec = tmp_path / "ui-signoff.json"
+    code, data, _ = run(shots, tmp_path / "sheet.html", "--json", "--record", str(rec), "--key", "order-list")
+    assert code == 0 and data["round"] == 1
+    rounds = json.loads(rec.read_text(encoding="utf-8"))
+    assert len(rounds) == 1
+    entry = rounds[0]
+    assert entry["screen"] == SCREEN and entry["round"] == 1 and entry["against"] == "HEAD"
+    assert entry["states"] == {"first-load": hashlib.sha256(png("a2")).hexdigest(), "empty": hashlib.sha256(png("b1")).hexdigest(),
+                               "dialog": hashlib.sha256(png("d1")).hexdigest(), "refreshing": hashlib.sha256(png("e1")).hexdigest()}
+    assert "error" not in entry["states"]                       # the removed state has no candidate
+    assert entry["files"]["first-load"] == "order-list-first-load.png"
+    assert entry["shots"] == "frontend/e2e/order-list.spec.ts-snapshots"
+    assert entry["sheet"] == str(tmp_path / "sheet.html") or entry["sheet"].endswith("sheet.html")
+    assert not rec.read_bytes().endswith(b"\r\n") and b"\r" not in rec.read_bytes()
+
+
+def test_the_record_keeps_the_state_names_without_the_platform_suffix(repo: Path, tmp_path: Path) -> None:
+    shots = seeded(repo)
+    put(shots, "order-list-loaded-chromium-linux.png", "a1")
+    rec = tmp_path / "r.json"
+    assert run(shots, tmp_path / "s.html", "--record", str(rec))[0] == 0
+    entry = json.loads(rec.read_text(encoding="utf-8"))[0]
+    assert list(entry["states"]) == ["loaded"] and entry["files"] == {"loaded": "order-list-loaded-chromium-linux.png"}
+
+
+def test_rounds_are_appended_and_an_undecided_round_is_replaced(repo: Path, tmp_path: Path) -> None:
+    shots = shots_with_history(repo)
+    rec = tmp_path / "r.json"
+    assert run(shots, tmp_path / "s.html", "--record", str(rec))[0] == 0
+    assert run(shots, tmp_path / "s.html", "--record", str(rec), "--round", "1")[0] == 0     # rerun before the answer
+    assert [r["round"] for r in json.loads(rec.read_text(encoding="utf-8"))] == [1]
+    rounds = json.loads(rec.read_text(encoding="utf-8"))
+    rounds[0].update(decision="accepted", by="A Person", date="2026-10-28")
+    rec.write_text(json.dumps(rounds), encoding="utf-8")
+    code, data, _ = run(shots, tmp_path / "s.html", "--json", "--record", str(rec))
+    assert code == 0 and data["round"] == 2
+    kept = json.loads(rec.read_text(encoding="utf-8"))
+    assert [r["round"] for r in kept] == [1, 2] and kept[0]["decision"] == "accepted" and "decision" not in kept[1]
+
+
+def test_a_decided_round_is_never_overwritten(repo: Path, tmp_path: Path) -> None:
+    shots = shots_with_history(repo)
+    rec = tmp_path / "r.json"
+    rec.write_text(json.dumps([{"round": 1, "decision": "accepted", "states": {}}]), encoding="utf-8")
+    before = rec.read_bytes()
+    code, _, err = run(shots, tmp_path / "s.html", "--record", str(rec), "--round", "1")
+    assert code == 2 and "decision" in err and rec.read_bytes() == before
+
+
+def test_a_record_that_is_not_a_list_is_exit_2(repo: Path, tmp_path: Path) -> None:
+    shots = shots_with_history(repo)
+    rec = tmp_path / "r.json"
+    rec.write_text('{"round": 1}', encoding="utf-8")
+    assert run(shots, tmp_path / "s.html", "--record", str(rec))[0] == 2
+
+
+def test_the_default_sheet_is_outside_the_e2e_output_folder(repo: Path) -> None:
+    shots = shots_with_history(repo)
+    code, data, err = run_default(shots, "--key", "order-list", "--round", "3")
+    assert code == 0, err
+    out = Path(data["out"])
+    assert out.is_file() and out == repo / ".ak" / "ui-signoff" / "order-list-round-3.html"
+    assert "test-results" not in {p.lower() for p in out.parts}
+    assert not out.is_relative_to(shots) and "e2e" not in out.relative_to(repo).parts
+
+
+def test_the_default_name_follows_the_next_round_and_is_path_safe(repo: Path) -> None:
+    shots = shots_with_history(repo)
+    rec = repo / "ui-signoff.json"
+    rec.write_text(json.dumps([{"round": 2}]), encoding="utf-8")
+    code, data, _ = run_default(shots, "--record", str(rec), screen="a/b c")
+    assert code == 0 and Path(data["out"]).name == "a_b_c-round-3.html"
+
+
+def test_a_sheet_inside_a_test_results_folder_is_warned_about(repo: Path, tmp_path: Path) -> None:
+    shots = shots_with_history(repo)
+    code, _, err = run(shots, tmp_path / "test-results" / "sheet.html")
+    assert code == 0 and "test-results" in err

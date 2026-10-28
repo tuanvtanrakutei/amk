@@ -1,8 +1,9 @@
+<!-- card: s5 -->
 # Code Review
 
 > **Template.** Copy to `{{DOCS_DIR}}/Code_Review/README.md`.
 >
-> **For end-to-end work use `MASTER_WORKFLOW.md`, not the per-stage prompt below.** Review is Stage 5, the final stage. It runs only after Stage 4b's gate resolves.
+> **This is Stage 5's own prompt and structure.** The parent runs the pipeline (`MASTER_WORKFLOW.md`) and dispatches this stage only after Stage 4b's gate resolves and, on a frontend track, after UI sign-off. Run this prompt as written; when the review runs alone, with no parent, confirm those first.
 
 Stage 5 artifact. One file per screen recording the review verdict, findings, and the merge gate. It holds the current review only; earlier iterations go to `{screen}.history.md`.
 
@@ -22,7 +23,7 @@ Do not start a review until all four upstream artifacts exist and their own gate
 |---|---|
 | `Screen_plans/{screen}.md` | Exists; both contracts present; control inventory populated |
 | `Coding_Records/{screen}.md` | Exists; the tracks under review report `implemented`; lint passed |
-| `Test_Instruction/{screen}.md` | Exists; tests green, or an explicit blocker with a rerun command; frontend: latest UI sign-off round (§4.6) `accepted` |
+| `Test_Instruction/{screen}.md` | Exists; tests green, or an explicit blocker with a rerun command; frontend: latest UI sign-off round (`Test_Instruction/{screen_key}/ui-signoff.json`, else §4.6) `accepted` |
 | `Screens_Registry.md` | Row exists with both track statuses |
 
 If any is missing or stale, fix it upstream. A review written on top of a broken upstream launders the problem instead of catching it.
@@ -43,7 +44,9 @@ Resolve project values from PROJECT_CONFIG.md first.
 
 Read: the Stage 1 scope report (`screen_scope.py`), the screen plan, the coding record, the test instruction, the coding rule
 documents ({{BACKEND_RULES_DOC}}, {{FRONTEND_RULES_DOC}}, {{CONVENTIONS_DOC}}), the code cited in the
-coding record, and every open traceability row for this screen in Known_Issues.md.
+coding record, every open traceability row for this screen in Known_Issues.md, and
+Bug_Reports/{screen}.md if it exists: an open High-severity entry is itself a blocker; fold Medium
+and Low entries into the findings rather than treating them as already handled.
 
 Prerequisite check:
 1. Confirm all four upstream artifacts exist and pass their structure checks.
@@ -57,11 +60,14 @@ Workflow:
    evidence — a file and line, or a command result.
 2. Rerun lint and tests yourself. Do not take the coding record's word for it. A verdict of approved
    is not available if you did not reproduce the results.
-3. Categorize findings as blocker, should-fix, nit, or follow-up. Only a blocker prevents merge.
+3. Categorize findings as blocker, should-fix, nit, or follow-up, and use no other words for them
+   (not major, minor or note, whatever the dispatch said). Only a blocker prevents merge.
 4. Confirm every open traceability row, then run the independent coverage re-check in group 9.
 5. Write the review using the structure below, replacing the previous iteration's. Append the
    changelog row and the superseded findings table to `Code_Review/{screen}.history.md`.
-6. Update this README's index and, on approval, the registry track statuses.
+6. Return the intended rows in the handoff: on approval, the registry track statuses (`verified`),
+   this README's index row, and the issue rows to open or close. Do not write them: the parent
+   writes the registry, the issue log and this index at update gate 3, so each file has one writer.
 
 Rules:
 - Read the code. Cite a file and line for every finding; a finding without a location cannot be acted on.
@@ -134,6 +140,8 @@ Mark each item pass / fail / n-a with one line of evidence.
 - [ ] Server data is not duplicated into a global store
 - [ ] Loading, empty, and error states all implemented and visually distinct
 - [ ] Refreshing data already on screen (page or page-size change, re-entry, a filter applied again) keeps the rows shown and marks them busy, with no flash of the loading or empty state — and a browser case holds the response back to prove it
+- [ ] The error state offers a way out when a retry cannot succeed (a parameter or permission error: change the input, go back), not only a retry button that fails again; a retry in progress shows that it is running and cannot be fired twice
+- [ ] A screen's API calls that take over error handling keep the shared session-expired handling (a 401 still redirects to sign-in), per `{{FRONTEND_RULES_DOC}}` §3; a reference screen's omission is not a precedent
 - [ ] All user-visible strings go through `{{I18N_LIB}}`
 - [ ] Inputs have associated labels; interactive elements are keyboard-operable
 
@@ -160,6 +168,7 @@ Mark each item pass / fail / n-a with one line of evidence.
 - [ ] Reference data was read-only; mutations were confined to the test database
 - [ ] The manual legacy comparison used the same parameter set the parity test recorded
 - [ ] Residual manual cases are minimal and justified
+- [ ] Every accepted parity difference names the owner who accepted it and the date, and has a `traceability` row in `Known_Issues.md` marked `wont_fix`; an approval the tester wrote is not an approval
 
 ### 3.7 Output and export (when applicable)
 - [ ] Output format follows the legacy contract; only Excel is converted per project policy
@@ -247,8 +256,8 @@ behaviors proposed for deliberate change.
 - [ ] Every traceability row closed or explicitly deferred with an owner
 - [ ] Open decisions resolved, or deferred with an owner and a date
 
-When every box is checked, set the verdict in section 1 and apply the registry status update for the
-reviewed tracks.
+When every box is checked, set the verdict in section 1 and return the registry status update for
+the reviewed tracks as an intended row; the parent applies it at update gate 3.
 ```
 
 The history file, `{screen}.history.md`, append-only:
@@ -275,12 +284,16 @@ The findings table as iteration N left it, moved here when iteration N+1 replace
 5. Do not paper over a stale upstream artifact — fix it upstream.
 6. In Backfill mode most should-fix items are pre-existing debt; downgrading them to follow-up and routing them to `Known_Issues.md` is legitimate, and hiding them is not.
 
+<!-- /card -->
+<!-- card: none -->
 ## Current Reviews
 
 | Screen | Code review | Tracks | Verdict | Date |
 |---|---|---|---|---|
 | | | | | |
 
+<!-- /card -->
+<!-- card: none -->
 ## Related Documents
 
 | Document | Relationship |
@@ -291,3 +304,4 @@ The findings table as iteration N left it, moved here when iteration N+1 replace
 | `Coding_Records/{screen}.md` | What was built, and which files to scope a re-review to |
 | `Test_Instruction/{screen}.md` | Parity and correctness evidence; the UI sign-off rows |
 | `{{BACKEND_RULES_DOC}}`, `{{FRONTEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}` | The rules groups 3.1 and 3.3 check compliance with |
+<!-- /card -->

@@ -919,7 +919,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--repo", required=True, type=Path, help="the modernize repository")
-    parser.add_argument("--docs-dir", type=Path, help="its docs folder; default `docs`, or the one folder "
+    parser.add_argument("--docs-dir", "--docs", dest="docs_dir", type=Path, help="its docs folder; default `docs`, or the one folder "
                                                       "holding PROJECT_CONFIG.md")
     parser.add_argument("--workspace", type=Path, help="the investigation workspace; default AK_RUN_DIR, "
                                                        "else the repository's parent when it is one")

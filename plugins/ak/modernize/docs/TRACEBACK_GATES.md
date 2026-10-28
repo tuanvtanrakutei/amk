@@ -39,8 +39,10 @@ G3 has two sub-checks because the pipeline now covers both tracks. Report them s
 
 G4 reads files that other scripts wrote. Where a rule is not in scope for the screen, the person waives it in `screen_rule_tests.py` with a reason, who accepted it and the date (`--waive "BR-X=reason;by=NAME;on=YYYY-MM-DD"`); the gate lists the waiver at LOW and does not re-judge it. A waiver with no reviewer or no date is MEDIUM: nothing records who accepted it. The coverage map's test names are looked up in the test files (`--coverage-map` with `--tests`); a name no file defines is MEDIUM.
 
+A parity difference is accepted the same way, by a person: the tester writes the difference with a proposal and never an `approvedDifference`; the parent asks the owner and records the approval with the owner's name and date. G4 lists an accepted difference at LOW, and that LOW finding's `traceability` row is filed `wont_fix` (the parent writes it), so the acceptance has a record outside the parity file.
+
 <!-- /card -->
-<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
+<!-- card: s1 s2 s3b s4a s4b s5 -->
 ## Severity Ladder
 
 | Severity | Behavior |
@@ -137,7 +139,7 @@ and reads identically to a guess. Record it in `{{EVIDENCE_INTERVIEW_DIR}}` with
 and the date, then cite the file.
 
 <!-- /card -->
-<!-- card: s1 s2 s3a s3b s4a s4b s5 orch -->
+<!-- card: s1 s2 s3b s4a s4b s5 orch -->
 ## HIGH Confirmation Flow
 
 On a HIGH finding the agent prints plain text and waits:
@@ -174,7 +176,7 @@ Record in the stage report: `examine completed for finding #N — {one line on w
 If three rounds of `examine` do not resolve the finding, escalate; only `defer` and `cancel` remain.
 
 <!-- /card -->
-<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
+<!-- card: s1 s2 s3b s4a s4b s5 -->
 ## Mode-Aware Behavior
 
 `MASTER_WORKFLOW.md` resolves three modes. Gates behave differently under each.
@@ -223,7 +225,7 @@ An item missed at G1 therefore resurfaces at G2 as an unmapped-rule risk and at 
 - Gates do not replace review. They move detection of one subset — coverage — earlier. The reviewer still performs the full correctness pass, plus an independent coverage re-check so a gate omission is caught.
 
 <!-- /card -->
-<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
+<!-- card: s1 s2 s3b s4a s4b s5 -->
 ## Output Format
 
 Each gate appends a short report to the stage summary:

@@ -226,3 +226,36 @@ def test_a_skip_needs_a_reason_and_cannot_come_with_canary_results(tmp_path):
     canary = put(tmp_path, "CANARY.json", GOOD_CANARY)
     both = base + ["--canaries-skipped", "why", "--canary", str(canary)]
     assert subprocess.run(both, capture_output=True).returncode == 2
+
+
+def test_fail_on_sets_the_lowest_severity_that_exits_one(tmp_path):
+    # a single accepted difference is a LOW finding: exit 1 by default, as documented
+    low = {"verdict": "PARITY", "problems": [], "cases": [{"id": "P01", "state": "differs-approved", "approved": "x"}]}
+    base = [sys.executable, str(SCRIPT), "--screen", "OrderEntry", "--json",
+            "--parity", str(put(tmp_path, "PARITY.json", low)),
+            "--rule-tests", str(put(tmp_path, "RULE_TESTS.json", GOOD_RULES)),
+            "--canary", str(put(tmp_path, "CANARY0.json", GOOD_CANARY))]
+
+    def code(*extra: str) -> tuple[int, list[str]]:
+        done = subprocess.run([*base, *extra], capture_output=True, text=True, encoding="utf-8")
+        return done.returncode, [f["severity"] for f in json.loads(done.stdout)["findings"]]
+
+    assert code() == (1, ["LOW"])
+    assert code("--fail-on", "LOW") == (1, ["LOW"])
+    assert code("--fail-on", "MEDIUM") == (0, ["LOW"])      # still printed, no longer fatal
+    assert code("--fail-on", "HIGH") == (0, ["LOW"])
+
+
+def test_fail_on_high_still_fails_a_high_finding(tmp_path):
+    code, findings, _ = gate(tmp_path, parity={"verdict": "NO PARITY", "problems": ["x"], "cases": []},
+                             rules=GOOD_RULES, canaries=[GOOD_CANARY])
+    assert code == 1 and "HIGH" in severities(findings)
+    cmd = [sys.executable, str(SCRIPT), "--screen", "OrderEntry", "--fail-on", "HIGH",
+           "--parity", str(tmp_path / "PARITY.json"), "--rule-tests", str(tmp_path / "RULE_TESTS.json"),
+           "--canary", str(tmp_path / "CANARY0.json")]
+    assert subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8").returncode == 1
+
+
+def test_help_says_what_exit_one_means():
+    out = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True, encoding="utf-8").stdout
+    assert "including LOW" in out and "--fail-on" in out

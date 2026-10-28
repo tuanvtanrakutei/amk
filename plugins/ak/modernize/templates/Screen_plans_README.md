@@ -1,8 +1,9 @@
+<!-- card: s2 -->
 # Screen Plans
 
 > **Template.** Copy to `{{DOCS_DIR}}/Screen_plans/README.md`.
 >
-> **For end-to-end work use `MASTER_WORKFLOW.md`, not the per-stage prompt below.** The master workflow runs pre-flight, resolves run modes, consults the issue log, and applies update gates that this README does not. Use this prompt only when refreshing the screen plan alone.
+> **This is Stage 2's own prompt and structure.** The parent runs the pipeline (`MASTER_WORKFLOW.md`): pre-flight, the run modes, the issue log and the update gates are done before this stage is dispatched, and their results arrive in the dispatch. Run this prompt as written; when the plan is refreshed alone, with no parent, run pre-flight first.
 
 Stage 2 artifact. This is the **technical contract** for one screen: what the legacy system did, what the new system will expose on the backend, and what the new system will render on the frontend.
 
@@ -46,6 +47,15 @@ Use available evidence:
   this screen, the evidence they cite, the business rules in scope (`BR-` ids), the open risks with their
   dispositions, and the decisions that name the screen
 - any open traceability rows from gate G1 for this screen
+- the screen's to-be wireframe and the reference screen (FE_REFERENCE_SCREEN), for the look in §4.7
+
+Read the legacy objects the scope report cites for meaning, not only for structure: a legacy defect
+is a risk whose disposition is decided, not a requirement the plan inherits by transcription.
+
+The scope report also lists cross-cutting rules and risks: linked to this screen only through
+evidence most screens cite, so the evidence cannot say whether they belong here. Cite one only if
+it applies. If one plainly belongs to this screen (or to another), say so to the user (through the
+parent), who places it with `$ak decisions --place <id>=<F-id> --by <name>`; never place it for them.
 
 If the target file exists, do not treat it as the source of truth. Preserve confirmed notes and open
 decisions, then reconcile against current evidence and current code.
@@ -63,7 +73,12 @@ Workflow:
 6. Mark the backend contract status in §3.4 as draft or frozen. Only a frozen contract permits
    Stage 3a and 3b to run concurrently.
 7. Record every accepted difference and every open decision. Do not silently normalize legacy oddities.
-8. Update the index table in this README.
+8. Fill the look in §4.7: one row per question, each with the default you propose, its source and
+   `decided by` left `pending`. Return the open questions in the handoff; the parent asks the user
+   them once, before Stage 3b, and records the answers in §4.7.
+9. Name the stage of every deliverable in §8 (3a, 3b, 4a or 4b). A test, an end-to-end spec or a
+   screenshot baseline is Stage 4's, never a 3b fix-now item.
+10. Return this README's index row in the handoff; the parent writes the index at the update gate, so one writer owns each file.
 
 Rules:
 - Start from evidence, not from assumption. Cite an anchor for every legacy claim.
@@ -164,6 +179,22 @@ cache invalidation after each mutation.
 For report, print, and export screens: which endpoint produces the file, how the download is
 delivered, whether a preview exists, and which legacy sample the output is compared against.
 
+### 4.7 Look
+
+What the screen looks like, settled before Stage 3b. One row per question; every row has a default,
+so 3b never waits on an answer and never guesses one.
+
+| # | Topic | Question | Default | Source | Decided by |
+|---|---|---|---|---|---|
+| L1 | columns | Which columns, in which order? | as the legacy grid | as-is screenshot | pending |
+
+Topics, each covered or marked n-a: columns and their order; column widths; alignment (numbers
+right); number and date formats; headings and labels; the four data states (loading, empty, error,
+refreshing); keyboard (tab order, Enter, shortcuts). Source is where the default comes from: the
+to-be proposal, the reference screen, or the project's `UI_DESIGN_DOC`. `Decided by` is `pending`
+until the parent asks the user, then the user's name and the date; an answer that differs from the
+default replaces it in the Default cell. UI sign-off checks the built screen against these answers.
+
 ## 5. Legacy-To-New Mapping
 
 One row per business rule or legacy concept. **Gate G2 reads this table.**
@@ -195,6 +226,13 @@ Stage 4a and 4b can turn each item into a test.
 
 Separate what is already implemented from fix-now items and deferred work. State the reason for
 each deferral, so gate G3 can distinguish a deliberate deferral from an omission.
+
+Every deliverable names the stage that delivers it: 3a (backend code), 3b (frontend code), 4a
+(backend tests) or 4b (end-to-end tests and screenshot baselines). A deliverable with no stage is
+done twice or not at all.
+
+| # | Deliverable | Stage | Now or deferred (reason) |
+|---|---|---|---|
 ```
 
 ## Writing Rules
@@ -206,13 +244,18 @@ each deferral, so gate G3 can distinguish a deliberate deferral from an omission
 5. Re-read suspicious exported text with `{{SOURCE_ENCODING}}` before drawing conclusions.
 6. One authoritative file per screen. Do not split legacy and new into separate documents — they must be read together.
 7. The control inventory is not optional. It is the only place the frontend's completeness is measurable.
+8. Every look question has a default and a source. The questions are asked once, before Stage 3b: answered there they cost one reply, while a default the user rejects at UI sign-off costs a 3b and 4b round.
 
+<!-- /card -->
+<!-- card: none -->
 ## Current Screen Plans
 
 | Screen | Screen plan | Coding record | Test instruction | Code review |
 |---|---|---|---|---|
 | | | | | |
 
+<!-- /card -->
+<!-- card: none -->
 ## Related Documents
 
 | Document | Relationship |
@@ -223,3 +266,4 @@ each deferral, so gate G3 can distinguish a deliberate deferral from an omission
 | `screen_scope.py` / `screen_decisions.py` | Upstream: the business rules, risks and open decisions this plan maps, computed from the extraction (Stage 1) |
 | `Coding_Records/{screen}.md` | Downstream: what was actually built against this contract |
 | `{{BACKEND_RULES_DOC}}` / `{{FRONTEND_RULES_DOC}}` | How the contracts get implemented |
+<!-- /card -->

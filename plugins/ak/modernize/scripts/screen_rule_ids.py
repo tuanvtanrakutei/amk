@@ -168,11 +168,14 @@ def build(registry: Path, screen: str, plan: Path | None, ak: Path | None, prefi
     state = "declared" if own else "proposed"
     if not own:
         own = propose_prefix(me.get("screen_key", ""), set(declared.values()) | scopes)
-        findings.append(f"no rule_prefix is declared for this screen; add `rule_prefix` = `{own}` (or another) to its registry row")
+        # reported once the rows are read: a screen whose rules all come from the register needs no prefix
 
     result: dict[str, Any] = {"screen": screen, "screen_key": me.get("screen_key"), "prefix": own, "prefix_state": state,
-                              "rows": [], "findings": findings}
+                              "rows": [], "findings": findings, "notes": []}
+    missing_prefix = f"no rule_prefix is declared for this screen; add `rule_prefix` = `{own}` (or another) to its registry row"
     if plan is None:
+        if state == "proposed":
+            findings.append(missing_prefix)
         return result
 
     used: dict[str, int] = {}
@@ -197,6 +200,9 @@ def build(registry: Path, screen: str, plan: Path | None, ak: Path | None, prefi
             findings.append(f"row {row['n']} carries {rid}, which belongs to {others[m.group(1)]}")
         elif rid in register_ids:
             kind = "register"
+        elif m and ak is None:
+            # no register was given or found: a well-formed id of another scope cannot be told from a register id
+            kind = "register-unchecked"
         elif m and m.group(1) in scopes:
             kind = "unknown-register"
             findings.append(f"row {row['n']} carries {rid}, a register-style id the register does not hold")
@@ -219,6 +225,12 @@ def build(registry: Path, screen: str, plan: Path | None, ak: Path | None, prefi
         row.update(kind=kind, propose=want)
         result["rows"].append(row)
     needs = [r for r in result["rows"] if r["propose"]]
+    if state == "proposed" and needs:
+        findings.append(missing_prefix)
+    unchecked = [r["id"] for r in result["rows"] if r["kind"] == "register-unchecked"]
+    if unchecked:
+        result["notes"].append("no register was read (no `--ak`, no `AK_RUN_DIR` in the environment or beside the registry), "
+                               "so these ids were not checked against it: " + ", ".join(unchecked))
     if needs:
         findings.append(f"{len(needs)} mapping row(s) need an id: " + ", ".join(f"row {r['n']} -> {r['propose']}" for r in needs))
     return result
@@ -229,8 +241,9 @@ def render(report: dict[str, Any]) -> str:
     for r in report["rows"]:
         label = r["id"] or "(no id)"
         note = {"none": "no id (a legacy concept, or a rule that needs one)"}.get(r["kind"], r["kind"])
-        out.append(f"  row {r['n']:<3} {label:<14} " + (f"-> {r['propose']}" if r["propose"] else f"ok ({r['kind']})" if r["kind"] in ("minted", "register") else note))
+        out.append(f"  row {r['n']:<3} {label:<14} " + (f"-> {r['propose']}" if r["propose"] else f"ok ({r['kind']})" if r["kind"] in ("minted", "register", "register-unchecked") else note))
     out.append("")
+    out += [f"Note: {n}" for n in report.get("notes", [])]
     if report["findings"]:
         out.append(f"## Findings ({len(report['findings'])})")
         out += [f"- {f}" for f in report["findings"]]
@@ -239,12 +252,37 @@ def render(report: dict[str, Any]) -> str:
     return "\n".join(out) + "\n"
 
 
+def ak_from_config(registry: Path) -> Path | None:
+    """The register folder named by `AK_RUN_DIR` in the PROJECT_CONFIG.md beside the registry, when it exists and holds a register."""
+    try:
+        text = (registry.parent / "PROJECT_CONFIG.md").read_text(encoding="utf-8-sig")
+    except OSError:
+        return None
+    found = re.search(r"^\|\s*`AK_RUN_DIR`\s*\|([^|]*)\|", text, re.M)
+    value = found.group(1).strip().strip("`").strip() if found else ""
+    if not value or value.lower().startswith("n/a") or "{{" in value:
+        return None
+    return holding_register(sd.resolve_run_dir(value))
+
+
+def holding_register(path: Path | None) -> Path | None:
+    """`path` when it is a folder with exactly one *_Identifiers.json under it, else None."""
+    try:
+        if path is not None and path.is_dir() and ss.optional(path, "*_Identifiers.json", "register") is not None:
+            return path
+    except sd.Problem:
+        return None
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--registry", required=True, type=Path, help="Screens_Registry.md")
     ap.add_argument("--screen", required=True, help="the `screen` value of the registry, verbatim")
     ap.add_argument("--plan", type=Path, help="Screen_plans/<screen>.md: also check its mapping rows")
-    ap.add_argument("--ak", type=Path, help="the extraction's register folder, to tell register ids from minted ones")
+    ap.add_argument("--ak", "--queue", dest="ak", type=Path,
+                    help="the extraction's register folder, to tell register ids from minted ones; default: "
+                    "AK_RUN_DIR from the environment, else from PROJECT_CONFIG.md beside the registry")
     ap.add_argument("--prefix", help="use this prefix instead of the registry's rule_prefix")
     ap.add_argument("--strict", action="store_true", help="a row with no id is a rule that needs one, not a legacy concept")
     ap.add_argument("--json", action="store_true")
@@ -252,6 +290,7 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
+    args.ak = sd.resolve_run_dir(args.ak) or holding_register(sd.run_dir_from_environment()) or ak_from_config(args.registry)
     try:
         report = build(args.registry, sd.norm(args.screen), args.plan, args.ak, args.prefix, args.strict)
     except sd.Problem as err:

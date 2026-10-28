@@ -185,7 +185,7 @@ def collect(repo: Path, docs: str | None) -> tuple[list[dict[str, Any]], list[st
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--repo", required=True)
-    ap.add_argument("--docs")
+    ap.add_argument("--docs", "--docs-dir", dest="docs")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
     repo = Path(a.repo).resolve()

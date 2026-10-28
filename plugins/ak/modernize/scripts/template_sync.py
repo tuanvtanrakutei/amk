@@ -19,7 +19,8 @@ classified against the CURRENT plugin template:
                  finding `override-orphaned` (the template renamed or dropped that section).
   copy-current   a full copy whose method part equals the template. The method part is everything
                  except the index sections ("## Current ...", also "## 7. Current ...") and the
-                 `{{...}}` placeholders the project filled in. Safe to thin.
+                 `{{...}}` placeholders the project filled in. Safe to thin. Stage-card marker
+                 lines (`<!-- card: ... -->`, `<!-- /card -->`) are ignored on both sides.
   copy-drifted   a full copy whose method part differs. Per template section: `changed`, `missing`
                  or `added`, with a short unified diff (30 lines) for a changed one. A drifted
                  section is either an outdated copy or a deliberate project change; this script
@@ -65,6 +66,7 @@ MARKER_RE = re.compile(r"^<!--\s*ak:template\s+(\S+?)\s*-->\s*$")
 INDEX_RE = re.compile(r"^##\s+(?:\d+\.\s+)?Current\s")
 PLACEHOLDER_RE = re.compile(r"\{\{.*?\}\}", re.S)
 FENCE_RE = re.compile(r"^\s{0,3}(```|~~~)")
+CARD_MARKER_RE = re.compile(r"^\s*<!--\s*(?:card:.*?|/card\s*)-->\s*$")
 PREAMBLE = "(preamble)"
 OVERRIDES = "## Project overrides"
 DIFF_CAP = 30
@@ -75,9 +77,19 @@ THIN_BODY = (
     "project's own.\n"
 )
 
+def drop_card_markers(text: str) -> str:
+    """The text without its stage-card marker lines (`<!-- card: ... -->`, `<!-- /card -->`).
+
+    The templates carry them so `build_stage_cards.py` can cut a template into a stage card; a copy
+    made before they were added has none. They are not method, so neither side's markers count.
+    """
+    return "".join(line for line in text.splitlines(keepends=True) if not CARD_MARKER_RE.match(line))
+
+
 def norm(text: str) -> str:
-    """CRLF to LF, trailing whitespace stripped per line."""
-    return "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"))
+    """CRLF to LF, trailing whitespace stripped per line, card markers dropped."""
+    lines = (line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"))
+    return "\n".join(line for line in lines if not CARD_MARKER_RE.match(line))
 
 
 def split_sections(text: str) -> list[tuple[str, str]]:
@@ -178,9 +190,9 @@ def names_section(heading: str, template_heads: list[str]) -> bool:
 
 def index_sections(text: str, fallback: str) -> str:
     """The index sections of `text` (kept as written, LF), else those of `fallback`."""
-    secs = [(h, b) for h, b in split_sections(text.replace("\r\n", "\n")) if INDEX_RE.match(h)]
+    secs = [(h, b) for h, b in split_sections(drop_card_markers(text.replace("\r\n", "\n"))) if INDEX_RE.match(h)]
     if not secs:
-        secs = [(h, b) for h, b in split_sections(fallback.replace("\r\n", "\n")) if INDEX_RE.match(h)]
+        secs = [(h, b) for h, b in split_sections(drop_card_markers(fallback.replace("\r\n", "\n"))) if INDEX_RE.match(h)]
     return "".join(h + "\n" + b.rstrip("\n") + "\n\n" for h, b in secs).rstrip("\n") + "\n" if secs else ""
 
 
@@ -268,7 +280,7 @@ def render(results: list[dict]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--docs", required=True, help="the project's docs directory")
+    ap.add_argument("--docs", "--docs-dir", dest="docs", required=True, help="the project's docs directory")
     ap.add_argument("--check", action="store_true", help="write nothing; exit 1 when drifted, orphaned or missing")
     ap.add_argument("--thin", action="store_true", help="rewrite copy-current files to the thin shape")
     ap.add_argument("--json", action="store_true")

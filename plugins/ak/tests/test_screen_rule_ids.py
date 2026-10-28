@@ -125,7 +125,7 @@ def test_another_screens_prefix_is_a_finding(tmp_path):
 
 
 def test_an_unknown_scope_is_a_finding_not_a_pass(tmp_path):
-    code, report, _ = run(tmp_path, REG, plan("BR-ZZZ-01 who is this"))
+    code, report, _ = run(tmp_path, REG, plan("BR-ZZZ-01 who is this"), ["BR-ORD-01"])
     assert code == 1 and kinds(report) == ["unknown-scope"]
 
 
@@ -134,12 +134,6 @@ def test_a_register_id_is_accepted_only_when_the_register_holds_it(tmp_path):
     code, report, _ = run(tmp_path, REG, plan(*cells), ["BR-ORD-01", "BR-ORD-02"])
     assert kinds(report) == ["register", "unknown-register"] and code == 1
     assert any("BR-ORD-07" in f for f in report["findings"])
-
-
-def test_without_the_register_a_register_style_id_is_an_unknown_scope(tmp_path):
-    # `--ak` is what tells a register id from a minted one: without it nothing is assumed
-    _, report, _ = run(tmp_path, REG, plan("BR-ORD-01 real"))
-    assert kinds(report) == ["unknown-scope"]
 
 
 def test_a_malformed_id_is_a_finding(tmp_path):
@@ -253,3 +247,33 @@ def test_rule_tests_refuses_a_plan_with_a_malformed_id(tmp_path):
     proc = subprocess.run([sys.executable, str(RULE_TESTS), "--plan", str(p), "--junit", str(res), "--out", str(tmp_path / "RT.json")],
                           capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 2 and "row 2 (BR-IMPORTER-01)" in proc.stderr
+
+
+def test_a_register_style_id_is_not_called_unknown_when_no_register_was_read(tmp_path):
+    # the plan template runs this script without --ak: an id it cannot check is a note, not a finding
+    code, report, _ = run(tmp_path, REG, plan("BR-ORD-01 real"))
+    assert kinds(report) == ["register-unchecked"] and code == 0 and report["findings"] == []
+    assert "BR-ORD-01" in report["notes"][0]
+
+
+def test_without_ak_the_register_named_in_the_project_config_is_read(tmp_path):
+    f = files(tmp_path, REG, plan("BR-ORD-01 real", "BR-ORD-07 not in the register"), ["BR-ORD-01"])
+    (tmp_path / "PROJECT_CONFIG.md").write_text(f"| `AK_RUN_DIR` | `{f['ak'].as_posix()}` | x |\n", encoding="utf-8")
+    cmd = [sys.executable, str(SCRIPT), "--registry", str(f["registry"]), "--screen", SCREEN, "--plan", str(f["plan"]), "--json"]
+    done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    report = json.loads(done.stdout)
+    assert kinds(report) == ["register", "unknown-register"]
+
+
+def test_a_missing_rule_prefix_is_a_finding_only_when_a_row_needs_one(tmp_path):
+    reg = registry((SCREEN, "import-order-data", ""), ("出荷数確認リスト印刷画面", "shipping-check-list", "SHP"))
+    code, report, _ = run(tmp_path, reg, plan("BR-ORD-01 real"), ["BR-ORD-01"])
+    assert code == 0 and report["findings"] == [] and report["prefix_state"] == "proposed"
+
+
+def test_queue_is_an_alias_of_ak(tmp_path):
+    f = files(tmp_path, REG, plan("BR-ORD-01 real", "BR-ORD-07 not in the register"), ["BR-ORD-01"])
+    cmd = [sys.executable, str(SCRIPT), "--registry", str(f["registry"]), "--screen", SCREEN, "--plan", str(f["plan"]),
+           "--queue", str(f["ak"]), "--json"]
+    report = json.loads(subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8").stdout)
+    assert kinds(report) == ["register", "unknown-register"]

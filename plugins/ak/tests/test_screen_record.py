@@ -556,7 +556,7 @@ def test_recommendation_approve_when_nothing_is_open(tmp_path):
     docs = make(tmp_path, g4=dict(G4, findings=[]))
     sign_off(docs, "accepted")
     code, summary, *_ = write(docs)
-    assert summary["recommendation"]["value"] == "approve" and summary["ui_round"] == {"round": "2", "decision": "accepted", "by": "A Person"}
+    assert summary["recommendation"]["value"] == "approve" and {k: summary["ui_round"][k] for k in ("round", "decision", "by")} == {"round": "2", "decision": "accepted", "by": "A Person"}
 
 
 def test_recommendation_approve_with_follow_ups_for_an_open_nit_a_g4_low_or_a_default(tmp_path):
@@ -831,3 +831,133 @@ def test_the_script_is_stdlib_only_and_never_writes_into_the_results_or_the_regi
     assert {p: p.read_bytes() for p in watched} == before
     imports = set(re.findall(r"^(?:from|import) (\w+)", SCRIPT.read_text(encoding="utf-8"), re.M))
     assert imports <= set(sys.stdlib_module_names) | {"__future__"}
+
+
+# ---------------------------------------------------------------- the UI sign-off record and the committed baselines
+
+def shot_repo(tmp_path: Path, files: dict[str, bytes]) -> Path:
+    """A git repository whose HEAD holds `files` under e2e/snaps/."""
+    repo = tmp_path / "proj"
+    folder = repo / "e2e" / "snaps"
+    folder.mkdir(parents=True)
+    for name, blob in files.items():
+        (folder / name).write_bytes(blob)
+    for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "c"]):
+        subprocess.run(["git", *cmd], cwd=repo, check=True, capture_output=True)
+    return repo
+
+
+def sha(blob: bytes) -> str:
+    import hashlib
+    return hashlib.sha256(blob).hexdigest()
+
+
+def signoff_json(docs: Path, rounds: list[dict]) -> None:
+    folder = docs / "Test_Instruction" / KEY
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "ui-signoff.json").write_text(json.dumps(rounds), encoding="utf-8", newline="\n")
+
+
+def round_of(files: dict[str, bytes], **extra) -> dict:
+    name = lambda n: n[:-4].replace("-chromium-linux", "")
+    states = {name(n): sha(b) for n, b in files.items()}
+    return {"screen": SCREEN, "round": 1, "states": states, "files": {name(n): n for n in files}, "shots": "e2e/snaps",
+            "against": "HEAD", "sheet": ".ak/ui-signoff/x-round-1.html", "decision": "accepted", "by": "A Person", "date": "2026-10-28", **extra}
+
+
+SHOTS = {"loaded-chromium-linux.png": b"\x89PNGone", "empty-chromium-linux.png": b"\x89PNGtwo"}
+
+
+def test_the_ui_line_reads_the_json_record_when_it_exists(tmp_path):
+    docs = make(tmp_path)
+    sign_off(docs, "1. wider table")                       # the table is ignored once the record exists
+    repo = shot_repo(tmp_path, SHOTS)
+    signoff_json(docs, [round_of(SHOTS, round=1, decision="1. wider table"), round_of(SHOTS, round=2)])
+    _, summary, *_ = write(docs, "--repo", str(repo))
+    assert summary["ui_round"]["round"] == "2" and summary["ui_round"]["decision"] == "accepted" and summary["ui_round"]["by"] == "A Person"
+    assert "Round 2: accepted (by A Person)." in block(read(docs, "Final_Acceptance"), "acceptance")
+
+
+def test_committed_baselines_that_match_the_accepted_ones_are_confirmed(tmp_path):
+    docs = make(tmp_path)
+    repo = shot_repo(tmp_path, SHOTS)
+    signoff_json(docs, [round_of(SHOTS)])
+    _, summary, *_ = write(docs, "--repo", str(repo))
+    assert summary["ui_round"]["baselines"]["state"] == "match" and summary["ui_round"]["baselines"]["checked"] == 2
+    assert summary["recommendation"]["value"].startswith("approve")
+    assert "Committed baselines: the 2 states of the accepted round match what git HEAD holds." in block(read(docs, "Final_Acceptance"), "acceptance")
+
+
+def test_a_committed_baseline_that_differs_makes_the_fix_required(tmp_path):
+    docs = make(tmp_path)
+    repo = shot_repo(tmp_path, {**SHOTS, "empty-chromium-linux.png": b"\x89PNGchanged-after-sign-off"})
+    signoff_json(docs, [round_of(SHOTS)])
+    _, summary, *_ = write(docs, "--repo", str(repo))
+    assert summary["recommendation"] == {"value": "fix required", "rule": "committed baselines differ from the accepted ones"}
+    body = block(read(docs, "Final_Acceptance"), "acceptance")
+    assert "Committed baselines differ from the accepted ones:" in body and "- empty: committed file differs" in body and "loaded" not in body.split("differ from the accepted ones:")[1].split("###")[0]
+
+
+def test_a_baseline_missing_from_head_is_a_mismatch(tmp_path):
+    docs = make(tmp_path)
+    repo = shot_repo(tmp_path, {"loaded-chromium-linux.png": SHOTS["loaded-chromium-linux.png"]})
+    signoff_json(docs, [round_of(SHOTS)])
+    _, summary, *_ = write(docs, "--repo", str(repo))
+    assert summary["ui_round"]["baselines"]["differ"] == ["empty: no committed baseline"]
+    assert summary["recommendation"]["value"] == "fix required"
+
+
+def test_an_uncommitted_baseline_is_not_the_committed_one(tmp_path):
+    docs = make(tmp_path)
+    repo = shot_repo(tmp_path, SHOTS)
+    (repo / "e2e" / "snaps" / "empty-chromium-linux.png").write_bytes(b"edited, not committed")
+    signoff_json(docs, [round_of(SHOTS)])
+    _, summary, *_ = write(docs, "--repo", str(repo))
+    assert summary["ui_round"]["baselines"]["state"] == "match"      # HEAD still holds the accepted bytes
+
+
+def test_without_a_record_the_baselines_are_not_measured(tmp_path):
+    docs = make(tmp_path)
+    sign_off(docs, "accepted")
+    _, summary, *_ = write(docs)
+    assert summary["ui_round"]["baselines"]["state"] == "not measured"
+    assert summary["recommendation"]["value"].startswith("approve")    # the round table still signs off
+    assert "Committed baselines: not measured: no Test_Instruction/%s/ui-signoff.json" % KEY in block(read(docs, "Final_Acceptance"), "acceptance")
+    docs2 = make(sub(tmp_path, "z"))
+    write(docs2)
+    assert "Committed baselines: not measured" in block(read(docs2, "Final_Acceptance"), "acceptance")
+
+
+def test_a_round_that_is_not_accepted_is_not_checked_and_blocks_the_recommendation(tmp_path):
+    docs = make(tmp_path)
+    repo = shot_repo(tmp_path, {"loaded-chromium-linux.png": b"other"})
+    signoff_json(docs, [round_of(SHOTS, decision="")])
+    _, summary, *_ = write(docs, "--repo", str(repo))
+    assert summary["ui_round"]["baselines"]["state"] == "not measured"
+    assert summary["recommendation"] == {"value": "business decision required", "rule": "the latest UI round is not accepted"}
+
+
+def test_a_round_without_states_or_without_a_repository_is_not_measured(tmp_path):
+    docs = make(tmp_path)
+    signoff_json(docs, [{"round": 1, "decision": "accepted", "by": "A Person"}])
+    _, summary, *_ = write(docs)
+    assert summary["ui_round"]["baselines"]["state"] == "not measured" and "no states" in summary["ui_round"]["baselines"]["why"]
+    docs2 = make(sub(tmp_path, "z"))
+    signoff_json(docs2, [round_of(SHOTS)])
+    _, summary, *_ = write(docs2)                                      # tmp_path is not a git repository
+    assert summary["ui_round"]["baselines"]["state"] == "not measured"
+
+
+def test_a_record_that_is_not_a_list_is_unusable(tmp_path):
+    docs = make(tmp_path)
+    (docs / "Test_Instruction" / KEY / "ui-signoff.json").write_text('{"round": 1}', encoding="utf-8")
+    code, _, _, err = write(docs, json_out=False)
+    assert code == 2 and "ui-signoff.json" in err
+
+
+def test_the_baseline_check_is_repeatable_and_check_is_clean_after_write(tmp_path):
+    docs = make(tmp_path)
+    repo = shot_repo(tmp_path, SHOTS)
+    signoff_json(docs, [round_of(SHOTS)])
+    assert write(docs, "--repo", str(repo))[0] == 0
+    assert run(docs, "--repo", str(repo))[0] == 0

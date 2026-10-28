@@ -36,6 +36,14 @@ Inputs, each optional but `--docs` and `--screen`; a block whose input is missin
              `REV...HEAD`, the staged and unstaged changes and the files not yet tracked
   --ak       the extraction's register folder: `screen_decisions.py` says what is open
 
+The UI line of the acceptance block comes from Test_Instruction/<screen_key>/ui-signoff.json when that
+file exists (a list of rounds, written by `screen_ui_sheet.py --record`; the last round is the latest;
+`decision`, `by` and `date` are added after the user answers), else from the section 4.6 table of
+Test_Instruction/<screen>.md. When the latest round is accepted, each state's baseline PNG is read
+out of the commit at HEAD (the round records the snapshot folder and file names) and its sha256
+compared with the recorded one; any difference or missing baseline makes the recommendation `fix required` (`committed
+baselines differ from the accepted ones`). With no record, or a round not accepted, it says `not measured`.
+
 --write rewrites the blocks. A record that does not exist is not created, except
 Final_Acceptance/<screen>.md, created with the user's decision `pending` once Code_Review/<screen>.md
 exists. A block missing from a record is inserted after the Summary heading (the rules, g4, canaries and
@@ -51,6 +59,7 @@ Stdlib only.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -404,7 +413,67 @@ def read_review(docs: Path, screen: str) -> dict[str, Any] | None:
     return {"file": show(path, docs), "verdict": verdict, "open": findings}
 
 
-def read_ui_round(docs: Path, screen: str) -> dict[str, str] | None:
+def committed_blob(repo: Path, shots: str, file: str) -> bytes | None:
+    """The bytes git HEAD holds for `shots`/`file` (repo-relative), or None when HEAD holds none."""
+    spec = f"HEAD:{shots}/{file}" if shots else f"HEAD:{file}"
+    try:
+        done = subprocess.run(["git", "-C", str(repo), "cat-file", "blob", spec], capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def check_baselines(docs: Path, repo: Path | None, entry: dict[str, Any]) -> dict[str, Any]:
+    """Does git HEAD hold, for every state of the accepted round, the PNG whose sha256 was recorded?
+
+    {"state": "match" | "mismatch" | "not measured", "checked": n, "differ": [state: why], "why": text}"""
+    states, files, shots = entry.get("states"), entry.get("files"), entry.get("shots")
+    if not isinstance(states, dict) or not states:
+        return {"state": "not measured", "checked": 0, "differ": [], "why": f"round {entry.get('round')} records no states"}
+    if not isinstance(files, dict) or not isinstance(shots, str):
+        return {"state": "not measured", "checked": 0, "differ": [], "why": f"round {entry.get('round')} records no snapshot folder or file names"}
+    if repo is None:
+        code, out, _ = git(docs, "rev-parse", "--show-toplevel")
+        if code or not out.strip():
+            return {"state": "not measured", "checked": 0, "differ": [], "why": "no git repository at or above --docs (give --repo)"}
+        repo = Path(out.strip())
+    differ = []
+    for name in sorted(states):
+        file = files.get(name)
+        blob = committed_blob(repo, shots, file) if isinstance(file, str) and file else None
+        if blob is None:
+            differ.append(f"{name}: no committed baseline")
+        elif hashlib.sha256(blob).hexdigest() != str(states[name]).lower():
+            differ.append(f"{name}: committed file differs")
+    return {"state": "mismatch" if differ else "match", "checked": len(states), "differ": differ, "why": ""}
+
+
+def read_ui(docs: Path, screen: str, key: str, repo: Path | None) -> dict[str, Any] | None:
+    """The latest UI round: from Test_Instruction/<key>/ui-signoff.json when it exists, else the section 4.6 table.
+
+    Adds `baselines`: the committed-baseline check of the latest round when that round is accepted."""
+    path = docs / "Test_Instruction" / key / "ui-signoff.json"
+    if not path.is_file():
+        ui = read_ui_table(docs, screen)
+        if ui is not None:
+            ui["baselines"] = {"state": "not measured", "checked": 0, "differ": [], "why": f"no Test_Instruction/{key}/ui-signoff.json (round table only)"}
+        return ui
+    data = read_json(path)
+    if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
+        raise Problem(f"{path.name} is not a JSON list of rounds")
+    if not data:
+        return None
+    last = data[-1]
+    ui: dict[str, Any] = {"round": plain(str(last.get("round", ""))), "decision": plain(str(last.get("decision", ""))),
+                          "by": plain(str(last.get("by", "")))}
+    if ui["decision"].lower() == "accepted":
+        ui["baselines"] = check_baselines(docs, repo, last)
+    else:
+        ui["baselines"] = {"state": "not measured", "checked": 0, "differ": [], "why": f"round {ui['round'] or '-'} is not accepted"}
+    return ui
+
+
+def read_ui_table(docs: Path, screen: str) -> dict[str, Any] | None:
     path = docs / "Test_Instruction" / f"{screen}.md"
     if not path.is_file():
         return None
@@ -443,7 +512,7 @@ def gather(args: argparse.Namespace, need: set[str]) -> dict[str, Any]:
         facts["decisions"] = read_decisions(args.ak, facts["screen"])
     if "accept" in need:
         facts["review"] = read_review(docs, facts["screen"])
-        facts["ui"] = read_ui_round(docs, facts["screen"])
+        facts["ui"] = read_ui(docs, facts["screen"], key, args.repo)
     return facts
 
 
@@ -490,6 +559,9 @@ def recommend(facts: dict[str, Any]) -> tuple[str, str]:
         why.append(many(g4["HIGH"], "G4 HIGH finding"))
     if re.match(r"(changes requested|blocked)", verdict):
         why.append(f"the review verdict is `{review['verdict']}`")
+    ui = facts["ui"]
+    if ui and ui["decision"].lower() == "accepted" and ui.get("baselines", {}).get("state") == "mismatch":
+        why.append("committed baselines differ from the accepted ones")
     if why:
         return "fix required", "; ".join(why)
     if missing_suites(facts):
@@ -731,6 +803,16 @@ def block_acceptance(f: dict[str, Any]) -> list[str]:
     ui = f["ui"]
     body += ["", "### UI sign-off", "",
              f"Round {ui['round'] or '-'}: {ui['decision'] or 'pending'} (by {ui['by'] or '-'})." if ui else "no round"]
+    if ui:
+        base = ui.get("baselines") or {"state": "not measured", "why": "not read"}
+        if base["state"] == "match":
+            body += ["", f"Committed baselines: the {many(base['checked'], 'state')} of the accepted round match what git HEAD holds."]
+        elif base["state"] == "mismatch":
+            body += ["", "Committed baselines differ from the accepted ones:", ""] + [f"- {d}" for d in base["differ"]]
+        else:
+            body += ["", f"Committed baselines: not measured: {base['why']}"]
+    else:
+        body += ["", f"Committed baselines: not measured: no Test_Instruction/{f['key']}/ui-signoff.json"]
     body += ["", "### Decisions you accept with the screen", ""]
     d = f["decisions"]
     if d is None:
@@ -919,18 +1001,22 @@ def render(summary: dict[str, Any]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--docs", required=True, type=Path, help="the project's docs folder")
+    ap.add_argument("--docs", "--docs-dir", dest="docs", required=True, type=Path, help="the project's docs folder")
     ap.add_argument("--screen", required=True, help="the `screen` value of the registry, verbatim")
     ap.add_argument("--results", type=Path, help="the screen's results (default Test_Instruction/<screen_key>/, else Test_Instruction/check/)")
     ap.add_argument("--repo", type=Path, help="the git repository (default: the one holding --docs)")
     ap.add_argument("--base", help="the revision the files block compares against: REV...HEAD plus the working tree")
-    ap.add_argument("--ak", type=Path, help="the extraction's register folder, for the decision queue")
+    ap.add_argument("--ak", "--queue", dest="ak", type=Path, help="the extraction's register folder, for the decision queue")
     ap.add_argument("--only", choices=("coding", "test", "accept"), help="one record only")
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true", help="rewrite the blocks")
     mode.add_argument("--check", action="store_true", help="write nothing; exit 1 when a block is stale or missing")
     ap.add_argument("--json", action="store_true", help="print the facts and the state of every block as JSON")
     args = ap.parse_args(argv)
+    if args.ak is not None:  # a relative folder missing from the cwd is looked for from the repository root
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import screen_decisions as sd  # a sibling script
+        args.ak = sd.resolve_run_dir(args.ak)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")

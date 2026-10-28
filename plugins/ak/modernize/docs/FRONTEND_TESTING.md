@@ -136,16 +136,26 @@ If the team also wants a spreadsheet view for QA, generate it **from** that sect
 
 Every finding carries: case id, expected, actual, root cause where known, impact, and suggested fix. A finding without an expected-versus-actual pair is an opinion.
 
+**A difference from the legacy screen or its output is a proposal, not an approval.** Write the difference and what you propose (keep the legacy behavior, or accept the new one, and why); never mark it accepted. The parent asks the owner once, with every difference of the screen numbered, and records each approval with the owner's name and date, plus a `traceability` row in `Known_Issues.md` marked `wont_fix` (`BACKEND_TESTING.md`, parity).
+
 <!-- /card -->
 <!-- card: s4b s5 orch -->
 ## UI Sign-Off
 
 How a screen looks is a decision for a person, the project lead's call, so no agent approves it. Asked once per round from pictures, it costs one answer; found by the user after review, each request about the look costs a coding pass and a full review iteration.
 
-1. Once the suite has run and written its candidates, the tester builds the sheet with `screen_ui_sheet.py`: per state, the accepted picture (what git holds) beside the candidate, marked new, changed, unchanged or removed, with the as-is screenshot or the to-be wireframe as references when the screen has them. The sheet goes under the e2e run's output folder, never into the documentation: it embeds every picture and the local paths of its references. The tester returns the sheet's path and the states that are new or changed, and stops there.
-2. The parent asks the user once: reply `accepted`, or a numbered list of changes naming the states.
-3. Changes go back to Stage 3b all in one batch, then 4b runs again and a new sheet shows accepted against candidate per state. That is one **UI round**, recorded in `Test_Instruction/{screen}.md` §4. Rounds are the user's loop, with no limit; they are not Stage 5 iterations.
-4. On `accepted`, the candidates are committed with the screen's code, and the sign-off row names the round and the states accepted.
+1. Once the suite has run and written its candidates, the tester builds the sheet and the round's record:
+
+   ```bash
+   python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_ui_sheet.py" --screen "<screen>" --key <screen_key> \
+     --shots <snapshot folder> --record {{DOCS_DIR}}/Test_Instruction/<screen_key>/ui-signoff.json \
+     [--ref as-is=<screenshot>] [--ref to-be=<wireframe.html#anchor>]
+   ```
+
+   The sheet shows, per state, the accepted picture (what git holds) beside the candidate, marked new, changed, unchanged or removed, with the references beside them. With no `--out` it lands in `<repo>/.ak/ui-signoff/<screen_key>-round-N.html`: never in the documentation, since it embeds every picture and the local paths of its references, and never under the e2e output folder, which a test rerun (the reviewer's among them) wipes. The record, `ui-signoff.json`, is a list of rounds; each holds the sha256 of every candidate and the snapshot folder. The tester returns the sheet's path and the states that are new or changed, and stops there.
+2. The parent asks the user once: reply `accepted`, or a numbered list of changes naming the states. The user judges the built screen against the look answers the plan already holds (§4.7 of the screen plan), so a question settled before 3b is not reopened by accident.
+3. When the user answers, the parent adds `"decision"` (exactly `accepted`, or the numbered list), `"by"` and `"date"` to that round in `ui-signoff.json`. Changes go back to Stage 3b all in one batch, then 4b runs again and a new sheet shows accepted against candidate per state. That is one **UI round**. Rounds are the user's loop, with no limit; they are not Stage 5 iterations.
+4. On `accepted`, the parent commits the candidates as the baseline, before Stage 6: `screen_record.py --only accept` reads each state's file from the commit at HEAD and compares its sha256 with the recorded one, and a difference or a missing file makes the recommendation `fix required` (`committed baselines differ from the accepted ones`). The commit changes the files the coding record lists, so the parent then reruns `screen_record.py --write --only coding`.
 
 When every state is unchanged against the accepted baseline there is nothing to sign off, and no round is opened. The tester never answers the question and never fills in the decision; neither does the parent. A screen in Backfill mode gets one round on its current look. A request about the look after Stage 5 approval reopens sign-off (3b, 4b, a round), followed by one diff-only review iteration.
 

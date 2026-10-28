@@ -49,7 +49,9 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import re
+import subprocess
 import sys
 import unicodedata
 from pathlib import Path
@@ -60,6 +62,36 @@ QUEUE_GLOB = "*_DecisionQueue.json"
 MATRIX_GLOB = "*_TraceabilityMatrix.csv"
 REGISTER_GLOB = "*_Identifiers.json"
 F_ID = re.compile(r"\bF-[0-9]+\b")
+
+
+def repo_root() -> Path:
+    """The repository holding the working directory (`git rev-parse --show-toplevel`), else the working directory."""
+    try:
+        done = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=20)
+        top = done.stdout.strip()
+        if done.returncode == 0 and top:
+            return Path(top)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return Path.cwd()
+
+
+def resolve_run_dir(value: "str | Path | None") -> "Path | None":
+    """A folder given as `--ak`, `--queue` or `AK_RUN_DIR`. A relative one that does not exist from the
+    working directory is looked for from the repository root, so `--ak ..` means the same wherever the
+    script is run from. None stays None; a folder found nowhere is returned as given, for the caller to report."""
+    if value is None or str(value) == "":
+        return None
+    path = Path(value)
+    if path.is_absolute() or path.exists():
+        return path
+    candidate = repo_root() / path
+    return candidate if candidate.exists() else path
+
+
+def run_dir_from_environment() -> "Path | None":
+    """`AK_RUN_DIR` from the environment, resolved as `resolve_run_dir` does; None when unset."""
+    return resolve_run_dir(os.environ.get("AK_RUN_DIR", "").strip() or None)
 
 
 class Problem(Exception):
@@ -247,13 +279,18 @@ def render(report: dict[str, Any]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--queue", required=True, type=Path, help="a DecisionQueue.json, or the directory that holds one")
+    parser.add_argument("--queue", "--ak", dest="queue", type=Path, default=None,
+                        help="a DecisionQueue.json, or the directory that holds one (the extraction folder, "
+                        "AK_RUN_DIR); a relative one is also looked for from the repository root")
     parser.add_argument("--screen", required=True, help="the `screen` value of Screens_Registry.md, verbatim")
     parser.add_argument("--matrix", type=Path, help="a TraceabilityMatrix.csv, or the directory that holds one; "
                         "default: the one beside the queue, if any")
     parser.add_argument("--screen-id", help="the screen's F- identifier, when the queue never titles it")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     args = parser.parse_args(argv)
+    args.queue = resolve_run_dir(args.queue) or run_dir_from_environment()
+    if args.queue is None:
+        parser.error("--queue (or --ak) is required unless AK_RUN_DIR is set")
     # A production name is Japanese. A Windows console or a pipe falls back to the locale's
     # encoding, which cannot print it and turns it into mojibake or an exception.
     for stream in (sys.stdout, sys.stderr):

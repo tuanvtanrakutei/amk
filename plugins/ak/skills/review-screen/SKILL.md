@@ -7,9 +7,11 @@ description: "Review one screen against every upstream artifact and record a ver
 
 Run **Stage 5** for the screen named in the request, following `Code_Review/README.md`.
 `TRACEBACK_GATES.md` governs how a gate finding is classified and whether it may be upgraded
-or downgraded here. Read the stage card `${CLAUDE_PLUGIN_ROOT}/modernize/cards/review.md`, which
-carries both, rather than the manuals in full; open a manual section only when the card does not
-settle a question. When the runtime has the `ak:reviewer` agent (opus), dispatch it as a fresh agent
+or downgraded here. Read the stage card `${CLAUDE_PLUGIN_ROOT}/modernize/cards/review.md`, every part
+of it (part 1's header names them), which carries both and the `Code_Review` README template, rather
+than the manuals in full; open a manual section only when the card does not settle a question. Read
+the project's `Code_Review/README.md` only for its overrides and its index (a thin file), or where a
+full copy differs from the card. When the runtime has the `ak:reviewer` agent (opus), dispatch it as a fresh agent
 that did not write the code.
 
 The pipeline manuals named here by bare filename (`MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md`,
@@ -30,7 +32,8 @@ Then read the Stage 1 scope report (`screen_scope.py`), `Screen_plans/{screen}.m
 for the screen, and the open `Known_Issues.md` rows for the screen and module. These reads are
 independent — issue them together. If the screen has a `PARITY.json` from `screen_parity.py`, read it too:
 its verdict was computed from the bytes, so do not re-judge parity by eye. A `differs-approved` case is a
-difference a person accepted; check its reason. Where the screen produces a file or a response and no
+difference a person accepted; check its reason names the owner and the date and that a `wont_fix`
+`traceability` row records it; an approval the tester wrote is a finding. Where the screen produces a file or a response and no
 `PARITY.json` exists, say so as a finding.
 
 If the screen has a `*.rule-tests.json` from `screen_rule_tests.py`, read it too: a rule that is not
@@ -51,7 +54,8 @@ python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_
 Exit `1` names each stale or missing block: a finding for the stage that writes it, which reruns
 `--write`. Do not rerun it yourself, since the review writes only `Code_Review/`.
 
-For the frontend track, read the latest UI sign-off row (`Test_Instruction/{screen}.md` §4.6). Until
+For the frontend track, read the latest UI sign-off round (`Test_Instruction/{screen_key}/ui-signoff.json`,
+else the table in `Test_Instruction/{screen}.md` §4.6). Until
 it is `accepted`, review the backend only and say the frontend waits on the user: the look is their
 decision. Once it is, check that the committed screenshot baselines are the accepted ones, and do
 not judge the look again.
@@ -69,7 +73,8 @@ replace it, and they know nothing of legacy parity or the traceability rows, whi
 
 ## Verdict
 
-Write `Code_Review/{screen}.md` with findings and one verdict. A blocker sends the screen back
+Write `Code_Review/{screen}.md` with findings and one verdict. Name each finding's severity with
+the template's words only: blocker, should-fix, nit, follow-up. A blocker sends the screen back
 to Stage 3a; a business-rule ambiguity sends it back to Stage 1 with the business owner, not
 back to coding.
 
@@ -77,9 +82,12 @@ The file holds the current review only. Move the previous iteration's findings t
 the changelog row to `Code_Review/{screen}.history.md`; read that file only to look up a finding's
 earlier disposition by its number, since the next iteration would otherwise read every earlier one.
 
-Set `status_be` / `status_fe` to `verified` **only** when this stage approves. `implemented`
+`status_be` / `status_fe` become `verified` **only** when this stage approves. `implemented`
 means code exists; `verified` means this review passed. Conflating them is how a project comes
-to believe it has verified work it has only written.
+to believe it has verified work it has only written. The review writes only `Code_Review/{screen}.md`
+and its history: the registry status, the issue rows and the `Code_Review/README.md` index row are
+intended rows, written by the parent at update gate 3 (by you, when this skill runs alone, after the
+review file is written).
 
 ## Checks that catch what a reading pass misses
 

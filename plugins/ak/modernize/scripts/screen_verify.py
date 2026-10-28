@@ -2,7 +2,7 @@
 """Gate G4: read the three verification results of one screen and say what they leave unproved.
 
     python3 screen_verify.py --screen <name> [--parity PARITY.json] [--canary CANARY.json ...]
-        [--canaries-skipped REASON] [--rule-tests RULE_TESTS.json] [--output-screen] [--json]
+        [--canaries-skipped REASON] [--rule-tests RULE_TESTS.json] [--output-screen] [--fail-on HIGH|MEDIUM|LOW] [--json]
 
 Stage 4 writes tests and runs them. Gates G1 to G3 check coverage; this one checks that the
 verification itself is evidence and not a claim. It reads what the other scripts wrote and adds
@@ -30,8 +30,11 @@ inferred from silence. The file's own verdict is trusted only as far as the file
 does not re-run anything and does not check how old a result is, so run the three scripts after the
 last code change.
 
-Exit status: 0 no finding, 1 at least one finding, 2 an input cannot be used. Reads files, writes
-nothing. Stdlib only.
+Exit status: 0 no finding at or above the `--fail-on` severity, 1 findings exist, 2 an input cannot be
+used. Exit 1 means "findings exist, of any severity, including LOW" by default (`--fail-on LOW`):
+a single accepted difference or a skipped canary is a LOW finding and exits 1. `--fail-on MEDIUM`
+exits 1 only for a MEDIUM or HIGH finding, `--fail-on HIGH` only for a HIGH one; every finding is
+still printed. Reads files, writes nothing. Stdlib only.
 """
 from __future__ import annotations
 
@@ -150,13 +153,17 @@ def render(report: dict[str, Any]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog="Exit status: 0 no finding at or above --fail-on; 1 findings exist (of any severity, "
+                                 "including LOW, unless --fail-on says otherwise); 2 an input cannot be used.")
     ap.add_argument("--screen", required=True)
     ap.add_argument("--parity", type=Path)
     ap.add_argument("--rule-tests", type=Path)
     ap.add_argument("--canary", type=Path, nargs="*", default=[])
     ap.add_argument("--canaries-skipped", metavar="REASON", help="no canary was run on purpose: G4 lists the reason at LOW, not MEDIUM")
     ap.add_argument("--output-screen", action="store_true", help="the screen produces a file or a response, so a parity result is required")
+    ap.add_argument("--fail-on", choices=(HIGH, MEDIUM, LOW), default=LOW,
+                    help="exit 1 only for a finding of this severity or worse (default LOW: any finding, including LOW, exits 1)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
@@ -173,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     report = build(args)
     sys.stdout.write(json.dumps(report, ensure_ascii=False, indent=1) + "\n" if args.json else render(report))
-    return 1 if report["findings"] else 0
+    return 1 if any(RANK[f["severity"]] <= RANK[args.fail_on] for f in report["findings"]) else 0
 
 
 if __name__ == "__main__":

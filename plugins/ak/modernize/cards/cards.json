@@ -1,6 +1,10 @@
 {
   "version": 1,
-  "sources": ["MASTER_WORKFLOW.md", "TRACEBACK_GATES.md", "LEGACY_EVIDENCE.md", "CONVENTIONS.md",
+  "part_bytes": 55000,
+  "sources": ["templates/Screen_plans_README.md", "templates/Coding_Records_README.md",
+              "templates/Test_Instruction_README.md", "templates/Code_Review_README.md",
+              "templates/Final_Acceptance_README.md", "templates/Bug_Reports_README.md",
+              "MASTER_WORKFLOW.md", "TRACEBACK_GATES.md", "LEGACY_EVIDENCE.md", "CONVENTIONS.md",
               "BACKEND_CODING.md", "BACKEND_TESTING.md", "FRONTEND_CODING.md", "FRONTEND_TESTING.md",
               "PHASE_OUTPUT_GUIDE.md"],
   "cards": {

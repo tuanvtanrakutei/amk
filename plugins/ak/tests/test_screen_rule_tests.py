@@ -327,3 +327,20 @@ def test_a_coverage_map_that_cannot_be_checked_says_so(tmp_path):
 def test_no_coverage_map_means_no_coverage_entry(tmp_path):
     res = junit(tmp_path, [("t.test_o", "test_br_ord_01_ok", "passed")])
     assert "coverageMap" not in check(tmp_path, res, "BR-ORD-01")[1]
+
+
+def test_tests_takes_several_paths_a_folder_and_a_file(tmp_path):
+    backend = tmp_path / "backend_tests"
+    backend.mkdir()
+    (backend / "test_order.py").write_text(SOURCE, encoding="utf-8")
+    other = tmp_path / "test_screen_e2e.py"
+    other.write_text('def test_flow():\n    """BR-ORD-07 holds end to end."""\n', encoding="utf-8")
+    spec = tmp_path / "order.spec.ts"
+    spec.write_text("// BR-ORD-08 in a spec the Python reader cannot parse\n", encoding="utf-8")
+    res = junit(tmp_path, [("tests.test_order", "test_total", "passed"), ("test_screen_e2e", "test_flow", "passed")])
+    code, pack, err = check(tmp_path, res, "BR-ORD-01,BR-ORD-07", "--tests", str(backend), str(other), str(spec))
+    assert code in (0, 1) and pack is not None, err
+    assert states(pack)["BR-ORD-07"] == "TESTED"
+    # one path still works
+    _, single, _ = check(tmp_path, res, "BR-ORD-07", "--tests", str(other))
+    assert states(single) == {"BR-ORD-07": "TESTED"}

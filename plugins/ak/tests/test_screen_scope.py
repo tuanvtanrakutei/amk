@@ -401,3 +401,27 @@ def test_a_decided_risk_stays_in_scope_with_its_decision(tmp_path: Path) -> None
     assert decided["RA-10"]["decision"] == "Disposition of RA-10: fix. Do what its Mitigation says."
     assert "RA-10" not in {r["id"] for r in data["scope"]["risks"]}
     assert "Risks decided, which the plan implements: 1" in run("--ak", tmp_path / "output", "--screen", SCREEN).stdout
+
+
+def test_the_cross_cutting_line_is_always_printed(tmp_path: Path) -> None:
+    done = run("--ak", workspace(tmp_path), "--screen", SCREEN)
+    assert done.returncode in (0, 1)
+    assert "Cross-cutting: 0" in done.stdout or "Cross-cutting, not placed" in done.stdout
+
+
+def test_an_empty_cross_cutting_list_says_zero(tmp_path: Path) -> None:
+    matrix = [{"workflow_id": "WF-001", "step": "1", "screen": SCREEN, "evidence_ids": "A99-P3-CODE-001"}]
+    done = run("--ak", workspace(tmp_path, matrix=matrix), "--screen", SCREEN)
+    assert "- Cross-cutting: 0" in done.stdout
+
+
+def test_queue_names_the_extraction_folder_too_and_a_relative_one_resolves_from_the_repo_root(tmp_path: Path) -> None:
+    out = workspace(tmp_path)
+    assert run("--queue", out, "--screen", SCREEN).stdout.startswith("Scope of")
+    repo = tmp_path / "repo"
+    (repo / "sub").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    out.rename(repo / "output")
+    done = subprocess.run([sys.executable, str(SCRIPT), "--ak", "output", "--screen", SCREEN], cwd=repo / "sub",
+                          capture_output=True, text=True, encoding="utf-8")
+    assert done.stdout.startswith("Scope of"), done.stderr

@@ -2,7 +2,7 @@
 """Build the one-page UI sign-off sheet of a screen: the accepted look beside the candidate look, per state.
 
     python3 screen_ui_sheet.py --screen <screen> --shots DIR [--against REV] [--ref LABEL=PATH ...]
-        --out FILE.html [--json]
+        [--out FILE.html] [--key KEY] [--round N] [--record FILE] [--json]
 
 The look of a screen is a decision for a person, and a person decides it from pictures, not from
 code. The screen's end-to-end spec writes one screenshot per visible state into its snapshot folder
@@ -26,23 +26,45 @@ The output is one self-contained file: images embedded as base64, inline CSS, no
 request. It carries no timestamp, so the same input gives the same bytes. Order: changed, new,
 removed, then the unchanged states collapsed. It never touches git state and never decides anything.
 
-`--json` prints {"screen", "against", "new", "changed", "unchanged", "removed", "out"}, the four
-lists holding the PNG file names.
+A state's name is its file name without the `.png`, without the screen prefix and without the
+suffix Playwright appends per browser and platform (`-chromium-linux`, `-chromium-win32`,
+`-firefox-darwin`: `-<browser>-<platform>` at the end of the stem).
+
+`--out` is optional. The default is `<repo>/.ak/ui-signoff/<key>-round-<N>.html`, where <repo> is the
+git repository holding DIR, <key> is `--key` (default the screen) and N is `--round`. The sheet is
+the only evidence of what a person was shown, so it never goes inside the e2e output folder: a test
+rerun wipes that folder. A warning is printed when `--out` sits in a folder named `test-results`.
+
+`--record FILE` writes the machine record of the round into FILE, a JSON list of rounds (the
+screen's `Test_Instruction/<key>/ui-signoff.json`). A round is
+{"screen", "round", "states": {state: sha256 of the candidate PNG}, "files": {state: file name},
+"shots": DIR relative to the repository root, "against", "sheet"}; a removed state has no entry.
+`--round` defaults to one more than the last round already in FILE (1 for a new file). A round of
+that number with no `decision` is replaced, so rerunning before the answer is safe; a round that
+already holds a `decision` is never touched (exit 2). The parent adds `decision`, `by` and `date`
+after the user answers; `screen_record.py` reads them back.
+
+`--json` prints {"screen", "against", "new", "changed", "unchanged", "removed", "out"} (plus "record"
+and "round" with `--record`), the four lists holding the PNG file names.
 
 Exit status: 0 written, 2 unusable input (folder missing, no PNG and nothing removed, not inside a
-git repository, REV unknown, a reference image unreadable). Stdlib only.
+git repository, REV unknown, a reference image unreadable, a record that is not a list of rounds or
+whose round is already decided). Stdlib only.
 """
 from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import html
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+SUFFIX = re.compile(r"-[a-z0-9]+-(?:linux|win32|darwin|macos|windows)$", re.I)
 ORDER = ("changed", "new", "removed", "unchanged")
 BADGE = {"changed": "changed", "new": "new", "removed": "removed", "unchanged": "unchanged"}
 
@@ -80,15 +102,21 @@ def git(cwd: Path, *args: str) -> bytes:
     return done.stdout
 
 
-def accepted_blobs(shots: Path, rev: str) -> dict[str, str]:
-    """{file name: blob id} of the PNG files directly inside `shots` at `rev`."""
-    if rev.startswith("-"):
-        raise Problem(f"`{rev}` is not a revision")
+def repo_of(shots: Path) -> tuple[Path, str]:
+    """(repository root, DIR's path inside it with a trailing slash, or "")."""
     try:
         root = Path(git(shots, "rev-parse", "--show-toplevel").decode("utf-8").strip())
         prefix = git(shots, "rev-parse", "--show-prefix").decode("utf-8").strip()
     except Problem as err:
         raise Problem(f"{shots} is not inside a git repository ({err})")
+    return root, prefix
+
+
+def accepted_blobs(shots: Path, rev: str) -> dict[str, str]:
+    """{file name: blob id} of the PNG files directly inside `shots` at `rev`."""
+    if rev.startswith("-"):
+        raise Problem(f"`{rev}` is not a revision")
+    root, prefix = repo_of(shots)
     try:
         git(root, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
     except Problem:
@@ -131,8 +159,9 @@ def state_name(file: str, screen: str) -> str:
     stem = file[:-4]
     for sep in ("-", "_"):
         if stem.startswith(screen + sep) and len(stem) > len(screen) + 1:
-            return stem[len(screen) + 1:]
-    return stem
+            stem = stem[len(screen) + 1:]
+            break
+    return SUFFIX.sub("", stem) or stem
 
 
 def data_uri(blob: bytes, mime: str) -> str:
@@ -204,17 +233,83 @@ def render(screen: str, rev: str, groups: dict[str, list[str]], accepted: dict, 
     return "\n".join(out) + "\n"
 
 
-def build(screen: str, shots: Path, rev: str, refs: list[tuple[str, str]], out: Path) -> dict:
+def safe_name(text: str) -> str:
+    return re.sub(r'[\\/:*?"<>|\s]+', "_", text).strip("._") or "screen"
+
+
+def read_rounds(path: Path) -> list[dict]:
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as err:
+        raise Problem(f"--record {path} cannot be read: {err}")
+    if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
+        raise Problem(f"--record {path} is not a JSON list of rounds")
+    return data
+
+
+def round_number(entry: dict) -> int | None:
+    try:
+        return int(str(entry.get("round")).strip())
+    except ValueError:
+        return None
+
+
+def next_round(rounds: list[dict]) -> int:
+    seen = [n for n in map(round_number, rounds) if n is not None]
+    return (max(seen) + 1) if seen else 1
+
+
+def write_record(path: Path, entry: dict, rounds: list[dict]) -> None:
+    kept = []
+    for old in rounds:
+        if round_number(old) == entry["round"]:
+            if old.get("decision"):
+                raise Problem(f"round {entry['round']} in {path} already holds a decision; use a later --round")
+            continue
+        kept.append(old)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(kept + [entry], ensure_ascii=False, indent=1) + "\n")
+
+
+def build(screen: str, shots: Path, rev: str, refs: list[tuple[str, str]], out: Path | None, key: str | None = None,
+          round_no: int | None = None, record: Path | None = None) -> dict:
     if not shots.is_dir():
         raise Problem(f"{shots} is not a folder")
     groups, accepted, candidate = classify(shots, rev)
     if not groups["new"] and not groups["changed"] and not groups["unchanged"] and not groups["removed"]:
         raise Problem(f"{shots} holds no PNG and `{rev}` holds none for it either")
+    rounds = read_rounds(record) if record else []
+    number = round_no if round_no is not None else next_round(rounds)
+    root, prefix = repo_of(shots)
+    if out is None:
+        out = root / ".ak" / "ui-signoff" / f"{safe_name(key or screen)}-round-{number}.html"
+    if "test-results" in {part.lower() for part in out.parts[:-1]}:
+        print(f"warning: {out} is inside a folder named test-results; a test rerun wipes such a folder", file=sys.stderr)
     text = render(screen, rev, groups, accepted, candidate, refs)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
-    return {"screen": screen, "against": rev, **{k: groups[k] for k in ("new", "changed", "unchanged", "removed")}, "out": str(out)}
+    result = {"screen": screen, "against": rev, **{k: groups[k] for k in ("new", "changed", "unchanged", "removed")}, "out": str(out)}
+    if record:
+        states: dict[str, str] = {}
+        files: dict[str, str] = {}
+        for file in sorted(candidate):
+            if candidate[file] is not None:
+                name = state_name(file, screen)
+                states[name] = hashlib.sha256(candidate[file]).hexdigest()
+                files[name] = file
+        try:
+            sheet = out.resolve().relative_to(root.resolve()).as_posix()
+        except ValueError:
+            sheet = str(out)
+        entry = {"screen": screen, "round": number, "states": states, "files": files,
+                 "shots": prefix.rstrip("/"), "against": rev, "sheet": sheet}
+        write_record(record, entry, rounds)
+        result.update(record=str(record), round=number)
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -224,14 +319,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--against", default="HEAD", help="the revision whose files are the accepted baseline (default HEAD)")
     ap.add_argument("--ref", action="append", default=[], type=parse_ref, metavar="LABEL=PATH",
                     help="a reference shown beside every state: an image is embedded, anything else is linked; repeatable")
-    ap.add_argument("--out", required=True, type=Path, help="the HTML file to write")
+    ap.add_argument("--out", type=Path, help="the HTML file to write (default <repo>/.ak/ui-signoff/<key>-round-<N>.html, outside the e2e output folder)")
+    ap.add_argument("--key", help="the screen's key, for the default file name (default the screen)")
+    ap.add_argument("--round", type=int, dest="round_no", metavar="N", help="the round number (default: one after the last round in --record, else 1)")
+    ap.add_argument("--record", type=Path, metavar="FILE", help="write the machine record of this round into FILE, a JSON list of rounds (ui-signoff.json)")
     ap.add_argument("--json", action="store_true", help="print the result as JSON")
     args = ap.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     try:
-        result = build(args.screen, args.shots, args.against, args.ref, args.out)
+        result = build(args.screen, args.shots, args.against, args.ref, args.out, args.key, args.round_no, args.record)
     except Problem as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
@@ -239,7 +337,9 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=1) + "\n")
     else:
         counts = ", ".join(f"{len(result[k])} {k}" for k in ORDER)
-        print(f"UI sign-off sheet of `{args.screen}` against {args.against}: {counts}\nwritten: {args.out}")
+        print(f"UI sign-off sheet of `{args.screen}` against {args.against}: {counts}\nwritten: {result['out']}")
+        if args.record:
+            print(f"record: round {result['round']} in {args.record}")
     return 0
 
 
