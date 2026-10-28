@@ -88,9 +88,11 @@ def test_extraction_copy_flagged_and_lock_folder_exempt(tmp_path):
 
 
 def test_stray_files(tmp_path):
-    repo = make(tmp_path, {"nul": "x\n", "sub/NUL": "x\n", "a.bak": "x\n", "b.orig": "x\n", "c.rej": "x\n",
+    repo = make(tmp_path, {"a.bak": "x\n", "b.orig": "x\n", "c.rej": "x\n",
                            "d~": "x\n", "Thumbs.db": "x\n", ".DS_Store": "x\n", "empty.txt": "", "ok.txt": "ok\n"})
-    # Windows cannot create a file named nul on disk: put such entries straight into the index.
+    # Windows cannot create a file named nul on disk: put such entries straight into the index, on
+    # every platform, so the commit below adds them everywhere (written to disk on Linux first, they
+    # were already committed and the commit had nothing to add).
     blob = subprocess.run(["git", "-C", str(repo), "hash-object", "-w", "--stdin"], input="x" + chr(10),
                           capture_output=True, text=True).stdout.strip()
     for name in ("nul", "sub/NUL"):
