@@ -34,6 +34,16 @@ If a change touches Access automation, also parse `plugins/ak/scripts/extract_ac
 
 - Update schemas, examples, scripts, references, and validators together when changing a contract.
 - Update `plugins/ak/specifications/package.json` and `CHANGELOG.md` for a release-worthy change.
+
+## Releases
+
+Before tagging, run the release check with the reference set:
+
+```bash
+AK_REFERENCE_SET=<folder holding the reference phase documents> python plugins/ak/scripts/check_release.py
+```
+
+It stops when the version differs between any of the places it is written (the plugin manifests, the marketplace, the package specification, `CITATION.cff`, the changelog's top entry, the investigate skill's heading), and when the three tests that calibrate the phase contract against the reference set fail or do not run. Those tests read customer documents that cannot be in this repository, so they skip on every pull request; the release is where they must pass. On a machine without the set, `--skip-reference "<reason>"` releases without them and prints the reason, which the release notes repeat.
 - Keep `plugins/ak/skills/investigate/SKILL.md` under 500 lines and move detailed conditional guidance to `plugins/ak/references/`.
 - Use source-backed evidence for legacy-system behavior and label assumptions clearly.
 - Preserve backward compatibility when practical; document deliberate breaks.
