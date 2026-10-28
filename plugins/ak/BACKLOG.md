@@ -12,6 +12,60 @@ that it should now work.
 
 ## Open
 
+### A129 - every project's stage READMEs were copies, and five of seven had already fallen behind
+
+**Found 2026-10-27 on a live project.** Bootstrap copied seven READMEs (61 KB) into every project. They
+hold the method, the same for every project, plus one project index section. The manuals stopped being
+copied in A96, but the READMEs were left behind. Measured on the live project: two copies still matched the
+current templates, and five had drifted. They lacked the steps of the last releases (UI sign-off, the
+generated facts blocks), and the acceptance README still had the shape before A123.
+
+Changed:
+
+- `modernize/scripts/template_sync.py` classifies each project README against the plugin's template:
+  `thin`, `copy-current`, `copy-drifted` (each changed, missing or added section with a short diff), or
+  `missing`. `--thin` rewrites only current copies to a thin file: a marker naming the template, an empty
+  "Project overrides" section and the project's index carried byte-for-byte. A drifted copy is never
+  rewritten: whether it is outdated or a deliberate change is the user's call.
+- Bootstrap makes the READMEs thin right after copying them. The stage agents read the plugin's template
+  first and then the project's overrides.
+- `templates/BACKEND_PATTERNS_TEMPLATE.md`, the backend counterpart of the two frontend pattern templates.
+  The pattern templates say they are copied and filled per project: they are the project's own documents,
+  not defaults read from the plugin.
+
+Not done: the live project's five drifted READMEs were not changed. The script cannot tell an outdated copy
+from a deliberate change without the template's history.
+
+### A128 - phase documents restated their registers by hand, at the highest cost, and drifted from them
+
+**Found 2026-10-27 reviewing the investigation half.** Each phase document was written by hand on the
+strongest model (about 285 KB for five on a live project). A large part restates the registers:
+identifiers, open questions, evidence coverage, workflow steps. When decisions changed, the hand-written
+tables drifted, and only a warning (`decisions_agree`) noticed.
+
+Changed:
+
+- `scripts/phase_facts.py`, verb `$ak facts --app-root DIR --phase N|all [--write|--check]`, writes marked
+  blocks into the phase documents from the registers:
+  - every phase: `identifiers` (with the decision in force), `open` (from the decision queue) and `sources`
+    (evidence by class against what the phase requires);
+  - Phase 4: `workflows`, a flow diagram and step table per workflow;
+  - Phase 2: `screens`, with a navigation map;
+  - Phase 1: `entities`, an ER diagram only from declared or SQL-read relationships, never invented.
+  Text outside the blocks is never changed. `--check` reports a stale block.
+- `validate_phase_conformance.py`: a facts marker is not a template instruction left in.
+- `skills/investigate`: write the registers, generate the blocks, then write only the prose that needs
+  judgement. The blocks must be current before a phase is published.
+
+Measured on a copy of a live workspace: 21 blocks inserted, a rerun changed nothing, and conformance showed
+0 failures before and after. Two checks went from PASS to WARN (`evidence_links` in Phases 3 and 4): the
+register gives those phases' identifiers evidence ids that the documents' own evidence tables do not list,
+which is real drift the blocks exposed. All seven diagrams render.
+
+Not done: on a project whose phases are already written, the blocks are added beside prose that already
+restates them, so the documents grew (285 KB to 354 KB on the copy). The saving comes when a phase is
+written after its blocks, or when that duplicated prose is cut, which was not done.
+
 ### A127 - the repository held a whole copy of the investigation's output that nobody kept current
 
 **Found 2026-10-27 on a live project.** The modernize repository tracked the investigation workspace's

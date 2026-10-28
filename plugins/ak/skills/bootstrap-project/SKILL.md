@@ -71,6 +71,14 @@ directory:
 | `Final_Acceptance_README.md` | `{{DOCS_DIR}}/Final_Acceptance/README.md` |
 | `Bug_Reports_README.md` | `{{DOCS_DIR}}/Bug_Reports/README.md` |
 
+The seven READMEs (`DOCS_README.md` and the six stage folders') are the method, the same for every
+project, plus one index section of the project's own ("Current ..."). Right after copying them, make
+them thin: `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/template_sync.py" --docs {{DOCS_DIR}} --thin`.
+A thin README keeps the index and an empty "Project overrides" section and points at the plugin's
+template, so a later release reaches the project instead of leaving a copy behind. On an existing
+project, run it without `--thin` first: a copy that differs from the template is listed section by
+section, and whether a difference is an outdated copy or a deliberate change is the user's call.
+
 **Do not copy the pipeline manuals** (`MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md`,
 `LEGACY_EVIDENCE.md`, `BACKEND_CODING.md`, `BACKEND_TESTING.md`, `FRONTEND_CODING.md`,
 `FRONTEND_TESTING.md`, `CONVENTIONS.md`, `PHASE_OUTPUT_GUIDE.md`). They ship with the plugin in

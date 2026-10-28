@@ -1,5 +1,7 @@
 # UI Patterns: Forms And Tables
 
+Extends: nothing. A project copies this file and fills it; agents read the project's copy.
+
 > **Template.** Concrete patterns for building a screen in this project. Read before
 > building a new screen.
 >
