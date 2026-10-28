@@ -1,5 +1,29 @@
 # Changelog
 
+## [2.28.0] - 2026-10-28
+
+One pull request (#156), ten backlog entries (A120-A129) from an independent review of the pipeline after the five phases. **Each stage reads only its part of the manuals, on the model that suits it; measured facts and the owner's decisions are generated, not retyped; a multi-screen batch is planned, checked and run by code.**
+
+### Modernize
+
+- **Stage cards and per-stage agents** (A120). The manuals carry stage markers and `build_stage_cards.py` generates one card per stage, so a stage agent reads 11-73% of the manuals instead of all of them. `agents/`: planner and reviewer on opus, backend-coder, frontend-coder and tester on sonnet, gate-runner on haiku; a stage that fails the same gate twice is re-dispatched once on opus.
+- **Visual baseline and UI sign-off** (A121). Stage 4b screenshots every visible state in the e2e container; `screen_ui_sheet.py` builds a page of accepted against candidate pictures, and the user signs the look off once per round before Stage 5. UI rounds are not review iterations; the review file holds the current state and history moves to `{screen}.history.md`.
+- **The stack before the run, and two hooks** (A122). `dev_stack.py` warms the frontend by walking its imports and gains `refresh`. A `SessionStart` hook prints a short project summary (nothing outside a modernization project); a `Stop` hook asks for one more turn when a changed registry, issue log or screen plan fails its script.
+- **Measured facts generated into the records** (A123). `screen_record.py` writes statuses, test results, rule coverage, G4, canaries, parity and decisions between `ak:facts` markers and reports stale blocks; Stage 6 is a generated page with a computed recommendation plus the user's decision.
+- **A multi-screen batch by code** (A125). `plan_batch.py` (partition, held screens with reasons, generated envelopes), `collect_batch.py` (handoffs and the working tree checked against `write_paths`, one report), `stack_lock.py`, and `run_batch.py` (each group as a headless `claude -p` session, judged from its JSON result). Groups stop after Stage 4b.
+
+### Investigation and hand-over
+
+- **`$ak register` and `$ak qa-import`** (A124): a phase's registers written from a findings file instead of a script per phase; a Q&A register read through a connector, comments as answers.
+- **ADRs and decision cards** (A126): `adr.py`, a proposed ADR as a review-queue item, one card per high item; `/ak:owner-review` between the investigation and the first screen.
+- **Extraction hand-over without a whole copy** (A127): `sync_extraction.py` copies only what modernize reads, with digests and phase verdicts in `extraction.lock.json`; `repo_hygiene.py` reports and changes nothing.
+- **`$ak facts`** (A128): the parts of a phase document its registers hold, generated as marked blocks, including workflow diagrams, the screen map and an ER diagram from stated relationships.
+- **Stage READMEs read from the plugin** (A129): `template_sync.py` makes current copies thin and lists drifted ones section by section; a backend pattern template.
+
+### Not verified yet
+
+`run_batch.py` against the real CLI beyond one measurement, the Notion connector step of `qa-import`, a screen through the new agents and sign-off, and an owner answering a decision card. Each entry's "Not done" says what remains.
+
 ## [2.27.0] - 2026-10-27
 
 One pull request (#154). **`dev_stack.py` checks the database itself** (A119).
