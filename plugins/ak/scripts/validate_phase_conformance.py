@@ -58,7 +58,9 @@ import errata_render  # noqa: E402
 PHASE_FILE = re.compile(r"Phase([1-6])_", re.IGNORECASE)
 MERMAID = re.compile(r"^```mermaid", re.MULTILINE)
 PLACEHOLDER = re.compile(r"\{\{[A-Z_]+\}\}")
-INSTRUCTION = re.compile(r"<!--")
+# A generated-facts marker (`<!-- ak:facts NAME -->`, written by phase_facts.py) is not a template
+# instruction left in: it is how a block the registers regenerate is told apart from prose.
+INSTRUCTION = re.compile(r"<!--(?!\s*/?ak:facts\b)")
 CITATION = re.compile(r"\b[A-Z][A-Z0-9_-]{1,15}-P[1-6]-[A-Z][A-Z0-9_]*-\d{3,}\b")
 
 # The namespaces a phase cannot do its job without. Calibrated against the reference

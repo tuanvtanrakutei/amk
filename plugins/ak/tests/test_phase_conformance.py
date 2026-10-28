@@ -77,6 +77,17 @@ def test_unfilled_placeholders_and_left_in_instructions_fail() -> None:
     assert {"no_unfilled_placeholders", "no_template_instructions"} <= failed
 
 
+def test_a_generated_facts_block_is_not_a_template_instruction() -> None:
+    body = (
+        "# A\n\nProduction names.\n\n<!-- ak:facts identifiers -->\nOB-01 x.\n<!-- /ak:facts -->\n"
+        "```mermaid\ngraph TD\n```\n"
+    )
+    results = checker.content_checks(1, body)
+    assert "no_template_instructions" not in {r["check"] for r in results if r["status"] == "FAIL"}
+    left_in = checker.content_checks(1, body + "\n<!-- delete this -->\n")
+    assert "no_template_instructions" in {r["check"] for r in left_in if r["status"] == "FAIL"}
+
+
 def test_phase4_needs_a_diagram_for_every_workflow() -> None:
     body = (
         "Production names.\n\n```mermaid\ngraph TD\n```\n\n"

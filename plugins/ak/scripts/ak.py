@@ -244,6 +244,19 @@ def parse_args() -> argparse.Namespace:
     register.add_argument("--now", help="ISO 8601 time to stamp new items with (default: now, UTC).")
     register.add_argument("--json", action="store_true", help="Print the summary as JSON.")
 
+    facts = commands.add_parser(
+        "facts",
+        help="Write what the registers already hold (identifiers, open items, sources, Phase 4 "
+             "workflows, Phase 2 screens, Phase 1 relationships) into the phase documents as "
+             "marked blocks, or check they are current. Prose outside a block is never touched.",
+    )
+    facts.add_argument("--app-root", required=True)
+    facts.add_argument("--phase", required=True, help="1-5, or all.")
+    facts_mode = facts.add_mutually_exclusive_group()
+    facts_mode.add_argument("--write", action="store_true", help="Rewrite and insert the blocks.")
+    facts_mode.add_argument("--check", action="store_true", help="Write nothing; exit 1 on a stale or missing block.")
+    facts.add_argument("--json", action="store_true")
+
     qa_import = commands.add_parser(
         "qa-import",
         help="Write a Q&A register read through a connector (rows, pages and each page's "
@@ -851,6 +864,13 @@ def main() -> int:
             if wanted:
                 register_args.append(flag)
         return run("write_registers.py", *register_args)
+
+    if args.command == "facts":
+        facts_args = ["--app-root", args.app_root, "--phase", args.phase]
+        for flag, wanted in (("--write", args.write), ("--check", args.check), ("--json", args.json)):
+            if wanted:
+                facts_args.append(flag)
+        return run("phase_facts.py", *facts_args)
 
     if args.command == "qa-import":
         qa_args = ["--app-root", args.app_root, "--input", args.input]
