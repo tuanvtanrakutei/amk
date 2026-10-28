@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sms.local/schemas/screen-handoff.schema.json",
+  "title": "Screen group handoff",
+  "description": "One file per screen, written by a screen group agent at the batch's handoffs folder and read by collect_batch.py. The shape modernize/templates/group-agent-prompt.md documents, plus gate G4, sheet_path and the 'complete' meaning: the screen reached the envelope's stops_after. Extra keys are allowed; a missing or mistyped required key is not. collect_batch.py validates with a small built-in checker that reads this file, so only the keywords used here are supported: type, enum, required, properties, additionalProperties (as a schema), items, minLength.",
+  "type": "object",
+  "required": [
+    "screen", "group", "stages_completed", "artifacts_written", "gate_verdicts",
+    "commands_run", "intended_registry_row", "intended_issue_rows", "high_findings",
+    "blockers", "sheet_path", "status"
+  ],
+  "properties": {
+    "screen": {"type": "string", "minLength": 1},
+    "group": {"type": "string", "minLength": 1},
+    "stages_completed": {
+      "type": "array",
+      "items": {"type": "string", "enum": ["1", "2", "3a", "3b", "4a", "4b", "5", "6"]}
+    },
+    "artifacts_written": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "gate_verdicts": {
+      "type": "object",
+      "additionalProperties": {"type": "string", "enum": ["pass", "fail", "not_reached", "blocked"]}
+    },
+    "commands_run": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["command", "result"],
+        "properties": {
+          "command": {"type": "string", "minLength": 1},
+          "result": {"type": "string", "enum": ["pass", "fail"]},
+          "detail": {"type": "string"}
+        }
+      }
+    },
+    "intended_registry_row": {
+      "type": ["object", "null"],
+      "required": ["screen"],
+      "properties": {
+        "screen": {"type": "string", "minLength": 1},
+        "status_be": {"type": "string"},
+        "status_fe": {"type": "string"}
+      }
+    },
+    "intended_issue_rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "title", "affects", "severity"],
+        "properties": {
+          "type": {"type": "string", "minLength": 1},
+          "title": {"type": "string", "minLength": 1},
+          "affects": {"type": "string"},
+          "severity": {"type": "string"}
+        }
+      }
+    },
+    "high_findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["gate", "detail", "options"],
+        "properties": {
+          "gate": {"type": "string", "minLength": 1},
+          "detail": {"type": "string", "minLength": 1},
+          "options": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "blockers": {"type": "array", "items": {"type": "string"}},
+    "sheet_path": {"type": ["string", "null"]},
+    "status": {"type": "string", "enum": ["complete", "blocked", "partial"]}
+  }
+}

@@ -7,7 +7,10 @@ description: "Write and run the tests for one screen - backend suite then fronte
 
 Run **Stages 4a and 4b** for the screen named in the request, then close the stage with the
 evidence and **gate G4**. `MASTER_WORKFLOW.md` is the authority; `{{TEST_METHOD_DOC}}` and the
-frontend testing document define how to choose test cases; `TRACEBACK_GATES.md` specifies G4.
+frontend testing document define how to choose test cases; `TRACEBACK_GATES.md` specifies G4. Read
+the stage card `${CLAUDE_PLUGIN_ROOT}/modernize/cards/test-be.md` (4a) and `test-fe.md` (4b) instead of those manuals in full, and
+open a manual section only when the card does not settle a question. When the runtime has the
+`ak:tester` agent (sonnet), dispatch it once per track.
 
 The pipeline manuals named here by bare filename (`MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md`,
 `LEGACY_EVIDENCE.md`, the coding and testing rule documents, `CONVENTIONS.md`) ship with this plugin in
@@ -35,13 +38,27 @@ backend suite passes tests nothing and reports success. If the backend suite fai
 report; do not proceed to 4b to produce a greener-looking summary.
 
 - **Stage 4a** — write `Test_Instruction/{screen}.md` §Backend, then run `{{TEST_CMD}}` with the
-  runner's JUnit option (`--junitxml=Test_Instruction/{screen}.junit.xml` for pytest) and keep the file.
+  runner's JUnit option (`--junitxml=Test_Instruction/{screen_key}/backend.junit.xml` for pytest) and keep the file.
   A test must name the rule it proves in its own name or docstring (`BR-ORD-01`), or the next
   stage cannot show it.
-- **Stage 4b** — write §Frontend, then run `{{FE_E2E_TEST_CMD}}` (and `{{FE_UNIT_TEST_CMD}}`
+- **Stage 4b** — first the stack (`FRONTEND_TESTING.md` The Stack Before The Run): `/ak:dev-stack status`
+  warms the frontend, and `/ak:dev-stack refresh` goes first when frontend code changed since the stack
+  started. Write §Frontend, then run `{{FE_E2E_TEST_CMD}}` (and `{{FE_UNIT_TEST_CMD}}`
   if defined), plus the output comparison against the legacy samples. Keep the runner's JUnit result
-  here too (Playwright: `--reporter=junit` with `PLAYWRIGHT_JUNIT_OUTPUT_FILE=Test_Instruction/{screen}.frontend.junit.xml`),
+  here too (Playwright: `--reporter=junit` with `PLAYWRIGHT_JUNIT_OUTPUT_FILE=Test_Instruction/{screen_key}/frontend.junit.xml`),
   and name the rule a test proves in its title (`BR-ORD-01: ...`), since a result file shows titles, not comments.
+  4b ends with the visual run (`FRONTEND_TESTING.md` Visual Baseline): every visible state photographed
+  inside the e2e container. Write candidates with `--update-snapshots` only when the screen has no
+  accepted baseline yet or the parent sent a UI round; otherwise a failed comparison is a finding, never
+  a reason to regenerate. Then build the sheet:
+
+  ```bash
+  python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_ui_sheet.py" --screen "<screen>" --shots <snapshot dir> [--ref as-is=<screenshot>] [--ref to-be=<wireframe.html#anchor>] --out <e2e output dir>/ui-signoff/{screen_key}-round-N.html
+  ```
+
+  Add the round's row to §4.6 with decision and by `pending`, and return the sheet's path. The parent
+  (you, when this skill runs alone) asks the user once: `accepted`, or a numbered list of changes naming
+  the states. Never answer it. A sheet with every state unchanged needs no round.
 - **Close Stage 4** with the evidence and gate G4 (the section after the next one). Stage 4 is
   not done, and `Backend: pass` is not written in the header, until G4 has run.
 
@@ -65,9 +82,10 @@ This is where a run most often lies to itself.
 
 A green run is a claim. Gate G4 turns it into evidence by reading the result files below, and a
 missing file is a finding, never a pass. Run the steps in order once the backend suite is green,
-and after the last change to code or tests. Each step writes one file beside the screen's
-`Test_Instruction/{screen}.md`; `screen_verify.py` reads all of them. Write each file with the
-script, never by hand: a count or a `Canary:` line typed into a document is a claim.
+and after the last change to code or tests. Each step writes one file into
+`Test_Instruction/{screen_key}/`; `screen_verify.py` reads all of them, and `screen_record.py`
+(step 5) writes what they say into the test instruction. Write each file with the script, never by
+hand: a count or a `Canary:` line typed into a document is a claim.
 
 ### Run it all at once (`screen_check.py`)
 
@@ -84,7 +102,9 @@ out is then said, not silent. `--skip-canary "<reason>"` leaves the canaries out
 and G4 lists that at LOW with the reason; never close Stage 4 on such a pass. A suite that cannot
 run here (a missing program, an uninstalled package, a taken port) is an error of the screens
 that need it, not a skip. Parity (step 3) is not run by it: give the screen's `parity` result file
-in the config and G4 reads it. The steps below are what it runs, and how to run one alone.
+in the config and G4 reads it. Step 5 runs after it too: `screen_record.py` reads its results folder
+when the screen has no `Test_Instruction/{screen_key}/`, and `--results` names another. The steps
+below are what it runs, and how to run one alone.
 
 **In the image the customer runs.** When the project ships a container image, add a suite that runs
 the tests inside it (`docker run ... -v "{root}:/app" <image> python -m pytest ...` with a
@@ -103,9 +123,9 @@ after the self-started suite, so the two never share a port; it takes no canary.
 
 ```bash
 python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_rule_tests.py" --ak "$AK_RUN_DIR" --screen "<screen>" \
-  --junit Test_Instruction/{screen}.junit.xml [Test_Instruction/{screen}.frontend.junit.xml] \
+  --junit Test_Instruction/{screen_key}/backend.junit.xml [Test_Instruction/{screen_key}/frontend.junit.xml] \
   --tests <this screen's test source folder> \
-  --coverage-map Test_Instruction/{screen}.md --out Test_Instruction/{screen}.rule-tests.json
+  --coverage-map Test_Instruction/{screen}.md --out Test_Instruction/{screen_key}/rule-tests.json
 ```
 
 A rule is **TESTED** only when a test that names it ran and passed. **FAILING**, **NOT RUN**,
@@ -117,8 +137,8 @@ The rules in scope are a superset of what the screen uses, so a rule that is not
 cannot be asserted, may be set aside with `--waive "BR-X=reason;by=NAME;on=YYYY-MM-DD"`: a waiver is a person's decision,
 never yours, so ask for it and record the reason, who accepted it and the date. Never invent the
 name: without `by=` and `on=` G4 reports the waiver as MEDIUM. Pass `--coverage-map` with `--tests`
-so a test name the map cites that no file defines is caught. Copy each rule's state into the coverage map's
-Status column from the result file, never from memory.
+so a test name the map cites that no file defines is caught. Do not copy a rule's state into the coverage
+map: the rules block (step 5) shows it from the result file.
 
 ### 2. Can the tests fail (the canary)
 
@@ -131,7 +151,7 @@ calculation or validation the screen plan marks as critical.
 ```bash
 python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_canary.py" --root <code folder> \
   --file <file under root> --find "<exact text, once>" --replace "<broken text>" \
-  --cmd "{{TEST_CMD}}" --out Test_Instruction/{screen}.canary-1.json
+  --cmd "{{TEST_CMD}}" --out Test_Instruction/{screen_key}/canary-1.json
 ```
 
 It never writes the real code. **CAUGHT** is the only pass. **SURVIVED**: no test depends on that
@@ -155,7 +175,7 @@ operator's tools produce. Run each through the legacy system and the new one, li
 
 ```bash
 python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_parity.py" <cases.json> \
-  --min-fresh 10 --min-kinds 4 --out Test_Instruction/{screen}.parity.json
+  --min-fresh 10 --min-kinds 4 --out Test_Instruction/{screen_key}/parity.json
 ```
 
 Do not drop a fresh input because its output differs: that difference is the finding. If the
@@ -166,9 +186,9 @@ output has no parity result, and G4 does not ask for one.
 
 ```bash
 python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_verify.py" --screen "<screen>" \
-  --rule-tests Test_Instruction/{screen}.rule-tests.json \
-  --canary Test_Instruction/{screen}.canary-1.json [Test_Instruction/{screen}.canary-2.json ...] \
-  [--parity Test_Instruction/{screen}.parity.json] [--output-screen]
+  --rule-tests Test_Instruction/{screen_key}/rule-tests.json \
+  --canary Test_Instruction/{screen_key}/canary-1.json [Test_Instruction/{screen_key}/canary-2.json ...] \
+  [--parity Test_Instruction/{screen_key}/parity.json] [--output-screen] --json > Test_Instruction/{screen_key}/g4.json
 ```
 
 Add `--output-screen` when the screen produces a file or a response, so a missing parity result is
@@ -177,11 +197,27 @@ a finding. G4 reads the files and runs nothing, so run steps 1 to 3 after the la
 - **HIGH** blocks: stop and ask the user `examine` / `defer` / `cancel`, as for any gate.
 - **MEDIUM and LOW** continue to Stage 5: file each as a `traceability` row in `Known_Issues.md`
   per `TRACEBACK_GATES.md`, so the reviewer confirms it.
-- Fill `Test_Instruction/{screen}.md` §3.6 with the result files, the finding counts and every
-  waiver with its reason, and set the header's `G4` field.
+- Write every waiver with its reason in `Test_Instruction/{screen}.md` §3.6, and the row number of
+  each finding filed; the findings themselves are the g4 block (step 5).
 - G4 reads the JUnit results and canaries you pass it, backend and frontend alike. A rule that only an end-to-end test proves is
   TESTED only when the frontend result file is passed to step 1; say in the report which files G4 read. When a test now proves a
   rule that was waived, G4 says to drop the waiver.
 
+### 5. Write the facts into the test instruction
+
+Last, after G4 and after any later rerun:
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "<screen>" \
+  [--results <results folder>] --only test --write
+```
+
+It writes the results, rules, g4, canaries and parity blocks of `Test_Instruction/{screen}.md` from
+the result files; a result that is absent is said in its block, never guessed. Never type a count, a
+rule's state or a parity verdict into the prose: a typed number is not retyped when a rerun changes
+it, and the review then reads the stale one. `--check` in place of `--write` says whether the blocks
+are still current.
+
 Report the real numbers, the baseline, every skipped case with its reason, and the G4 findings.
-End with the next step and offer to run it: `/ak:review-screen <screen>` once G4 has no open HIGH.
+End with the next step and offer to run it: `/ak:review-screen <screen>` once G4 has no open HIGH
+and, for a frontend track, the latest UI round is `accepted`.

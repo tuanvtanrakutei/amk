@@ -38,7 +38,7 @@ If the request is otherwise ambiguous — a screen name that does not match, an 
 
 ## Step 3 — Read The Orchestrator
 
-Read `MASTER_WORKFLOW.md` in full. Do not skim. It defines:
+Read `${CLAUDE_PLUGIN_ROOT}/modernize/cards/parent.md`. It is generated from the manuals and holds what the parent needs: pre-flight, run modes, registration, and the orchestrator sections of `MASTER_WORKFLOW.md`. Open a `MASTER_WORKFLOW.md` section (named on the card's `Source:` lines) only when the card does not settle a question; `MASTER_WORKFLOW.md` stays the authority. Between them they define:
 
 - The pipeline: Stage 0 handoff, Stages 1 through 6, where 3a/3b and 4a/4b split, and why Stage 5 review is separate from Stage 6 acceptance
 - Run Modes, resolved separately as `doc_mode`, `be_mode`, and `fe_mode`
@@ -49,9 +49,9 @@ Read `MASTER_WORKFLOW.md` in full. Do not skim. It defines:
 - Traceback Gates G1, G2, G3, and G4 — summarized there, specified fully in `TRACEBACK_GATES.md`
 - Loop Handling, Abort and Cleanup, and the scope boundaries
 
-Also read `LEGACY_EVIDENCE.md` for the project's declared legacy variant. What counts as complete evidence for a `.adp` differs from a split `.accdb`, and the G2 evidence sub-check measures against that difference.
+The legacy variant's evidence rules are in `LEGACY_EVIDENCE.md`, which the stage cards carry. What counts as complete evidence for a `.adp` differs from a split `.accdb`, and the G2 evidence sub-check measures against that difference.
 
-If these documents disagree with anything you believe about this project, the documents win.
+If these documents disagree with anything you believe about this project, the documents win. Each stage's own rules live in its card (`plan`, `code-be`, `code-fe`, `test-be`, `test-fe`, `review`, `accept`) under `${CLAUDE_PLUGIN_ROOT}/modernize/cards/`; the stage agents read those, not the parent.
 
 ## Step 4 — Pre-Flight, Batched
 
@@ -62,7 +62,7 @@ Issue these reads in one message rather than one at a time:
 3. `Known_Issues.md` — grep for each screen name and module, paying attention to `type: traceability` rows
 4. The evidence directories declared in the config, filtered for each screen
 5. The table mapping document
-6. The backend, frontend, and conventions rule documents
+6. The project's own rule documents, if the config names any beyond the plugin manuals; the stage cards carry the plugin's
 7. `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_decisions.py" --queue <AK_RUN_DIR> --screen "<screen>"` for each screen, when a `*_DecisionQueue.json` exists. Exit `1` means an unanswered item with no default names the screen: stop and report it, as for a blocker row. Exit `0`: announce how many items proceed on a default, and plan on those defaults (`MASTER_WORKFLOW.md` Pre-Flight Check, step 8)
 
 Then, for each screen, resolve and announce the three run modes in one line, for example:
@@ -75,28 +75,45 @@ If a screen is absent from the registry, run **Agent-Assisted Registration**: de
 
 ### Single screen
 
-Run the master prompt from `MASTER_WORKFLOW.md` §"Master Agent Prompt", stages in order, honoring each stage's closing gate:
+Run the master prompt from `MASTER_WORKFLOW.md` §"Master Agent Prompt", stages in order, honoring each stage's closing gate. Each stage runs as a subagent with the model that suits it, reading only its card, so no agent carries every manual:
+
+| Stage | Agent | Model | Card |
+|---|---|---|---|
+| 1-2 scope and screen plan | `ak:planner` | opus | `plan` |
+| 3a backend | `ak:backend-coder` | sonnet | `code-be` |
+| 3b frontend | `ak:frontend-coder` | sonnet | `code-fe` |
+| 4a / 4b tests (one dispatch per track) | `ak:tester` | sonnet | `test-be` / `test-fe` |
+| 5 review | `ak:reviewer` | opus | `review` |
+| 6 acceptance | you, not an agent | | `accept` |
+
+Dispatch them one at a time, in stage order, passing the pre-flight result (resolved `PROJECT_CONFIG.md` values or its path, the screen's registry row, the three run modes, the screen's open `Known_Issues.md` rows, the decision-queue summary, the evidence tier), `AK_RUN_DIR`, and the previous stage's handoff. Pre-flight runs once per screen, here in the parent; stage agents do not repeat it and stop and report if the handoff lacks something they need. Run gate scripts and pre-flight commands through `ak:gate-runner`, which reports exit codes and findings and decides nothing. The parent applies the registry and issue-log update gates from the agents' intended rows, prompts the user, and runs Stage 6 itself because acceptance is the user's decision. Stage 5 goes to a fresh agent, never the one that coded.
+
+Gates:
 
 - G1 after Stage 1, G2 after Stage 2, G3 after Stage 3b, G4 after Stage 4 (the `test-screen` skill runs it)
 - On a HIGH gate finding, prompt the user with `examine` / `defer` / `cancel` and wait
 - On MEDIUM or LOW, file a `traceability` row and continue
-- Apply the registry and issue-log update gates at the moments defined, and nowhere else
+- UI sign-off after Stage 4 on a frontend track: the tester returns the sheet's path; ask the user once (`accepted`, or a numbered list of changes naming the states) and wait. Changes go to `ak:frontend-coder` in one batch, then 4b again: a UI round, not a review iteration. Never answer it yourself, and do not start Stage 5 on the frontend before `accepted`
+- Apply the registry and issue-log update gates at the moments defined, and nowhere else. After each status write, rerun `screen_record.py --write --only coding` for the screen: the coding record's status block reads the registry
+
+**Stage 6** is yours and generated. Run `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "<screen>" --ak <AK_RUN_DIR> --only accept --write`, which writes `Final_Acceptance/{screen}.md` from the files; no agent writes it and no role is played. On `fix required` or `test rerun required`, route back without asking. Otherwise show the user the recommendation with the rule that fired, the open findings, and every default with its `if_wrong` (they accept those along with the screen), ask once, and wait. Write their decision, name, date and words in the page's User Decision only after they answer.
+
+**Escalation.** A stage agent that fails the same gate twice is re-dispatched once with `model: opus` and the failure output before you stop and report. A stronger model is the cheap second try; a third failure is a finding for the user, not another retry.
+
+**Without these agents.** A runtime that has no agent dispatch (or does not load these definitions) runs the same way inline: for each stage, read that stage's card yourself and carry the stage out in the current context. The card, not the full manuals, is still the instruction set.
 
 ### Multiple screens
 
-Partition by `module`, treating screens that share a frontend layout, route group, or store as the same group. One background agent per group; screens within a group run sequentially.
+Do not improvise the orchestration: it is code. `${CLAUDE_PLUGIN_ROOT}` is the plugin root, and `<batch>` is the folder the plan names (`.ak/batches/<id>/`, which git must ignore).
 
-Do not improvise the orchestration — it is encoded:
-
-1. Read `orchestration/parallelism.json` for the partition rules and `orchestration/roles.json` for who may write what and who may prompt.
-2. Write one envelope per group from `templates/group-task-envelope.json`, filling `write_paths` with **only** that group's artifacts and code directories. `Screens_Registry.md` and `Known_Issues.md` never appear in a group's `write_paths`.
-3. Dispatch each group agent with `templates/group-agent-prompt.md` plus its envelope.
-4. Collect the per-screen handoffs. Write the `intended_registry_row` and `intended_issue_rows` yourself — an intended row is a request, not a record.
-5. Collect HIGH findings from every group and prompt the user **once** with a numbered list, then dispatch the decisions back.
+1. **Plan.** Run `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/plan_batch.py" --repo . --docs <docs dir> --screens "<screen>,<screen>"`. It resolves each screen against the registry, holds the ones that cannot run and says why (unregistered, blocked, an open blocker row, already verified: pass `--refresh` to refresh one), partitions the rest by `module`, and writes `batch.json` and one envelope per group. Screens that share a frontend layout, route group or store belong in one group, and the registry does not say which: ask the user, or read the code, and pass `--same-group "<screen>,<screen>"`; never guess. A held screen that is only unregistered goes through Agent-Assisted Registration, then plan again. A group's write scope is the module's backend and frontend folders from `PROJECT_CONFIG.md`; a project whose stages also write elsewhere (an end-to-end suite and its snapshot folder, shared constants) names those with `--extra-write` or an optional `GROUP_EXTRA_WRITE_PATHS` row, `{module}` and `{screen_key}` filled in, or a correct group is reported as having written outside its scope. Report the plan to the user before any stage runs.
+2. **Execute.** A group runs Stages 1 to 4b, one screen after another, and stops: Stage 5 is a fresh reviewer's, after the user's UI sign-off, and Stage 6 is yours. Either dispatch each group as an agent with `templates/group-agent-prompt.md` plus its envelope, or, for a batch nobody watches, run `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/run_batch.py" --batch <batch>`, which runs each group as a headless session (`--dry-run` first: it prints every command and the budgets). A headless session costs about $0.15 before it does any work and `--model sonnet` is its default; judge a run from `run.json`, never from an exit code. Group agents read the stage cards, as above, not the full manuals, and the test commands of 4a and 4b run through `stack_lock.py` so two groups never share the stack's test database at once.
+3. **Collect.** Run `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/collect_batch.py" --batch <batch> --repo . --write`. It reads every handoff, checks each against its group's `write_paths` and the working tree against all of them, and writes `report.md`: blockers first, then the numbered HIGH findings, the UI sign-off sheets, and the intended registry and issue rows.
+4. **Decide once.** Prompt the user **once** with the report's numbered HIGH findings, and once with the UI sign-off sheets (one numbered section per screen), then dispatch the decisions back. Subagents never prompt the user.
+5. **Write the shared files yourself.** Write the intended registry and issue rows from the report at the update gates; an intended row is a request, not a record. Never let two agents write the registry or the issue log at the same time.
+6. **Review and accept.** After sign-off, send each green screen's Stage 5 to a fresh `ak:reviewer`, then Stage 6 as for a single screen.
 
 `MASTER_WORKFLOW.md` §"Multi-Screen Batch" remains the explanation of why. On a conflict, that document wins and the JSON is the bug.
-
-Collect HIGH gate findings from subagents and prompt the user **once**, consolidated, then dispatch the decisions back. Subagents never prompt the user directly. Never let two agents write the registry or the issue log at the same time — queue those writes here.
 
 ## Step 6 — Report
 

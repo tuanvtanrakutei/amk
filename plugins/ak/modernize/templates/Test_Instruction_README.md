@@ -25,7 +25,7 @@ Classify every frontend assertion into one tier and automate everything above ti
 
 | Tier | What it covers | How |
 |---|---|---|
-| **1 — UI and interaction** | Controls exist and are reachable; interactions fire; loading, empty, and error states render; keyboard and focus behavior recorded as preserved actually works | `{{FE_E2E_TEST_CMD}}` against a running backend |
+| **1 — UI and interaction** | Controls exist and are reachable; interactions fire; loading, empty, and error states render; keyboard and focus behavior recorded as preserved actually works; each state's screenshot matches the accepted baseline | `{{FE_E2E_TEST_CMD}}` against a running backend |
 | **2 — Data and output** | Values shown match the API response; grid column order and totals match the plan; a generated file's contents match expectations, verified by **parsing** the file rather than eyeballing it | End-to-end test plus programmatic parsing of the downloaded artifact |
 | **3 — Residual visual** | Print layout, page breaks, pixel-level report appearance — things that only a human comparing against a legacy sample can settle | Manual, with the exact steps and the legacy sample to compare against recorded here |
 
@@ -62,15 +62,16 @@ Prerequisites:
 Workflow — backend (4a):
 1. Build a coverage map: every business rule in the screen plan's mapping section (its `BR-` id), mapped to the test that proves it.
    A rule with no test is a gap, and it belongs in section 6 rather than being quietly skipped.
-   The Status column is copied from `screen_rule_tests.py`, which reads the runner's JUnit result:
-   TESTED, FAILING, NOT RUN, CLAIMED, UNTESTED or WAIVED. A status typed from memory is a claim.
+   Each rule's state (TESTED, FAILING, NOT RUN, CLAIMED, UNTESTED or WAIVED) is the rules block,
+   written from `screen_rule_tests.py`'s result: the map names the tests, the block says whether
+   they ran and passed. A state typed into the map is a claim.
 2. Check what regression coverage already exists before writing new tests.
 3. Where real parameters are needed, probe reference data read-only, copy the minimal comparable case
    into the test database, and assert there.
-4. Run {{TEST_CMD}} with the runner's JUnit option and keep the file. Record the exact command and its result.
+4. Run {{TEST_CMD}} with the runner's JUnit option and keep the file. Record the exact command.
    Then close the stage with the evidence and gate G4 (`test-screen` skill): `screen_rule_tests.py`,
    `screen_canary.py` and, for a screen that produces output, `screen_parity.py`, then `screen_verify.py`.
-   Fill section 3.6 from their result files.
+   Each result file goes into Test_Instruction/{screen_key}/, where screen_record.py reads it.
 5. Normalize the per-screen folder under {{API_COLLECTION_DIR}} to the registry screen_key, then
    refresh the examples from cases the tests approved.
 
@@ -84,6 +85,14 @@ Workflow — frontend (4b):
    sample to compare against plus the exact steps.
 5. Record every failure as a finding with expected versus actual. Do not weaken an assertion to make
    a test pass; fix the locator, not the expectation.
+6. Screenshot every visible state inside the e2e container, build the UI sign-off sheet, add a
+   row to section 4.6 with decision and by left `pending`, and return the sheet's path. The user
+   decides; never accept the look yourself.
+
+Close — either track, after G4 and after any later rerun:
+   python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "{screen}"
+     --only test --write
+   It writes the results, rules, g4, canaries and parity blocks from the result files.
 
 Rules:
 - You are testing, not fixing. If the code deviates from the plan, record it as a finding with root
@@ -103,17 +112,20 @@ One file per screen: `{{DOCS_DIR}}/Test_Instruction/{screen}.md`.
 ```markdown
 # {screen} — Test Instruction
 
-> Last refreshed: YYYY-MM-DD · Backend: pass | fail | blocked · Frontend: pass | fail | blocked · G4: clean | findings | not run
+> Last refreshed: YYYY-MM-DD · Backend: pass | fail | blocked · Frontend: pass | fail | blocked
 
 ## 1. Summary
 
-- **Backend tests**: pass | fail | not run — command and result
-- **Frontend tests**: pass | fail | not run — command and result
-- **Legacy parity**: verified | partial | blocked (reason)
-- **Verification (gate G4)**: clean | N HIGH, N MEDIUM, N LOW | not run — the result files
+<!-- ak:facts results -->
+...per suite: tests, passed, failed, errors, skipped, the result's timestamp; the failed cases by name
+<!-- /ak:facts -->
+
+`screen_record.py` writes this block and those of §3.6; never edit inside one, rerun the script.
+
 - **Manual cases remaining**: count
 
-One paragraph on what was verified and what remains unverified.
+One paragraph on what was verified and what remains unverified. A parity check that could not
+run is a section 6 row with its reason.
 
 ## 2. Source Documents
 
@@ -125,9 +137,10 @@ One paragraph on what was verified and what remains unverified.
 ### 3.1 Coverage Map
 
 Every business rule, mapped to the test that proves it. A rule with no test is recorded, not hidden.
+Whether the test backs the rule is the rules block in §3.6.
 
-| Rule (BR- id) | Test | Role | Status |
-|---|---|---|---|
+| Rule (BR- id) | Test | Role |
+|---|---|---|
 
 ### 3.2 Regression Tests
 
@@ -146,7 +159,7 @@ Record the exact parameters so the manual legacy comparison uses the same case.
 {{TEST_CMD}}
 ```
 
-Paste the outcome summary, not the full log.
+The outcome is the results block in §1; do not paste counts here.
 
 ### 3.5 API Client Artifacts
 
@@ -155,16 +168,26 @@ cases were exported.
 
 ### 3.6 Verification Evidence (G4)
 
-Written from the result files, never by hand. `Backend: pass` in the header needs G4 to have run
-with no HIGH finding.
+Generated from the result files in `Test_Instruction/{screen_key}/`, never by hand. `Backend: pass`
+in the header needs G4 to have run with no HIGH finding.
 
-| Result file | Script | Verdict |
-|---|---|---|
-| `{screen}.rule-tests.json` | `screen_rule_tests.py` | rules TESTED / WAIVED / gaps |
-| `{screen}.canary-N.json` | `screen_canary.py` | one row per canary: file:line, CAUGHT / SURVIVED / ... |
-| `{screen}.parity.json` | `screen_parity.py` | PARITY / NO PARITY, fresh inputs counted (screens with output) |
+<!-- ak:facts rules -->
+...the rule-tests verdict, counts by state, one row per rule with its state and passed tests
+<!-- /ak:facts -->
 
-G4 findings: counts by severity, each filed as a `traceability` row in `Known_Issues.md`.
+<!-- ak:facts g4 -->
+...G4 findings by severity, and the files G4 read
+<!-- /ak:facts -->
+
+<!-- ak:facts canaries -->
+...one row per canary: rule, file, the break, whether the suite failed as it should
+<!-- /ak:facts -->
+
+<!-- ak:facts parity -->
+...cases compared, same, differ, accepted (screens with output)
+<!-- /ak:facts -->
+
+G4 findings: each filed as a `traceability` row in `Known_Issues.md`; name the row numbers here.
 
 Waivers (a person's decision): rule, reason, who accepted it.
 
@@ -200,6 +223,20 @@ Keep this list short. An item here that could be parsed programmatically belongs
 {{FE_E2E_TEST_CMD}}
 ```
 
+### 4.6 UI Sign-Off
+
+One row per round. Only the user fills `Decision` and `By`; the look of a screen is their call,
+so the tester writes the row with both `pending`. The sheet itself is not kept here: it embeds
+every picture and the local paths of its references, so it is written under the e2e run's output
+folder, which is not committed, and the round's pictures are in git once they are accepted.
+`Accepted in commit` names the commit that adds them.
+
+| Round | Date | States new / changed | Accepted in commit | Decision | By |
+|---|---|---|---|---|---|
+
+Decision is `accepted`, or the user's numbered list of changes naming the states. Stage 5 does not
+start on the frontend track until the latest round is `accepted`.
+
 ## 5. Legacy Parity Comparison
 
 The same parameter set run against the legacy application, and what differed.
@@ -228,10 +265,11 @@ Anything affecting more than one screen is promoted to `Known_Issues.md`; note t
 
 1. Record the exact command, not a paraphrase. The reviewer reruns it.
 2. A rule with no test is written down, never omitted. An invisible gap is worse than a known one.
-3. Never weaken an assertion to turn a test green. Fix the selector or the setup; if the expectation was wrong, that is a screen-plan correction.
+3. Never weaken an assertion to turn a test green. Fix the selector or the setup; if the expectation was wrong, that is a screen-plan correction. After UI sign-off, regenerating a screenshot baseline with `--update-snapshots` is the same thing.
 4. Distinguish an environment blocker from a functional failure. Conflating them makes the test signal useless.
 5. Keep tier 3 minimal and justify each entry.
-6. Update the index table when adding a file.
+6. A number or status a script measures lives in its block; prose cites the block and never restates it. An instruction once still said `NO PARITY`, an old pass count and an old number of browser cases after the reruns showed otherwise: each had been retyped from a result and not retyped when it changed, and `screen_record.py --check` can find a stale block but not a stale sentence.
+7. Update the index table when adding a file.
 
 ## Current Test Instructions
 
@@ -248,3 +286,4 @@ Anything affecting more than one screen is promoted to `Known_Issues.md`; note t
 | `Coding_Records/{screen}.md` | Says what was built, including deferrals that explain missing coverage |
 | `Code_Review/{screen}.md` | Downstream: reads this file as parity and correctness evidence |
 | `LEGACY_EVIDENCE.md` | Where the legacy comparison baselines come from |
+| `modernize/scripts/screen_record.py` | Writes the §1 and §3.6 blocks from the result files; Stage 5 runs its `--check` |

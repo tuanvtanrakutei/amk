@@ -6,7 +6,10 @@ pnpm, one network of its own and one shared network it expects to exist.
 """
 from __future__ import annotations
 
+import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1]
@@ -93,3 +96,113 @@ def test_a_stopped_or_missing_database_service_is_read_as_such():
     assert dev_stack.service_state(ps, "db") == "exited"
     assert dev_stack.service_state(ps, "web_backend") == "running"
     assert dev_stack.service_state("web_backend running\n", "db") == "absent"
+
+
+PAGE = """<!doctype html><html><head>
+<script type="module" src="/app/@client"></script>
+<link rel="stylesheet" href="/app/index.css">
+<link rel="icon" href="/app/favicon.svg">
+<script src="https://cdn.example.test/x.js"></script>
+</head><body><script type="module" src="/app/src/main.tsx"></script></body></html>"""
+
+
+class FakeDevServer:
+    """A dev server that, like Vite, only compiles a module when it is first asked for it."""
+
+    def __init__(self, files: dict[str, tuple[int, str, str]]):
+        self.files, self.requested = files, []
+
+    def __enter__(self):
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                owner.requested.append(self.path)
+                status, kind, body = owner.files.get(self.path, (404, "text/plain", ""))
+                self.send_response(status)
+                self.send_header("Content-Type", kind)
+                self.end_headers()
+                self.wfile.write(body.encode("utf-8"))
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+        return self
+
+    def __exit__(self, *exc):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+JS = "text/javascript"
+
+
+def test_a_page_names_the_scripts_and_styles_a_browser_would_ask_for_next():
+    urls = dev_stack.asset_urls(PAGE, "http://host:3000/app/")
+    assert urls == ["http://host:3000/app/@client", "http://host:3000/app/index.css",
+                    "http://host:3000/app/src/main.tsx"]
+
+
+def test_the_imports_of_a_script_are_the_same_origin_paths_it_names():
+    source = ('import App from "/app/src/App.tsx";\nimport "./index.css";\nimport { x } from "react";\n'
+              'const lazy = () => import("../pages/Home.tsx");\nexport { y } from "https://cdn.example.test/y.js";\n')
+    assert dev_stack.import_urls(source, "http://h:1/app/src/main.tsx") == [
+        "http://h:1/app/src/App.tsx", "http://h:1/app/src/index.css", "http://h:1/app/pages/Home.tsx"]
+
+
+def test_warming_walks_the_import_graph_so_the_server_compiles_every_file():
+    files = {
+        "/app/": (200, "text/html", PAGE),
+        "/app/@client": (200, JS, ""),
+        "/app/index.css": (200, "text/css", "body{}"),
+        "/app/src/main.tsx": (200, JS, 'import App from "/app/src/App.tsx";'),
+        "/app/src/App.tsx": (200, JS, 'import "/app/src/Deep.tsx"; import("/app/src/Lazy.tsx");'),
+        "/app/src/Deep.tsx": (200, JS, 'import App from "/app/src/App.tsx";'),
+        "/app/src/Lazy.tsx": (200, JS, ""),
+    }
+    with FakeDevServer(files) as server:
+        ok, detail = dev_stack.warm_page(server.base + "/app/", 5)
+
+    assert ok and detail == "6 files requested"
+    assert sorted(set(server.requested)) == sorted(files)
+    assert len(server.requested) == len(set(server.requested)), "a file is asked for once"
+
+
+def test_a_module_the_server_cannot_compile_fails_the_warm_up():
+    files = {
+        "/app/": (200, "text/html", PAGE),
+        "/app/@client": (200, JS, ""),
+        "/app/index.css": (200, "text/css", ""),
+        "/app/src/main.tsx": (200, JS, 'import App from "/app/src/Broken.tsx";'),
+        "/app/src/Broken.tsx": (500, JS, "SyntaxError"),
+    }
+    with FakeDevServer(files) as server:
+        ok, detail = dev_stack.warm_page(server.base + "/app/", 5)
+
+    assert not ok and detail == f"HTTP 500 for {server.base}/app/src/Broken.tsx"
+
+
+def test_a_page_that_does_not_answer_fails_the_warm_up():
+    ok, detail = dev_stack.warm_page("http://127.0.0.1:9/", 2)
+    assert not ok and detail
+
+
+def test_the_walk_stops_at_its_limit(monkeypatch):
+    monkeypatch.setattr(dev_stack, "WARM_LIMIT", 3)
+    files = {"/app/": (200, "text/html", PAGE), "/app/@client": (200, JS, ""),
+             "/app/index.css": (200, "text/css", ""),
+             "/app/src/main.tsx": (200, JS, 'import "/app/src/a.tsx"; import "/app/src/b.tsx";'),
+             "/app/src/a.tsx": (200, JS, ""), "/app/src/b.tsx": (200, JS, "")}
+    with FakeDevServer(files) as server:
+        ok, detail = dev_stack.warm_page(server.base + "/app/", 5)
+
+    assert ok and detail == "3 files requested (stopped at 3)"
+
+
+def test_the_refresh_action_is_offered():
+    proc = subprocess.run([sys.executable, str(PACKAGE / "modernize" / "scripts" / "dev_stack.py"), "--help"],
+                          capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0 and "refresh" in proc.stdout

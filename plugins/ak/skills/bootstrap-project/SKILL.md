@@ -27,7 +27,7 @@ Detect each of the five values below before asking for any of them, and show the
 table — value, and the file or search it came from — with one `ok` / `edit field=value`.
 Ask only for a value nothing on disk answers. Where to look:
 
-- `AK_RUN_DIR`: a directory holding a `run-state.json`, or a five-phase workspace (`manifest.yaml`
+- `AK_RUN_DIR`: a folder holding `extraction.lock.json` (written by `sync_extraction.py`), a directory holding a `run-state.json`, or a five-phase workspace (`manifest.yaml`
   beside an `output/` holding `*_Phase2_ScreenAnalysis_*.md`) - under the repository, its parent,
   or a path the user named. A workspace built phase by phase never writes `run-state.json`; it is
   a run all the same, and Step 3 reads it. More than one found → list them and ask which; none →
@@ -70,6 +70,14 @@ directory:
 | `Code_Review_README.md` | `{{DOCS_DIR}}/Code_Review/README.md` |
 | `Final_Acceptance_README.md` | `{{DOCS_DIR}}/Final_Acceptance/README.md` |
 | `Bug_Reports_README.md` | `{{DOCS_DIR}}/Bug_Reports/README.md` |
+
+The seven READMEs (`DOCS_README.md` and the six stage folders') are the method, the same for every
+project, plus one index section of the project's own ("Current ..."). Right after copying them, make
+them thin: `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/template_sync.py" --docs {{DOCS_DIR}} --thin`.
+A thin README keeps the index and an empty "Project overrides" section and points at the plugin's
+template, so a later release reaches the project instead of leaving a copy behind. On an existing
+project, run it without `--thin` first: a copy that differs from the template is listed section by
+section, and whether a difference is an outdated copy or a deliberate change is the user's call.
 
 **Do not copy the pipeline manuals** (`MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md`,
 `LEGACY_EVIDENCE.md`, `BACKEND_CODING.md`, `BACKEND_TESTING.md`, `FRONTEND_CODING.md`,

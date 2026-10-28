@@ -21,8 +21,12 @@ SKILL = PACKAGE / "skills" / "test-screen" / "SKILL.md"
 SCRIPTS = PACKAGE / "modernize" / "scripts"
 COMMAND = re.compile(r'python "\$\{CLAUDE_PLUGIN_ROOT\}/modernize/scripts/(?P<script>\w+\.py)"(?P<args>(?:[^\n]*\\\n)*[^\n]*)')
 FLAG = re.compile(r"(?<![\w-])(--[a-z][a-z-]*)")
-# the four gate scripts, and screen_check.py, which runs three of them in order for every screen
-PLAIN = ("screen_rule_tests.py", "screen_canary.py", "screen_parity.py", "screen_verify.py", "screen_check.py")
+# the four gate scripts, screen_check.py, which runs three of them in order for every screen,
+# screen_ui_sheet.py, which ends 4b with the sheet the user signs off, and screen_record.py, which
+# writes their results into the test instruction
+PLAIN = ("screen_rule_tests.py", "screen_canary.py", "screen_parity.py", "screen_verify.py", "screen_check.py",
+         "screen_ui_sheet.py", "screen_record.py")
+CHOICE = re.compile(r"\(([^()]*)\)")
 
 
 def commands() -> list[tuple[str, str]]:
@@ -41,12 +45,22 @@ def help_of(script: str) -> str:
     return proc.stdout
 
 
-def required_flags(script: str) -> set[str]:
-    """Flags argparse marks required: they appear in the usage line outside square brackets."""
+def required_usage(script: str) -> str:
+    """The usage line without its optional parts, which argparse puts in square brackets."""
     usage = help_of(script).split("\n\n")[0]
     usage = re.sub(r"\s+", " ", usage)
-    outside = re.sub(r"\[[^\]]*(?:\[[^\]]*\][^\]]*)*\]", " ", usage)
-    return set(FLAG.findall(outside)) - {"--help"}
+    return re.sub(r"\[[^\]]*(?:\[[^\]]*\][^\]]*)*\]", " ", usage)
+
+
+def required_flags(script: str) -> set[str]:
+    """Flags argparse marks required: outside square brackets, and outside a `(--a | --b)` choice."""
+    return set(FLAG.findall(CHOICE.sub(" ", required_usage(script)))) - {"--help"}
+
+
+def required_choices(script: str) -> list[set[str]]:
+    """Required mutually exclusive groups, `(--a | --b)` in the usage line: one of each must be given."""
+    groups = (set(FLAG.findall(group)) for group in CHOICE.findall(required_usage(script)))
+    return [group for group in groups if group]
 
 
 def test_the_skill_closes_the_stage_with_all_its_scripts():
@@ -75,6 +89,8 @@ def test_the_skill_leaves_out_no_option_its_script_requires():
         if script == "screen_rule_tests.py":
             missing -= {"--ak", "--screen", "--rules", "--plan"}
         assert not missing, f"{script} needs {sorted(missing)}"
+        for choice in required_choices(script):
+            assert given & choice, f"{script} needs one of {sorted(choice)}"
 
 
 def test_the_skill_says_a_missing_result_is_a_finding_and_high_blocks():

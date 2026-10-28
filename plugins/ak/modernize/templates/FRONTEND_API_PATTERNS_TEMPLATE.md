@@ -1,5 +1,7 @@
 # API And Hooks Patterns
 
+Extends: nothing. A project copies this file and fills it; agents read the project's copy.
+
 > **Template.** Concrete patterns for this project's API client and data-fetching layers.
 > Read before defining a new API function, hook, or query key.
 >

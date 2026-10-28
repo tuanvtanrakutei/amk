@@ -1,74 +1,103 @@
 {
-  "_comment": "One envelope per module group, written by the parent and handed to a screen_group agent. Shape follows the sibling investigation kit's task-envelope.json. The point of the envelope is write_paths: an agent's scope is data the parent controls, not a paragraph the agent has to remember.",
+  "_comment": "An ANNOTATED EXAMPLE of the envelope that modernize/scripts/plan_batch.py writes, one per module group, to <repo>/.ak/batches/<batch id>/envelope-<group>.json. Do not copy and fill it by hand: run plan_batch.py, which derives every value below from Screens_Registry.md and PROJECT_CONFIG.md and refuses rather than guesses. All paths are invented. Keys starting with _comment are annotations and are never written. Paths are absolute and use '/'; a path ending '/' is a folder (everything under it), anything else is one file. The point of the envelope is write_paths: an agent's scope is data the parent controls, and collect_batch.py --repo checks the working tree against it after the run.",
 
-  "task_id": "{{SUBSYSTEM_CODE}}-{{RUN_ID}}-GRP-{{MODULE}}",
-  "run_id": "{{RUN_ID}}",
-  "subsystem_code": "{{SUBSYSTEM_CODE}}",
+  "task_id": "20261027T101500Z-GRP-order",
+  "run_id": "20261027T101500Z",
   "role": "screen_group",
-  "module": "{{MODULE}}",
+  "_comment_module": "The shared module, or 'orders+stock' (sorted, joined by '+') when --same-group merged modules that share a frontend layout, route group or store. The registry does not say, so the parent declares it.",
+  "module": "order",
 
   "screens": [
     {
-      "screen": "{{SCREEN_1}}",
-      "screen_key": "{{SCREEN_1_KEY}}",
-      "doc_mode": "Greenfield | Backfill | Refresh",
-      "be_mode": "Greenfield | Backfill | Refresh",
-      "fe_mode": "Greenfield | Backfill | Refresh"
+      "screen": "OrderEntry",
+      "screen_key": "order-entry",
+      "doc_mode": "Greenfield",
+      "be_mode": "Greenfield",
+      "fe_mode": "Greenfield",
+      "fe_route": "/app/order-entry",
+      "priority": 1
+    },
+    {
+      "screen": "OrderList",
+      "screen_key": "order-list",
+      "doc_mode": "Refresh",
+      "be_mode": "Backfill",
+      "fe_mode": "Greenfield",
+      "fe_route": "/app/order-list",
+      "priority": 2
     }
   ],
-  "screen_order": ["{{SCREEN_1}}"],
+  "_comment_screen_order": "Registry priority, then registry row order. Screens of a group run one after the other.",
+  "screen_order": ["OrderEntry", "OrderList"],
 
-  "stages": ["1", "2", "3a", "3b", "4a", "4b", "5"],
+  "_comment_stages": "What a group runs. Stage 5 is not here: a review goes to a FRESH agent, never the one that coded, and a frontend track stops after 4b for the user's UI sign-off, which the parent collects once for the whole batch. The parent then runs ui_sign_off, 5 and 6 (parallelism.json after_group).",
+  "stages": ["1", "2", "3a", "3b", "4a", "4b"],
+  "stops_after": "4b",
+  "_comment_frozen": "True only when every screen of the group is named in --frozen-backend; then 3a and 3b may run concurrently.",
   "backend_contract_frozen": false,
 
+  "_comment_cards": "Stage agents read the generated stage cards, not the plugin manuals.",
+  "cards_dir": "${CLAUDE_PLUGIN_ROOT}/modernize/cards",
+
+  "_comment_input_paths": "PROJECT_CONFIG.md, the project's OWN rule, pattern and design documents named by config keys (BACKEND_RULES_DOC, FRONTEND_RULES_DOC, CONVENTIONS_DOC only when the project keeps its own copy; TABLE_MAP_DOC, FE_PATTERN_DOCS, UI_DESIGN_DOC), and the evidence folders named by config (AK_RUN_DIR, EVIDENCE_*). Only keys that are set and not n/a. Never the plugin manuals.",
   "input_paths": [
-    "{{DOCS_DIR}}/PROJECT_CONFIG.md",
-    "{{DOCS_DIR}}/MASTER_WORKFLOW.md",
-    "{{DOCS_DIR}}/TRACEBACK_GATES.md",
-    "{{BACKEND_RULES_DOC}}",
-    "{{FRONTEND_RULES_DOC}}",
-    "{{CONVENTIONS_DOC}}",
-    "{{TABLE_MAP_DOC}}",
-    "{{EVIDENCE_CODE_DIR}}",
-    "{{EVIDENCE_UI_DIR}}",
-    "{{EVIDENCE_OUTPUT_DIR}}",
-    "{{EVIDENCE_INTERVIEW_DIR}}",
-    "{{EVIDENCE_DOCUMENT_DIR}}"
+    "C:/work/shop/docs/PROJECT_CONFIG.md",
+    "C:/work/shop/UI-DESIGN.md",
+    "C:/work/shop/FRONTEND_UI_PATTERNS.md",
+    "C:/work/analysis/",
+    "C:/work/input/screenshots/"
   ],
 
+  "_comment_write_paths": "Per screen: Screen_plans, Coding_Records, Test_Instruction (the file and the {screen_key} folder of result files), Code_Review (the review and its .history.md), Final_Acceptance, Bug_Reports, and API_COLLECTION_DIR/{screen_key}/ when the project has one. Per module: BACKEND_ROOT/<module>/, FE_PAGE_DIR/<module>/, FE_API_DIR/<module>/. Plus the project's GROUP_EXTRA_WRITE_PATHS (an e2e folder, shared constants) and the batch's handoffs folder. A path a stage needs that is not listed is a BLOCKED report, never a decision.",
   "write_paths": [
-    "{{DOCS_DIR}}/Screen_plans/{{SCREEN_1}}.md",
-    "{{DOCS_DIR}}/Coding_Records/{{SCREEN_1}}.md",
-    "{{DOCS_DIR}}/Test_Instruction/{{SCREEN_1}}.md",
-    "{{DOCS_DIR}}/Code_Review/{{SCREEN_1}}.md",
-    "{{DOCS_DIR}}/Final_Acceptance/{{SCREEN_1}}.md",
-    "{{DOCS_DIR}}/Bug_Reports/{{SCREEN_1}}.md",
-    "{{BACKEND_ROOT}}/{{MODULE}}",
-    "{{FRONTEND_ROOT}}/pages/{{FE_ROUTE_GROUP}}"
+    "C:/work/shop/docs/Screen_plans/OrderEntry.md",
+    "C:/work/shop/docs/Coding_Records/OrderEntry.md",
+    "C:/work/shop/docs/Test_Instruction/OrderEntry.md",
+    "C:/work/shop/docs/Test_Instruction/order-entry/",
+    "C:/work/shop/docs/Code_Review/OrderEntry.md",
+    "C:/work/shop/docs/Code_Review/OrderEntry.history.md",
+    "C:/work/shop/docs/Final_Acceptance/OrderEntry.md",
+    "C:/work/shop/docs/Bug_Reports/OrderEntry.md",
+    "C:/work/shop/backend/.api/order-entry/",
+    "C:/work/shop/backend/app/order/",
+    "C:/work/shop/frontend/src/pages/order/",
+    "C:/work/shop/frontend/src/api/order/",
+    "C:/work/shop/.ak/batches/20261027T101500Z/handoffs/"
   ],
 
+  "_comment_forbidden": "Returned to the parent as intended rows in the handoff; two agents editing either file corrupts it quietly.",
   "forbidden_writes": [
-    "{{DOCS_DIR}}/Screens_Registry.md",
-    "{{DOCS_DIR}}/Known_Issues.md"
+    "C:/work/shop/docs/Screens_Registry.md",
+    "C:/work/shop/docs/Known_Issues.md"
   ],
 
+  "_comment_commands": "LINT_CMD, FE_LINT_CMD, TEST_CMD, FE_UNIT_TEST_CMD, FE_E2E_TEST_CMD: the ones that are set, verbatim.",
   "commands_allowed": [
-    "{{LINT_CMD}}",
-    "{{FE_LINT_CMD}}",
-    "{{TEST_CMD}}",
-    "{{FE_UNIT_TEST_CMD}}",
-    "{{FE_E2E_TEST_CMD}}"
+    "docker compose -f .docker/docker-compose.yml exec -T backend ./scripts/lint.sh",
+    "docker compose -f .docker/docker-compose.yml exec -T frontend pnpm run lint",
+    "docker compose -f .docker/docker-compose.yml exec -T backend ./scripts/test.sh <module_path>"
   ],
+
+  "_comment_stack_lock": "The groups share ONE backend container and its test database, so two test suites must not overlap. The commands of the listed stages run through wrap (the wrap list, then the command), which holds an exclusive lock file for the length of the command.",
+  "stack_lock": {
+    "lock": "C:/work/shop/.ak/locks/stack.lock",
+    "wrap": ["python", "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/stack_lock.py", "--lock", "C:/work/shop/.ak/locks/stack.lock", "--"],
+    "stages": ["4a", "4b"]
+  },
+
+  "_comment_handoff_path": "One handoff per screen, written by the group agent; {screen_key} is replaced. Its shape is schemas/screen-handoff.schema.json; collect_batch.py reads them all.",
+  "handoff_path": "C:/work/shop/.ak/batches/20261027T101500Z/handoffs/{screen_key}.json",
 
   "instructions": [
-    "Run the screens in screen_order sequentially. Never start a screen before the previous one reaches its closing gate or is reported BLOCKED.",
-    "Write only inside write_paths. A needed path outside them is a BLOCKED report to the parent, not a decision to make.",
-    "Registry rows and issue rows are returned in the handoff for the parent to write. Never edit those two files.",
+    "Run the screens in screen_order sequentially. Never start a screen before the previous one reaches stops_after or is reported blocked.",
+    "Write only inside write_paths. A needed path outside them is a blocked report to the parent, not a decision to make.",
+    "Read the stage cards in cards_dir when you reach their stage, and the project documents in input_paths. Do not read the plugin manuals unless a card's Source line sends you there.",
+    "Registry rows and issue rows are returned in the handoff for the parent to write. Never edit forbidden_writes.",
     "Run 3a and 3b concurrently only when backend_contract_frozen is true.",
     "Run only the commands in commands_allowed, and only in check or read mode where the command has such a mode. Never run a formatter or a --fix flag over a whole change list.",
+    "Run the commands of stages 4a and 4b through stack_lock.wrap: the wrap list, then the command. The groups share one backend container and its test database, so two suites must not overlap.",
+    "Stop each screen after stops_after (4b). On a frontend track return the UI sign-off sheet's path as sheet_path and the intended rows; do not start Stage 5 or 6. The parent starts a fresh reviewer after the user's sign-off.",
     "On a HIGH gate finding, stop that screen, record it in the handoff, and continue with the next screen. Do not prompt the user.",
-    "Return one handoff per screen: artifacts written, gate verdicts, intended registry row, intended issue rows, and blockers."
-  ],
-
-  "status": "pending"
+    "Write one handoff per screen at handoff_path (replace {screen_key}): stages completed, artifacts written, gate verdicts, commands run, intended registry row, intended issue rows, HIGH findings, blockers, sheet_path, and status. complete means the screen reached stops_after."
+  ]
 }

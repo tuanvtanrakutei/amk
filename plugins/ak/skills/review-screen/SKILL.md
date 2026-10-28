@@ -7,7 +7,10 @@ description: "Review one screen against every upstream artifact and record a ver
 
 Run **Stage 5** for the screen named in the request, following `Code_Review/README.md`.
 `TRACEBACK_GATES.md` governs how a gate finding is classified and whether it may be upgraded
-or downgraded here.
+or downgraded here. Read the stage card `${CLAUDE_PLUGIN_ROOT}/modernize/cards/review.md`, which
+carries both, rather than the manuals in full; open a manual section only when the card does not
+settle a question. When the runtime has the `ak:reviewer` agent (opus), dispatch it as a fresh agent
+that did not write the code.
 
 The pipeline manuals named here by bare filename (`MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md`,
 `LEGACY_EVIDENCE.md`, the coding and testing rule documents, `CONVENTIONS.md`) ship with this plugin in
@@ -37,6 +40,22 @@ every waiver needs its reason checked against the screen plan.
 If any of the first four is missing, say which and review only what exists. A review that
 silently covers less than it appears to is the failure this stage exists to prevent.
 
+The measured facts in the coding record and the test instruction are generated blocks. Check that
+they are current before reading them:
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "<screen>" --only coding --check
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "<screen>" --only test --check
+```
+
+Exit `1` names each stale or missing block: a finding for the stage that writes it, which reruns
+`--write`. Do not rerun it yourself, since the review writes only `Code_Review/`.
+
+For the frontend track, read the latest UI sign-off row (`Test_Instruction/{screen}.md` §4.6). Until
+it is `accepted`, review the backend only and say the frontend waits on the user: the look is their
+decision. Once it is, check that the committed screenshot baselines are the accepted ones, and do
+not judge the look again.
+
 Read the Stage 4 gate G4 findings in `Known_Issues.md` too (`screen_verify.py` computes them from the parity,
 canary and rule-test results). Confirm or adjust each with a recorded reason; none of them is closed by the
 coverage map alone.
@@ -46,6 +65,10 @@ coverage map alone.
 Write `Code_Review/{screen}.md` with findings and one verdict. A blocker sends the screen back
 to Stage 3a; a business-rule ambiguity sends it back to Stage 1 with the business owner, not
 back to coding.
+
+The file holds the current review only. Move the previous iteration's findings table and append
+the changelog row to `Code_Review/{screen}.history.md`; read that file only to look up a finding's
+earlier disposition by its number, since the next iteration would otherwise read every earlier one.
 
 Set `status_be` / `status_fe` to `verified` **only** when this stage approves. `implemented`
 means code exists; `verified` means this review passed. Conflating them is how a project comes

@@ -1,0 +1,255 @@
+"""template_sync.py: classify a project's stage READMEs against the plugin templates, make them thin (A129).
+
+Fixtures are built from the REAL templates in the package: a thin file, a current copy with a filled
+placeholder and an index with rows, a drifted copy (changed / missing / added sections), a missing file.
+Everything else is invented, in tmp dirs.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+PACKAGE = Path(__file__).resolve().parents[1]
+SCRIPT = PACKAGE / "modernize" / "scripts" / "template_sync.py"
+TEMPLATES = PACKAGE / "modernize" / "templates"
+sys.path.insert(0, str(SCRIPT.parent))
+
+import template_sync as ts  # noqa: E402
+
+ROWS = "| OrderEntry | [plan](OrderEntry.md) | [record](../Coding_Records/OrderEntry.md) | | |"
+
+
+def template(name: str) -> str:
+    return (TEMPLATES / name).read_text(encoding="utf-8")
+
+
+def run(*args: str | Path) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, text=True,
+                          encoding="utf-8")
+
+
+def status(docs: Path, rel: str) -> dict:
+    out = json.loads(run("--docs", docs, "--json").stdout)
+    return next(f for f in out["files"] if f["file"] == rel)
+
+
+def current_copy(name: str) -> str:
+    """The template with one placeholder filled and the index given a row."""
+    text = template(name)
+    text = text.replace("{{DOCS_DIR}}", "docs", 1) if "{{DOCS_DIR}}" in text else text
+    head, sep, tail = text.partition("\n## Current ")
+    if not sep:  # a stage with no index section of its own
+        return text
+    section, nxt, rest = tail.partition("\n## ")
+    section = section.replace("| | | | | |", ROWS)
+    return head + sep + section + nxt + rest
+
+
+@pytest.fixture()
+def docs(tmp_path: Path) -> Path:
+    d = tmp_path / "docs"
+    for rel, name in ts.MAPPING:
+        (d / rel).parent.mkdir(parents=True, exist_ok=True)
+        (d / rel).write_text(current_copy(name) if name != "DOCS_README.md" else template(name),
+                             encoding="utf-8", newline="\n")
+    return d
+
+
+def write(docs: Path, rel: str, text: str) -> None:
+    (docs / rel).write_text(text, encoding="utf-8", newline="\n")
+
+
+def test_mapping_matches_the_bootstrap_table():
+    skill = (PACKAGE / "skills" / "bootstrap-project" / "SKILL.md").read_text(encoding="utf-8")
+    for rel, name in ts.MAPPING:
+        assert f"| `{name}` | `{{{{DOCS_DIR}}}}/{rel}` |" in skill
+        assert (TEMPLATES / name).is_file()
+
+
+def test_current_copy_with_filled_placeholder_and_index_rows(docs):
+    rec = status(docs, "Screen_plans/README.md")
+    assert rec["status"] == "copy-current"
+    # a template with {{...}} text filled by the project is still current
+    text = (docs / "Code_Review/README.md").read_text(encoding="utf-8")
+    filled = text.replace("{{DOCS_DIR}}", "documentation")
+    write(docs, "Code_Review/README.md", filled)
+    assert status(docs, "Code_Review/README.md")["status"] == "copy-current"
+
+
+def test_crlf_and_trailing_whitespace_are_normalised(docs):
+    text = (docs / "Screen_plans/README.md").read_bytes().replace(b"\n", b"  \r\n")
+    (docs / "Screen_plans/README.md").write_bytes(text)
+    assert status(docs, "Screen_plans/README.md")["status"] == "copy-current"
+
+
+def test_missing_file(docs):
+    (docs / "Bug_Reports/README.md").unlink()
+    assert status(docs, "Bug_Reports/README.md")["status"] == "missing"
+
+
+def test_drifted_copy_lists_changed_missing_added(docs):
+    path = docs / "Screen_plans/README.md"
+    t = template("Screen_plans_README.md")
+    text = path.read_text(encoding="utf-8")
+    text = text.replace("## File Naming", "## File Naming Rules", 1)  # missing + added
+    text = text.replace("One authoritative file per screen.", "One file per screen.", 1)  # changed
+    path.write_text(text, encoding="utf-8", newline="\n")
+    rec = status(docs, "Screen_plans/README.md")
+    assert rec["status"] == "copy-drifted"
+    by = {(s["state"], s["section"]) for s in rec["sections"]}
+    assert ("missing", "## File Naming") in by
+    assert ("added", "## File Naming Rules") in by
+    assert ("changed", "## Writing Rules") in by
+    changed = next(s for s in rec["sections"] if s["state"] == "changed")
+    assert any(l.startswith("-6. ") for l in changed["diff"]) and any(l.startswith("+6. ") for l in changed["diff"])
+    assert len(changed["diff"]) <= 31
+    assert "person decides" in rec["note"]
+    assert t  # the template is untouched
+
+
+def test_index_section_changes_are_not_drift(docs):
+    path = docs / "Screen_plans/README.md"
+    path.write_text(path.read_text(encoding="utf-8").replace(ROWS, ROWS + "\n" + ROWS), encoding="utf-8", newline="\n")
+    assert status(docs, "Screen_plans/README.md")["status"] == "copy-current"
+
+
+def test_default_run_writes_nothing_and_exits_0(docs):
+    write(docs, "Screen_plans/README.md", "# my own\n")
+    before = {p: p.read_bytes() for p in docs.rglob("*.md")}
+    r = run("--docs", docs)
+    assert r.returncode == 0
+    assert "copy-drifted" in r.stdout
+    assert before == {p: p.read_bytes() for p in docs.rglob("*.md")}
+
+
+def test_thin_rewrites_only_current_copies_and_carries_the_index(docs):
+    name = "Screen_plans_README.md"
+    index_before = (docs / "Screen_plans/README.md").read_text(encoding="utf-8")
+    index_before = index_before[index_before.index("## Current Screen Plans"):index_before.index("## Related Documents")]
+    drifted = (docs / "Coding_Records/README.md").read_text(encoding="utf-8").replace(
+        "## Writing Rules", "## Writing Rules\n\nProject extra rule.", 1)
+    write(docs, "Coding_Records/README.md", drifted)
+    r = run("--docs", docs, "--thin")
+    assert r.returncode == 0
+    thin = (docs / "Screen_plans/README.md").read_text(encoding="utf-8")
+    lines = thin.split("\n")
+    assert lines[0] == f"<!-- ak:template {name} -->"
+    assert lines[1] == "# Screen Plans"
+    assert "`${CLAUDE_PLUGIN_ROOT}/modernize/templates/Screen_plans_README.md`" in thin
+    assert "## Project overrides\n\nNone.\n" in thin
+    assert index_before.rstrip("\n") in thin
+    assert ROWS in thin
+    assert "## Agent Prompt" not in thin and len(thin) < 1500
+    assert thin.endswith("\n") and "\r" not in thin
+    # a drifted file is never rewritten
+    assert (docs / "Coding_Records/README.md").read_text(encoding="utf-8") == drifted
+    assert status(docs, "Screen_plans/README.md")["status"] == "thin"
+    assert status(docs, "Coding_Records/README.md")["status"] == "copy-drifted"
+    # idempotent
+    again = (docs / "Screen_plans/README.md").read_bytes()
+    run("--docs", docs, "--thin")
+    assert (docs / "Screen_plans/README.md").read_bytes() == again
+
+
+def test_thin_keeps_crlf_and_index_bytes(docs):
+    p = docs / "Screen_plans/README.md"
+    p.write_bytes(p.read_bytes().replace(b"\n", b"\r\n"))
+    run("--docs", docs, "--thin")
+    data = p.read_bytes()
+    assert data.count(b"\n") == data.count(b"\r\n")
+    assert ROWS.encode() in data
+
+
+def test_docs_readme_numbered_current_status_is_the_index(docs):
+    p = docs / "README.md"
+    text = template("DOCS_README.md").replace("{{fill: count}}", "3")
+    p.write_text(text, encoding="utf-8", newline="\n")
+    assert status(docs, "README.md")["status"] == "copy-current"
+    run("--docs", docs, "--thin")
+    thin = p.read_text(encoding="utf-8")
+    assert "## 7. Current Status" in thin and "**Active screens:** 3" in thin
+    assert "## 4. Doc Map" not in thin
+
+
+def test_thin_with_no_index_in_project_takes_the_templates(docs):
+    p = docs / "Bug_Reports/README.md"
+    run("--docs", docs, "--thin")
+    assert p.read_text(encoding="utf-8").startswith("<!-- ak:template Bug_Reports_README.md -->")
+
+
+def test_thin_file_with_valid_overrides(docs):
+    run("--docs", docs, "--thin")
+    p = docs / "Screen_plans/README.md"
+    text = p.read_text(encoding="utf-8").replace(
+        "None.\n", "### Writing Rules\n\nWe also require a reviewer name.\n", 1)
+    p.write_text(text, encoding="utf-8", newline="\n")
+    rec = status(docs, "Screen_plans/README.md")
+    assert rec["status"] == "thin" and rec["orphaned"] == []
+    assert run("--docs", docs, "--check").returncode == 0
+
+
+def test_override_orphaned(docs):
+    run("--docs", docs, "--thin")
+    p = docs / "Screen_plans/README.md"
+    text = p.read_text(encoding="utf-8").replace("None.\n", "### Retired Section That No Longer Exists\n\nx\n", 1)
+    p.write_text(text, encoding="utf-8", newline="\n")
+    rec = status(docs, "Screen_plans/README.md")
+    assert rec["orphaned"] == ["Retired Section That No Longer Exists"]
+    assert rec["findings"][0]["code"] == "override-orphaned"
+    r = run("--docs", docs, "--check")
+    assert r.returncode == 1 and "override-orphaned" in r.stdout
+
+
+
+
+def test_check_exit_codes_and_writes_nothing(docs):
+    assert run("--docs", docs, "--check").returncode == 0  # everything current
+    write(docs, "Screen_plans/README.md", "# my own\n")
+    before = {p: p.read_bytes() for p in docs.rglob("*.md")}
+    assert run("--docs", docs, "--check").returncode == 1  # drifted
+    assert before == {p: p.read_bytes() for p in docs.rglob("*.md")}
+    write(docs, "Screen_plans/README.md", current_copy("Screen_plans_README.md"))
+    (docs / "Test_Instruction/README.md").unlink()
+    assert run("--docs", docs, "--check").returncode == 1  # missing
+
+
+def test_check_with_thin_is_unusable(docs):
+    assert run("--docs", docs, "--check", "--thin").returncode == 2
+
+
+def test_unusable_docs_directory(tmp_path):
+    r = run("--docs", tmp_path / "nope")
+    assert r.returncode == 2 and "unusable" in r.stderr
+
+
+def test_placeholder_may_span_lines_and_regex_characters_are_literal():
+    assert ts.body_matches("use {{fill: a\nlong thing}} here (a+b) [x]", "use one\nline here (a+b) [x]")
+    assert not ts.body_matches("use {{K}} here (a+b)", "use x here (aab)")
+
+
+def test_fenced_headings_are_not_sections():
+    secs = ts.split_sections("# T\n\n## Real\n\n```\n## Not a section\n```\n\n## Next\n")
+    assert [h for h, _ in secs] == [ts.PREAMBLE, "## Real", "## Next"]
+
+
+def test_new_pattern_template_and_extends_lines():
+    line = "Extends: nothing. A project copies this file and fills it; agents read the project's copy."
+    for name in ("UI_DESIGN_TEMPLATE.md", "FRONTEND_API_PATTERNS_TEMPLATE.md", "FRONTEND_UI_PATTERNS_TEMPLATE.md",
+                 "BACKEND_PATTERNS_TEMPLATE.md"):
+        text = template(name)
+        assert text.split("\n")[2] == line, name
+        assert text.count(line) == 1
+    backend = template("BACKEND_PATTERNS_TEMPLATE.md")
+    assert backend.startswith("# Backend Patterns\n")
+    assert len(backend) < 6000
+    for word in ("Layout", "Serializer", "Response Shape", "Pagination", "Query Keys", "Tests", "Export"):
+        assert word in backend
+
+
+def test_files_are_lf_only():
+    for p in [SCRIPT, Path(__file__), *TEMPLATES.glob("*.md")]:
+        assert b"\r" not in p.read_bytes(), p

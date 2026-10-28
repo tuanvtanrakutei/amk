@@ -6,6 +6,7 @@ This document is the orchestrator for turning legacy Access evidence into a revi
 
 When the user asks to implement a screen, the agent reads this file, resolves placeholders from `PROJECT_CONFIG.md`, and runs the stages below in order with coverage gates between them.
 
+<!-- card: none -->
 ## Contents
 
 - [The Pipeline](#the-pipeline)
@@ -34,6 +35,8 @@ When the user asks to implement a screen, the agent reads this file, resolves pl
 - [Scope Boundaries](#scope-boundaries)
 - [Folder Map](#folder-map)
 
+<!-- /card -->
+<!-- card: pre s1 s2 s3a s3b s4a s4b s5 s6 orch -->
 ## The Pipeline
 
 ```mermaid
@@ -48,7 +51,10 @@ flowchart LR
     G3 --> S4a["4a Backend<br/>test"]
     S4a --> S4b["4b Frontend<br/>test"]
     S4b --> G4{{"G4<br/>Verification"}}
-    G4 --> S5["Stage 5<br/>Review"]
+    G4 --> UI{"UI sign-off<br/>(user, frontend)"}
+    UI -->|changes| S3b
+    UI -->|accepted| S5["Stage 5<br/>Review"]
+    G4 -->|backend only| S5
     S5 -->|blocker| S3a
     S5 -->|approved| S6["Stage 6<br/>Final Acceptance"]
     S6 -->|fix required| S3a
@@ -65,15 +71,20 @@ flowchart LR
 | 3b. Frontend coding | `Coding_Records/` + `{{FRONTEND_ROOT}}` | code + `Coding_Records/{screen}.md` §Frontend | `{{FE_LINT_CMD}}` passes |
 | — | — | — | **G3 Implementation Coverage** (API + UI) |
 | 4a. Backend test | `Test_Instruction/` | `Test_Instruction/{screen}.md` §Backend + test run | Backend tests green, or blocker recorded with rerun command |
-| 4b. Frontend test | `Test_Instruction/` | `Test_Instruction/{screen}.md` §Frontend + E2E run | Frontend tests green, or blocker recorded with rerun command |
+| 4b. Frontend test | `Test_Instruction/` | `Test_Instruction/{screen}.md` §Frontend + E2E run | Frontend tests green, or blocker recorded with rerun command; state screenshots taken in the e2e container and the UI sign-off sheet built |
 | — | — | — | **G4 Verification Evidence**, computed |
+| — UI sign-off (frontend track; the user decides) | `Test_Instruction/` | the sheet from `screen_ui_sheet.py`, a sign-off row in `Test_Instruction/{screen}.md` §4 | Latest round `accepted` by the user; a list of changes goes back to 3b as one batch |
 | 5. Review | `Code_Review/` | `Code_Review/{screen}.md` | Verdict `approved` or `approved with follow-ups`; traceability rows closed |
-| 6. Final acceptance | `Final_Acceptance/` | `Final_Acceptance/{screen}.md` | Recommendation `approve` or `approve with follow-ups`, and `User decision: accepted` |
+| 6. Final acceptance (generated; the user decides) | `Final_Acceptance/` | `Final_Acceptance/{screen}.md`: the page `screen_record.py` writes, and the user's decision | Recommendation `approve` or `approve with follow-ups`, and `User decision: accepted` |
 | — (any stage) | `Bug_Reports/` | `Bug_Reports/{screen}.md` | No gate — filed the moment a single-screen defect is found; an open High-severity entry is a Stage 5 finding |
 
 **Test runs before review** — a reviewer needs test evidence to judge legacy parity. Reviewing on red tests is not reviewing.
 
-**Review is separate from acceptance.** Stage 5 answers "is this correct?"; Stage 6 answers "do we take it?" Those questions have different owners, and merging them produces a reviewer who either rubber-stamps business risk or blocks sound code over a business preference. Stage 6 is a decision gate, not a second technical pass — see `Final_Acceptance/README.md`.
+**Review is separate from acceptance.** Stage 5 answers "is this correct?"; Stage 6 answers "do we take it?" Those questions have different owners, and merging them produces a reviewer who either rubber-stamps business risk or blocks sound code over a business preference. Stage 6 is a decision gate, not a second technical pass: its page is generated from the files and no agent writes it — see `Final_Acceptance/README.md`.
+
+**Measured facts are generated into the records.** A track status, a test count, a rule's state, a G4 finding, a canary, parity, the files changed and the defaults a screen proceeds on are measured by scripts; `screen_record.py` writes them into marked blocks of the coding record, the test instruction and the acceptance page, and `--check` reports a block that no longer matches its inputs. Prose cites a block and never restates it: a number retyped by hand is not retyped when it changes, and a review then spends an iteration on the stale copy.
+
+**The look is signed off before review.** UI sign-off is a decision gate like Stage 6: the user accepts the screen's look from pictures, so requests about the look are batched into UI rounds rather than review iterations, and the reviewer checks the code without re-judging the look. See `FRONTEND_TESTING.md` §UI Sign-Off.
 
 **Coverage gates** catch drift between stages. Full specification in `TRACEBACK_GATES.md`.
 
@@ -81,6 +92,8 @@ flowchart LR
 
 Stage 1 needs the extraction's registers. A project whose Stage 0 was manual export (`{{AK_RUN_DIR}}` is `n/a`) has none to compute from, so pre-flight stops and reports it; run the extraction first.
 
+<!-- /card -->
+<!-- card: pre s1 -->
 ## Stage 0 — Legacy Analysis (External To This Pipeline)
 
 Stage 0 is not performed by **this pipeline** — Stages 1-6 below never run extraction, and running
@@ -94,6 +107,8 @@ The pipeline consumes whatever Stage 0 produced, provided it satisfies the hando
 
 At pre-flight the agent verifies the contract is satisfied for the target screen. It does **not** attempt extraction itself, and does not check whether Stage 0 has been run recently or at all beyond what the contract requires — that determination belongs to whoever decided to start Stage 1. If evidence is missing, it stops and reports which objects are absent.
 
+<!-- /card -->
+<!-- card: pre s2 s3a s3b s4a s4b s5 -->
 ## Run Modes
 
 A screen has **two independent implementation tracks** — backend and frontend — and they are frequently at different maturity. Mode is therefore resolved per track, not per screen.
@@ -114,18 +129,22 @@ Three modes are resolved at pre-flight:
 
 Two real states worth naming. `be_mode: Backfill, fe_mode: Greenfield` — backend shipped earlier, frontend not started. `be_mode: Refresh, fe_mode: Backfill` — backend already verified by this pipeline while the frontend has code that has never been gated, which is the normal state when frontend work is brought into scope after the backend. The agent announces all three modes in one line before Stage 1.
 
+<!-- /card -->
+<!-- card: s3a s3b s5 -->
 ### Backfill Rules
 
 - Stage 3a and 3b produce **documentation of existing code**, not new code. If the stage produces code changes without an explicit user request, reject them and re-run the stage as document-only.
 - If a lint command fails on files **not touched in this change**, record it in `Known_Issues.md` as a tooling issue rather than blocking the stage. The Stage 5 reviewer decides merge impact.
 - G3 in Backfill is usually a no-op for the affected track, because the code already exists. That is expected, not a sign the gate did nothing.
 
+<!-- /card -->
+<!-- card: pre s6 -->
 ## Pre-Flight Check
 
 Run once per screen, before Stage 1. These reads are independent — batch them into a single tool-call message.
 
 1. **Read `PROJECT_CONFIG.md`** and resolve every placeholder used below. If any required value is an unfilled `{{...}}`, stop and ask the user to complete it.
-   - **Check the installed plugin against `{{KIT_VERSION}}`, the lowest version this project runs on** (`version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`). This manual and its siblings are read from the installed plugin, not from a copy in the project, so a plugin update changes them for every screen at once. Equal or newer → name the installed version in the pre-flight line and go on; do not offer to raise `KIT_VERSION`, which would turn every release into a project change. Older → **stop**: the project relies on something that install lacks; name both versions and the update command (`claude plugin update ak@access-modernization-kit`, then restart the agent). A screen whose plan already exists keeps that plan; Stage 1 of a new screen follows the installed manual. The coding record names the installed version (`Coding_Records/README.md` §1), which is how a screen's kit is traced.
+   - **Check the installed plugin against `{{KIT_VERSION}}`, the lowest version this project runs on** (`version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`). This manual and its siblings are read from the installed plugin, not from a copy in the project, so a plugin update changes them for every screen at once. Equal or newer → name the installed version in the pre-flight line and go on; do not offer to raise `KIT_VERSION`, which would turn every release into a project change. Older → **stop**: the project relies on something that install lacks; name both versions and the update command (`claude plugin update ak@access-modernization-kit`, then restart the agent). A screen whose plan already exists keeps that plan; Stage 1 of a new screen follows the installed manual. The coding record's `status` block names the installed version (`Coding_Records/README.md` §1), which is how a screen's kit is traced.
 2. **Look up the screen in `Screens_Registry.md`.** Resolve `screen_key`, `module`, url segment, `status_be`, `status_fe`.
    - Row exists under active screens → use as-is.
    - Row exists under future scope → promote it to active, statuses stay `not_started`.
@@ -139,6 +158,7 @@ Run once per screen, before Stage 1. These reads are independent — batch them 
    - `phase6`, in a run-state written before Phase 6 was retired → ignore it, whatever it says. No document is produced for it any more.
    - Otherwise `PUBLISHED` → proceed. If the enriched artifacts (`Evidence.json`, `TraceabilityMatrix.csv`, `<bundle_id>/phase-readiness.json`, `<bundle_id>/coverage.json`) are present, prefer them per `LEGACY_EVIDENCE.md` §6.1; if only `phase_gates` is present, that alone satisfies this step.
    - State in the pre-flight announcement which tier was used — `phase_gates` only, or enriched. A screen that silently used the weaker signal must not read the same as one that used the stronger.
+   - `{{AK_RUN_DIR}}` holds `extraction.lock.json` → it is the copy `sync_extraction.py` made of what this pipeline reads, for a repository whose developers do not have the investigation workspace. Its `phases` verdicts are the gate, read as above (`PUBLISHED`, `REJECTED`, `NOT_REQUESTED`); say `lock` as the tier. When the workspace the lock names is reachable, run `sync_extraction.py --check` first: a copy that no longer matches the workspace stops pre-flight until it is synced, because planning from a stale register is planning from an answer that may have changed.
    - No `run-state.json`, and `{{AK_RUN_DIR}}` is a workspace built phase by phase (`manifest.yaml` beside `output/`) → that workspace's gate is `$ak conformance --outputs {{AK_RUN_DIR}}/output`: a phase document with a failed check is the `REJECTED` above, one that passes is `PUBLISHED`, and a phase with no document is `NOT_REQUESTED`. Say `conformance` as the tier in the pre-flight line.
 
    If `{{AK_RUN_DIR}}` is `n/a`, Stage 0 was manual export: verify per `LEGACY_EVIDENCE.md` for `{{LEGACY_VARIANT}}` — at minimum the sufficiency rule in §7. Stage 1 is computed from the extraction's `*_Identifiers.json` and `*_TraceabilityMatrix.csv`, which a manual export does not have: **stop** and say so. `screen_scope.py` exits `2` for the same reason when either file is absent from a directory that is not `n/a`.
@@ -152,7 +172,10 @@ Run once per screen, before Stage 1. These reads are independent — batch them 
 9. **The stack is up.** Run `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" status --repo . --compose {{COMPOSE_FILE}} --health-path {{HEALTH_PATH}}`. Every closing gate below runs `{{LINT_CMD}}` and `{{TEST_CMD}}` in `{{BACKEND_SERVICE}}`, and Stage 4's browser checks need `{{FRONTEND_SERVICE}}` serving.
    - Exit `1` → run the same command with `up`; with `{{DEV_DB}}` = `local-container` that also starts the local database and applies the migrations. Proceed when it exits `0`.
    - Exit `2` → **stop**: docker is not reachable, or the override it would write is not ignored by git. Name the one thing the user has to do.
+   - `status` also requests the frontend's page and what it imports, so the dev server has compiled them before the first browser test; a module that does not compile is reported here, not as a timeout inside a test. When frontend code was edited on the host since the stack started, run the same command with `refresh`, which restarts the frontend and checks again: a dev server on a bind mount can go on serving the code it first compiled.
 
+<!-- /card -->
+<!-- card: s3a s3b orch -->
 ### Concurrent Activity Soft-Lock
 
 Before the first write in Stage 3a or 3b, check whether a human or another agent is working on the same area. There is no true lock; this is a git-activity check.
@@ -171,6 +194,8 @@ git status --short {{BACKEND_ROOT}}
 
 Repeat the check with `{{FRONTEND_ROOT}}` before Stage 3b.
 
+<!-- /card -->
+<!-- card: pre -->
 ### Agent-Assisted Registration
 
 When the requested screen is not in `Screens_Registry.md`, do not halt with a bare request for manual entry. Detect, propose, wait.
@@ -194,6 +219,8 @@ Flag any field where detection was inconclusive as pending user choice.
 
 This flow never writes a registry row without an explicit `ok`. Scope decisions stay with the user; detection is the agent's job.
 
+<!-- /card -->
+<!-- card: pre s1 s2 s3a s3b s4a s4b s5 orch -->
 ## Parallelism Rules
 
 Stages are sequential because each consumes the previous artifact. Parallelism is allowed in specific, bounded places.
@@ -209,12 +236,16 @@ Stages are sequential because each consumes the previous artifact. Parallelism i
 
 Writes are never batched. Any call depending on a prior result runs sequentially.
 
+<!-- /card -->
+<!-- card: s2 s3a s3b s4a s4b s5 orch -->
 ### Rule 2 — Do not parallelize across stages within one screen
 
 Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the contract Stage 2 froze. Stage 4a needs Stage 3a's code. Stage 4b needs a running backend, therefore Stage 4a first. Stage 5 needs test evidence. None of these pairs may overlap.
 
 **Exception:** 3a and 3b may run concurrently **only** when the Stage 2 backend contract is explicitly marked frozen in the screen plan. The frontend then codes against the documented contract, not against a running server. If the backend implementation later deviates from the frozen contract, that deviation is a Stage 5 blocker, not a frontend defect.
 
+<!-- /card -->
+<!-- card: orch -->
 ### Rule 3 — Parallelize across screens only when modules differ
 
 | Composition | Parallel? | Why |
@@ -227,10 +258,14 @@ Partition the requested set into module groups, run one background agent per gro
 
 Frontend files are a second axis: if two screens share a frontend layout, route group, or store, treat them as same-module for partitioning even when their backend modules differ.
 
+<!-- /card -->
+<!-- card: s4a s4b s5 -->
 ### Rule 4 — Sub-task parallelism inside stages 4 and 5
 
 Within Stage 4a, independent test suites may run concurrently. Within Stage 5, evidence reads for the checklist groups may be batched; findings and verdict are written sequentially afterwards.
 
+<!-- /card -->
+<!-- card: pre s2 s3a s3b s4a s4b s5 orch -->
 ## Update Gates For Registry And Issue Log
 
 `Screens_Registry.md` and `Known_Issues.md` go stale within a few changes unless writes are tied to pipeline events. These are the only permitted write moments.
@@ -244,8 +279,12 @@ Within Stage 4a, independent test suites may run concurrently. Within Stage 5, e
 
 Gates G1 to G4 also write `traceability` rows — see `TRACEBACK_GATES.md`.
 
+The coding record's `status` block reads the registry, so after a status write at gate 2, 3 or 4 the parent reruns `screen_record.py --write --only coding` for that screen; otherwise the block still shows the status before the write.
+
 **Forbidden:** changing a status without a triggering event; closing an issue row without naming the resolving change or review; two agents writing either file concurrently (the parent queues those writes).
 
+<!-- /card -->
+<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
 ## Traceback Gates
 
 Four gates sit between stages. G1 to G3 check coverage; G4 checks that the verification is evidence:
@@ -259,6 +298,8 @@ Severity drives the action: **HIGH** blocks and prompts the user with `examine` 
 
 Full specification — classification examples per gate, anchor format, the `examine` sub-flow, mode-aware behavior, and upgrade rules — is in `TRACEBACK_GATES.md`.
 
+<!-- /card -->
+<!-- card: pre s1 s2 s3a s3b s4a s4b s5 s6 orch -->
 ## Master Agent Prompt
 
 ```text
@@ -302,42 +343,59 @@ Stage 2 — Screen plan:
 Stage 3a — Backend coding:
 - Implement under {{BACKEND_ROOT}} following {{BACKEND_RULES_DOC}} and {{CONVENTIONS_DOC}}.
 - Write Coding_Records/{screen}.md section Backend.
-- Closing gate: {{LINT_CMD}} passes.
+- Closing gate: {{LINT_CMD}} passes. After update gate 2, `screen_record.py --write --only coding`
+  writes the record's status, files and decisions blocks.
 
 Stage 3b — Frontend coding:
 - Implement under {{FRONTEND_ROOT}} following {{FRONTEND_RULES_DOC}} and {{CONVENTIONS_DOC}}.
 - Write Coding_Records/{screen}.md section Frontend.
-- Closing gate: {{FE_LINT_CMD}} passes, then G3 Implementation Coverage (API + UI).
+- Closing gate: {{FE_LINT_CMD}} passes, then G3 Implementation Coverage (API + UI). After update
+  gate 2, `screen_record.py --write --only coding` again.
 
 Stage 4a — Backend test:
 - Follow the agent prompt in Test_Instruction/README.md, section Backend, and the method in `BACKEND_TESTING.md`.
 - Run {{TEST_CMD}}. Respect {{REFERENCE_DB_POLICY}}.
 - Normalize the per-screen artifact folder under {{API_COLLECTION_DIR}} to the registry screen_key
   before writing artifacts, if that directory is in use.
-- Closing gate: tests green, or an explicit blocker with a recorded rerun command.
+- Closing gate: tests green, or an explicit blocker with a recorded rerun command. After G4,
+  `screen_record.py --write --only test` writes the results and evidence blocks from the result files.
 
 Stage 4b — Frontend test:
 - Requires the backend running and Stage 4a green.
 - Run {{FE_E2E_TEST_CMD}} (and {{FE_UNIT_TEST_CMD}} if defined).
 - Compare rendered output against legacy output samples for report and export screens.
-- Closing gate: tests green, or an explicit blocker with a recorded rerun command.
+- Screenshot every visible state inside the e2e container (FRONTEND_TESTING.md Visual Baseline),
+  then build the sheet with screen_ui_sheet.py and return its path.
+- Closing gate: tests green, or an explicit blocker with a recorded rerun command. After G4,
+  `screen_record.py --write --only test` again.
+
+UI sign-off (frontend track, after G4):
+- Ask the user once: `accepted`, or a numbered list of changes naming the states. Never answer it.
+- Changes go back to 3b in one batch, then 4b and a new sheet: a UI round, not a review iteration.
 
 Stage 5 — Review:
 - Follow the agent prompt in Code_Review/README.md. Cover backend and frontend.
+- Frontend track: start only once the latest UI round is accepted. Check that the committed
+  baselines are the accepted ones; do not judge the look again.
+- Code_Review/{screen}.md holds the current review; earlier iterations go to {screen}.history.md.
+- Run `screen_record.py --check` with `--only coding`, then `--only test`, before reading the facts
+  from the blocks: a stale or missing block is a finding for the stage that writes it.
 - Confirm every open traceability row for this screen; also run the independent coverage
   re-check so a gate omission is caught here.
 - Read Bug_Reports/{screen}.md if it exists. An open High-severity entry is itself a blocker;
   fold Medium/Low entries into the review findings rather than treating them as already handled.
 - Closing gate: verdict approved or approved with follow-ups; no blocker findings.
 
-Stage 6 — Final acceptance:
-- Follow the agent prompt in Final_Acceptance/README.md.
-- Act in two separate roles — product manager on business fit, technical lead on risk. Quote the
-  Stage 5 verdict rather than repeating the review.
-- Re-run `screen_decisions.py` for the screen and list every item that proceeded on a default, with
-  its `if_wrong`: the user is accepting those defaults along with the screen, and should see them
-  named rather than find them in a gap matrix.
-- Leave User decision as pending until the user actually answers. Never fill it in for them.
+Stage 6 — Final acceptance (generated; the user decides):
+- Follow the steps in Final_Acceptance/README.md. The parent runs them; no agent writes the page.
+- `screen_record.py --write --only accept` (with `--ak`) writes Final_Acceptance/{screen}.md from
+  the files: the Stage 5 verdict and open findings, the test results and G4 counts, the latest UI
+  round, the decision items, and the recommendation with the rule that fired.
+- Show the user the recommendation and every item that proceeds on a default, with its `if_wrong`:
+  they accept those defaults along with the screen, and should see them named rather than find them
+  in a gap matrix. Ask once and wait.
+- Leave User decision as pending until the user actually answers. Never fill it in for them; then
+  write their words in the page's User Decision.
 - Closing gate: recommendation approve or approve with follow-ups, and User decision accepted.
 
 Loop rule:
@@ -346,6 +404,8 @@ Loop rule:
 - A business-rule or design-level blocker stops the run; ask before editing the Stage 2 artifact.
 - A Stage 6 `fix required` returns to Stage 3; `test rerun required` returns to Stage 4; a business
   decision stops the run and goes to the user.
+- A request about the look after Stage 5 approval reopens UI sign-off (3b, 4b, a round), then one
+  diff-only review iteration.
 
 Reporting:
 - After each stage, post one paragraph: what was produced, closing gate result with gate finding
@@ -354,6 +414,8 @@ Reporting:
   traceability rows filed, resolved, deferred, and closed as will-not-fix.
 ```
 
+<!-- /card -->
+<!-- card: pre orch -->
 ## How To Invoke
 
 1. **Natural language** — "implement screen X".
@@ -361,66 +423,75 @@ Reporting:
 3. **Single track** — "implement the frontend for screen X" runs Stages 3b and 4b, requiring backend artifacts to exist.
 4. **Multi-screen batch** — see below.
 
+<!-- /card -->
+<!-- card: orch -->
 ## Multi-Screen Batch
 
 For more than one screen in a single command, partition by module before doing any stage work.
 
-This section explains the intent. The orchestration itself is **encoded**, so it is applied
-the same way on every run rather than re-derived from the prose below:
+This section explains the intent. The orchestration is **encoded**, so it is applied the same way on every run rather than re-derived from the prose below:
 
-| Asset | What it fixes |
+| Asset | What it does |
 |---|---|
-| `orchestration/roles.json` | who may write what, and who may prompt the user |
-| `orchestration/parallelism.json` | the rules in "Parallelism Rules" as data an orchestrator reads |
-| `templates/group-task-envelope.json` | one envelope per group; `write_paths` is the agent's scope |
+| `scripts/plan_batch.py` | resolves the screens against the registry, holds the ones that cannot run (unregistered, blocked, an open blocker row, already verified), partitions the rest by module, and writes `batch.json` and one envelope per group |
+| `orchestration/roles.json`, `orchestration/parallelism.json` | who may write what and who may prompt the user; the rules in "Parallelism Rules" as data |
 | `templates/group-agent-prompt.md` | the group agent's standing instructions |
+| `scripts/stack_lock.py` | one lock around the Stage 4 test commands, so two groups never run a suite in the shared backend container at once |
+| `scripts/collect_batch.py` | reads every handoff, checks each against its group's `write_paths` (and the working tree's real changes against all of them), and writes one report: blockers, the numbered HIGH findings, the UI sign-off sheets, the intended registry and issue rows |
+| `scripts/run_batch.py` | runs each group as a headless `claude -p` session, for a batch nobody is watching, and judges each run from its JSON result |
 
-The mechanism that matters is `write_paths`. A group agent's scope is **data the parent
-controls**, not a paragraph the agent has to remember — and a path outside it produces a
-BLOCKED report rather than a decision the agent makes for itself. Shared-file writes
-(`Screens_Registry.md`, `Known_Issues.md`) are returned to the parent as *intended* rows
-and are not true until the parent writes them.
+The mechanism that matters is `write_paths`. A group agent's scope is **data the parent controls**, not a paragraph the agent has to remember, and a path outside it produces a BLOCKED report rather than a decision the agent makes for itself. It is also **checked after the fact**: an agent's report of what it wrote is not evidence, so `collect_batch.py --repo` compares the working tree with the union of every group's paths. Shared-file writes (`Screens_Registry.md`, `Known_Issues.md`) are returned to the parent as *intended* rows and are not true until the parent writes them.
 
-If this document and `parallelism.json` ever disagree, this document wins and the JSON is
-the bug.
+A group runs Stages 1 to 4b and stops. Stage 5 goes to a fresh reviewer after the user's UI sign-off, and Stage 6 is the parent's, so neither is in a group's envelope: a group that coded a screen does not review it, and a frontend track waits on a person before review. The groups share one checkout and one docker stack, and the stack's test database is shared too, so the test commands of Stages 4a and 4b run through `stack_lock.py` and two suites never overlap; coding and planning stay parallel.
+
+If this document and `parallelism.json` ever disagree, this document wins and the JSON is the bug.
 
 ```text
 Please run the multi-screen modernization pipeline for: [{screen_1}, {screen_2}, ...]
 
-Step A — Resolve and partition:
-1. Resolve every screen against Screens_Registry.md. Register missing ones first.
-2. Partition into groups keyed by module, treating shared frontend layout or store as the same group.
-3. Report the partition to the user before starting any stage.
+Step A — Plan:
+1. Run plan_batch.py with the screens. A screen it holds is reported with its reason; an unregistered one
+   goes through Agent-Assisted Registration first, and the batch is planned again.
+2. Screens that share a frontend layout, route group or store are one group: the registry does not say
+   which, so declare them with --same-group. Never guess.
+3. Report the plan (groups, order, modes, held screens) to the user before starting any stage.
 
 Step B — Execute:
-1. One background agent per group; screens within a group run sequentially.
+1. One agent per group, or one headless session per group (run_batch.py); screens within a group run sequentially.
 2. Never write to the same backend or frontend directory from two agents at once.
 3. Never edit Screens_Registry.md or Known_Issues.md concurrently — queue those writes in the parent.
 
-Step C — Gate findings:
-- Subagents do NOT prompt the user directly on a HIGH gate finding. Each pauses and reports to the
-  parent. The parent collects HIGH findings across all groups and prompts once with a numbered list,
-  then dispatches the decisions back. This avoids fragmented prompts across many screens.
+Step C — Collect:
+- Run collect_batch.py. Subagents do NOT prompt the user on a HIGH gate finding: each stops that screen and
+  reports it. The parent asks once with the report's numbered list, then dispatches the decisions back.
+- UI sign-off is collected the same way: the parent gathers every screen's sheet and asks once,
+  one numbered section per screen.
+- The parent writes the intended registry and issue rows, once, after the report.
 
-Step D — Aggregate:
-1. Wait for all groups. A failure in one group does not stop the others.
-2. Report one row per screen: artifacts, verdict, open follow-ups, group.
-3. List blockers first and state whether the green screens can proceed independently.
+Step D — Review and accept:
+1. A group failure does not stop the others. The report lists blockers first and says whether the green
+   screens can proceed independently.
+2. After sign-off, Stage 5 for each green screen goes to a fresh reviewer; Stage 6 is the parent's.
 ```
 
+<!-- /card -->
+<!-- card: s1 s2 s3a s3b s4a s4b s5 s6 -->
 ## Stage Inputs And Outputs
 
 | Stage | Reads | Writes |
 |---|---|---|
 | 1 | `{{AK_RUN_DIR}}`: `TraceabilityMatrix.csv`, `Evidence.json`, the identifier register, `DecisionQueue.json` | nothing; the scope report is printed, and a G1 finding is filed as a `traceability` row |
 | 2 | The Stage 1 scope report, current backend and frontend sources, `{{TABLE_MAP_DOC}}`, prior G1 traceability rows | `Screen_plans/{screen}.md` |
-| 3a | Stages 1–2, `{{BACKEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}`, `{{TABLE_MAP_DOC}}`, prior gate rows | Code under `{{BACKEND_ROOT}}`, `Coding_Records/{screen}.md` §Backend |
-| 3b | Stages 1–2, `{{FRONTEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}`, backend contract, prior gate rows | Code under `{{FRONTEND_ROOT}}`, `Coding_Records/{screen}.md` §Frontend |
-| 4a | Stages 1–3, reference data per `{{REFERENCE_DB_POLICY}}` | `Test_Instruction/{screen}.md` §Backend, test output, API collection artifacts |
-| 4b | Stages 1–3, running backend, legacy output samples | `Test_Instruction/{screen}.md` §Frontend, E2E results, visual comparison notes |
-| 5 | All upstream artifacts, code, test output, all traceability rows for the screen | `Code_Review/{screen}.md`, registry status, issue-row closures |
-| 6 | All four upstream artifacts, especially the Stage 5 verdict | `Final_Acceptance/{screen}.md` and its index row. **Not** the registry — `verified` is granted at Stage 5 |
+| 3a | Stages 1–2, `{{BACKEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}`, `{{TABLE_MAP_DOC}}`, prior gate rows | Code under `{{BACKEND_ROOT}}`, `Coding_Records/{screen}.md` §Backend and its blocks |
+| 3b | Stages 1–2, `{{FRONTEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}`, backend contract, prior gate rows | Code under `{{FRONTEND_ROOT}}`, `Coding_Records/{screen}.md` §Frontend and its blocks |
+| 4a | Stages 1–3, reference data per `{{REFERENCE_DB_POLICY}}` | `Test_Instruction/{screen}.md` §Backend and its blocks, the result files in `Test_Instruction/{screen_key}/`, API collection artifacts |
+| 4b | Stages 1–3, running backend, legacy output samples, the accepted screenshot baselines in git | `Test_Instruction/{screen}.md` §Frontend and its blocks, E2E result files, visual comparison notes, candidate screenshots, the UI sign-off sheet |
+| UI sign-off | The sheet | The round's row in `Test_Instruction/{screen}.md` §4 (decision and by from the user only); on `accepted`, the candidates committed as the baseline |
+| 5 | All upstream artifacts and whether their blocks are current (`screen_record.py --check`), code, test output, the latest UI sign-off row, all traceability rows for the screen | `Code_Review/{screen}.md` (current state), `Code_Review/{screen}.history.md` (append), registry status, issue-row closures |
+| 6 | What `screen_record.py` reads: the Stage 5 review, the test results, the latest UI sign-off row, the registry, the decision queue | `Final_Acceptance/{screen}.md`: the generated block, then the user's decision once they answer, and its index row. **Not** the registry — `verified` is granted at Stage 5 |
 
+<!-- /card -->
+<!-- card: pre s1 s2 s3a s3b s4a s4b s5 orch -->
 ## Failure Handling
 
 | Symptom | Action |
@@ -438,27 +509,38 @@ Step D — Aggregate:
 | Stage 4a tests red | Fix in 3a, re-run 4a |
 | Stage 4b requires a backend that is not running | Stop 4b, report the blocker; 4a green is a prerequisite |
 | Stage 4b E2E flaky | Re-run once; if still failing, record as a blocker with the exact command rather than weakening the assertion |
+| A visual comparison fails after UI sign-off | A finding with Playwright's diff image. Never `--update-snapshots` to make it pass; a wanted change of look needs a new sign-off round |
+| The user asks for a UI change after Stage 5 approval | Reopen UI sign-off (3b, 4b, a round); then one diff-only review iteration |
 | Reference data unavailable | Record the parity limitation with a rerun command and continue to Stage 5 with that status visible |
+| `screen_record.py --check` reports a stale or missing block | Rerun `--write` for that file at the stage that writes it; never edit inside a block |
 | Gate HIGH finding | Block; prompt `examine` / `defer` / `cancel` |
 | Gate MEDIUM or LOW finding | Continue; file a `traceability` row; reviewer confirms at Stage 5 |
 | `examine` makes no progress after three rounds | Escalate; only `defer` or `cancel` remain |
 | Stage 5 blocker | Return to the appropriate coding stage; re-run affected downstream stages |
 | Stage 5 finding is a business-rule ambiguity | Stop. File a `business` row in `Known_Issues.md`, get the owner's answer, then re-plan from Stage 2 and re-run downstream |
 
+<!-- /card -->
+<!-- card: s2 s3a s3b s4a s4b s5 s6 orch -->
 ## Idempotency
 
 Every stage is idempotent. Re-running refreshes the artifact against current evidence and code; it does not duplicate work. A pre-existing artifact is never the source of truth — current code and current evidence are. Prior reviewer notes and open decisions are preserved on refresh.
 
 This property is what makes recovery from an interrupted run cheap: re-invoke the pipeline for the same screen and it resumes by observing which artifacts already exist.
 
+<!-- /card -->
+<!-- card: s3a s3b s5 orch -->
 ## Loop Handling
 
 A Stage 5 blocker sends the pipeline back to a coding stage. Iterations must stay traceable and must not double reviewer cost each pass.
 
-- **Changelogs.** `Coding_Records/{screen}.md` and `Code_Review/{screen}.md` each carry an append-only changelog table near the top: iteration, date, trigger, files touched, lint and test results, blockers filed and resolved. Never delete a prior row.
+- **Changelogs.** `Coding_Records/{screen}.md` carries an append-only changelog table near the top, and the review's lives in `Code_Review/{screen}.history.md`: iteration, date, trigger, files touched, lint and test results, blockers filed and resolved. Never delete a prior row.
+- **The review file holds the current state.** `Code_Review/{screen}.md` holds the current review only: the findings still open and those the latest iteration closed. Every superseded findings table moves to `Code_Review/{screen}.history.md`, append-only. A file each iteration appends to and the next reads in full grows with every pass; the reviewer reads the history only to look up a finding's earlier disposition by its number.
 - **Diff-only review.** From the second iteration on, the reviewer scopes the review to the files listed in the latest coding-record iteration. Checklist items already passing carry forward, marked as carried. A new blocker may only be filed if the latest changes introduced it or it was genuinely missed earlier — the reviewer states which.
-- **Bounded.** Maximum three iterations per run. If blockers remain, halt and escalate. An iteration that changes nothing is not a new iteration.
+- **Bounded.** Maximum three review iterations per run, counting Stage 5 iterations driven by review findings. If blockers remain, halt and escalate. An iteration that changes nothing is not a new iteration.
+- **UI rounds are not review iterations.** A request about the look goes through UI sign-off: all of it in one batch to 3b, then 4b and a new sheet. Rounds are the user's loop and have no limit. Sent through review instead, each such request costs a full review iteration and spends the bound on taste.
 
+<!-- /card -->
+<!-- card: s2 s3a s3b s4a s4b s5 orch -->
 ## Abort And Cleanup
 
 When a run aborts mid-stage, clean up before telling the user it stopped.
@@ -474,6 +556,8 @@ When a run aborts mid-stage, clean up before telling the user it stopped.
 
 After cleanup, confirm the working tree matches its pre-run state, report what was reverted, deleted, and left in place, and apply the abort update gate. If a clean state cannot be reached, escalate with the exact commands the user needs to run.
 
+<!-- /card -->
+<!-- card: s2 s3a s3b -->
 ## Cross-Subsystem Model Coordination
 
 Applies when `PROJECT_CONFIG.md` §9 declares that models are owned elsewhere (`MIGRATIONS_POLICY: external`).
@@ -482,6 +566,8 @@ Detection happens in Stage 2, while mapping legacy fields: a field named in the 
 
 On detection: stop the stage, set the track status to `blocked`, open a `Known_Issues.md` row naming the missing table or field and every screen that needs it, and ask the user which module owns it and when it will exist. Do not create the model in this subsystem, do not generate a migration, do not duplicate a model from another module for convenience, and do not paper over the gap with a nullable placeholder field.
 
+<!-- /card -->
+<!-- card: s2 s3a s3b s4a s4b s5 s6 -->
 ## Scope Boundaries
 
 **In scope:** per-screen backend implementation, per-screen frontend implementation, tests for both, the review gate, the acceptance gate, coverage traceability, and the documentation artifacts listed in the pipeline table.
@@ -495,6 +581,8 @@ On detection: stop the stage, set the track status to `blocked`, open a `Known_I
 - Cross-screen refactors, which are separate work outside the per-screen pipeline.
 - Redesign of business behavior. This pipeline modernizes the implementation, not the business rules; a proposed behavior change is an open decision for the business owner, recorded rather than implemented.
 
+<!-- /card -->
+<!-- card: pre orch -->
 ## Folder Map
 
 ```
@@ -513,3 +601,4 @@ On detection: stop the stage, set the track status to `blocked`, open a `Known_I
 ├── Bug_Reports/              ← single-screen defects, filed at any stage, no gate
 └── (evidence directories and rule documents per PROJECT_CONFIG.md)
 ```
+<!-- /card -->

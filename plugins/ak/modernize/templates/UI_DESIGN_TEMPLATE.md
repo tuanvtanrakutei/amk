@@ -1,5 +1,7 @@
 # UI Design — {{PROJECT_NAME}}
 
+Extends: nothing. A project copies this file and fills it; agents read the project's copy.
+
 > **Template.** Copy to the path `UI_DESIGN_DOC` names (the repository root, beside the frontend
 > pattern documents, unless the project prefers otherwise) and fill every `{{...}}` and every
 > `<...>`. Bootstrap offers a first draft from the frontend's theme file, its component library

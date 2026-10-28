@@ -12,6 +12,341 @@ that it should now work.
 
 ## Open
 
+### A129 - every project's stage READMEs were copies, and five of seven had already fallen behind
+
+**Found 2026-10-27 on a live project.** Bootstrap copied seven READMEs (61 KB) into every project. They
+hold the method, the same for every project, plus one project index section. The manuals stopped being
+copied in A96, but the READMEs were left behind. Measured on the live project: two copies still matched the
+current templates, and five had drifted. They lacked the steps of the last releases (UI sign-off, the
+generated facts blocks), and the acceptance README still had the shape before A123.
+
+Changed:
+
+- `modernize/scripts/template_sync.py` classifies each project README against the plugin's template:
+  `thin`, `copy-current`, `copy-drifted` (each changed, missing or added section with a short diff), or
+  `missing`. `--thin` rewrites only current copies to a thin file: a marker naming the template, an empty
+  "Project overrides" section and the project's index carried byte-for-byte. A drifted copy is never
+  rewritten: whether it is outdated or a deliberate change is the user's call.
+- Bootstrap makes the READMEs thin right after copying them. The stage agents read the plugin's template
+  first and then the project's overrides.
+- `templates/BACKEND_PATTERNS_TEMPLATE.md`, the backend counterpart of the two frontend pattern templates.
+  The pattern templates say they are copied and filled per project: they are the project's own documents,
+  not defaults read from the plugin.
+
+Not done: the live project's five drifted READMEs were not changed. The script cannot tell an outdated copy
+from a deliberate change without the template's history.
+
+### A128 - phase documents restated their registers by hand, at the highest cost, and drifted from them
+
+**Found 2026-10-27 reviewing the investigation half.** Each phase document was written by hand on the
+strongest model (about 285 KB for five on a live project). A large part restates the registers:
+identifiers, open questions, evidence coverage, workflow steps. When decisions changed, the hand-written
+tables drifted, and only a warning (`decisions_agree`) noticed.
+
+Changed:
+
+- `scripts/phase_facts.py`, verb `$ak facts --app-root DIR --phase N|all [--write|--check]`, writes marked
+  blocks into the phase documents from the registers:
+  - every phase: `identifiers` (with the decision in force), `open` (from the decision queue) and `sources`
+    (evidence by class against what the phase requires);
+  - Phase 4: `workflows`, a flow diagram and step table per workflow;
+  - Phase 2: `screens`, with a navigation map;
+  - Phase 1: `entities`, an ER diagram only from declared or SQL-read relationships, never invented.
+  Text outside the blocks is never changed. `--check` reports a stale block.
+- `validate_phase_conformance.py`: a facts marker is not a template instruction left in.
+- `skills/investigate`: write the registers, generate the blocks, then write only the prose that needs
+  judgement. The blocks must be current before a phase is published.
+
+Measured on a copy of a live workspace: 21 blocks inserted, a rerun changed nothing, and conformance showed
+0 failures before and after. Two checks went from PASS to WARN (`evidence_links` in Phases 3 and 4): the
+register gives those phases' identifiers evidence ids that the documents' own evidence tables do not list,
+which is real drift the blocks exposed. All seven diagrams render.
+
+Not done: on a project whose phases are already written, the blocks are added beside prose that already
+restates them, so the documents grew (285 KB to 354 KB on the copy). The saving comes when a phase is
+written after its blocks, or when that duplicated prose is cut, which was not done.
+
+### A127 - the repository held a whole copy of the investigation's output that nobody kept current
+
+**Found 2026-10-27 on a live project.** The modernize repository tracked the investigation workspace's
+whole `output/` (17 files, the five phase narratives and three catalogues among them) so teammates without
+the workspace could read it. `AK_RUN_DIR` pointed at the workspace, so the copy was read by nobody, and
+nothing said whether it was current. Of everything extraction writes, the modernize half reads only the
+registers, the matrix, the wireframes and the phase-2 inventory. Phases 1, 3, 4, 5 and the catalogues have
+no reader downstream. The same repository had more than a hundred test-input files under one screen's
+`Test_Instruction/` folder.
+
+Changed:
+
+- `modernize/scripts/sync_extraction.py` copies into the repository (`extraction/` by default) only what
+  the modernize half reads, in the workspace's layout. It records each file's digest and the phase
+  verdicts it measured on the workspace in `extraction.lock.json`. `--check` reports a stale copy. It
+  removes only files it synced. Pre-flight step 5 reads the lock (tier `lock`), and bootstrap's
+  phase-2 gate reads it too, because conformance cannot run on a copy without `input/`.
+- `modernize/scripts/repo_hygiene.py` reports, never changes: `.ak/` not ignored, an extraction copy with no
+  lock, stray files (a Windows device name, backups, zero-byte non-source files), test fixtures inside
+  `docs/`, tracked generated files, and large files. It prints the commands a person can run.
+  `Review_Queue.md` and the decisions index are generated but are owner pages, kept by design.
+- `PROJECT_CONFIG.md` `AK_RUN_DIR`, the bootstrap and investigate skills ("Hand the investigation over":
+  `$ak clean`, sync, owner review).
+
+Measured: synced from a copy of the live workspace, the copy is 10 files (about 772 KB), and
+`screen_decisions.py` and `screen_scope.py` give byte-identical JSON on the copy and on the workspace. On
+the live repository the hygiene report found the `output/` copy (20 files) and 104 fixture files under one
+screen's test folder.
+
+Not done: the live repository was not changed (removing its `output/` copy and moving the fixtures is the
+project's commit). Generated phase narratives (E3), template overrides (E4) and one folder per screen (E6)
+are separate entries.
+
+### A126 - the owner decides, but the decisions were spread over six documents nobody reads
+
+**Found 2026-10-27 reviewing the investigation half.** The owner does not read the phase documents
+(about 285 KB on a live project) or the extracted files; what the owner does is decide. The decisions,
+architecture ones above all, were spread over phase prose, `Decisions.md`, `QuestionList.md`,
+`DecisionQueue.json` and `ARCHITECTURE.md`. The review queue (A111) listed what waits on a person, one line
+each, so deciding still meant opening other files, and it had no notion of an architecture decision.
+
+Changed:
+
+- `modernize/scripts/adr.py` and `templates/ADR_TEMPLATE.md`: one record per architecture decision in
+  `docs/decisions/` (Context, Options with consequences, Recommendation with what changes if it is wrong,
+  Decision, Consequences, evidence ids). `new` can pre-fill from a decision-queue item. `decide` records the
+  owner's words and never invents them. `index` writes the decisions page, and `check` validates.
+- `review_queue.py`: a proposed ADR is an item of kind `architecture`, high when it blocks something. The
+  page gains decision cards, one per high item, with the options, the recommendation or the default the
+  pipeline proceeds on, if wrong, evidence and how to record, each only when its source has it.
+- `skills/owner-review`: between the investigation and the first screen, and whenever decisions pile up. It
+  refreshes the queue, writes an ADR for each decision that shapes more than one screen (with
+  `engineering:architecture` when installed), and presents the cards as numbered questions. It records only
+  what the owner said.
+
+Measured on a copy of a live project's docs: an ADR written and checked, and the page showed its card with
+both options, the recommendation, if wrong and the command to record it.
+
+Not done: no owner has answered from a card yet. Which items deserve an ADR is the agent's judgement under
+the skill's criteria, not computed.
+
+### A125 - a multi-screen batch was planned and checked by reading prose, and could not run unattended
+
+**Found 2026-10-27 reading the kit after A120-A124.** The batch was described in `MASTER_WORKFLOW.md` and
+encoded as data, but the parent still partitioned the screens, wrote each envelope, collected handoffs and
+took each group's word for where it had written. Four defects: the static envelope had drifted from the
+pipeline (it listed the plugin manuals as inputs, gave the group Stage 5, and lacked the folders the stages
+now write, so a correct group would be reported as having written outside its scope); `write_paths` was
+enforced by nothing but the agent's report; groups run in one checkout against one docker stack and so share
+one test database; and there was no way to run a batch nobody watches.
+
+Measured the same day with `claude` 2.1.290 (one call, about $0.15): a headless session with no work costs
+about $0.15 to start (46K tokens of system prompt, plugins and tools) and defaults to the user's configured
+model; a run that exhausts its budget returns `is_error: true`, `subtype: error_max_budget_usd` **and exit
+code 0**. A runner that trusts the exit code reports a failed group as finished.
+
+Changed:
+
+- `scripts/plan_batch.py`: resolves the requested screens against the registry, holds those that cannot run
+  and says why (unregistered, blocked, an open blocker row, already verified without `--refresh`, no
+  directory declared for the module), derives modes, partitions by module (`--same-group` for a shared
+  frontend layout, which the registry does not state and which is never guessed), and writes `batch.json`
+  and one envelope per group. The envelope is generated: write paths, input paths (project documents, not
+  the plugin manuals), stages 1 to 4b, the stack lock. It refuses when `.ak/` is not git-ignored.
+- `scripts/collect_batch.py`: reads every handoff, checks `artifacts_written` against the group's
+  `write_paths`, checks the working tree's real changes against all groups' paths (a forbidden or unowned
+  change is a blocker), and writes one report: blockers first, the HIGH findings numbered for one question to
+  the user, the UI sign-off sheets, the intended registry and issue rows. It never writes either file.
+- `scripts/stack_lock.py`: runs a command under an exclusive lock; Stage 4a and 4b commands go through it.
+- `scripts/run_batch.py`: runs each group as a headless `claude -p` session (default `--model sonnet`,
+  budget per group), judges success from the JSON result, never from the exit code, writes `run.json`, then
+  runs `collect_batch.py`. `--dry-run` prints every command and the budgets.
+- A group now stops after Stage 4b: Stage 5 is a fresh reviewer's after UI sign-off (A120, A121), Stage 6 is
+  the parent's. `MASTER_WORKFLOW.md`, `modernize-screen`, `group-agent-prompt.md`, `roles.json` and
+  `parallelism.json` follow; the envelope template is now an annotated example of the generated output.
+
+Measured on a copy of a live project's docs: the plan held the verified and the unregistered screens with
+the right reasons and gave one group with the right backend and frontend folders; the collector caught a
+group's write to `Screens_Registry.md`, a missing handoff and a stray change outside every group.
+
+Not done: **`run_batch.py` was never run against the real CLI** beyond the one measurement. The prompt goes
+in on stdin (the `claude.cmd` wrapper on Windows mangles multi-line arguments), and the default
+`--allowedTools` rules, built as `Bash(<prefix>:*)`, are a guess at the syntax; neither was exercised, and the
+default is not a sandbox: scope is enforced after the fact by the collector. The first real run should be one
+group of one screen with `--budget-usd` small. The stack lock rests on the assumption that two suites in one
+backend container share a test database; that was not reproduced. The live project has a single module, so a
+batch there is one group: the checks and the unattended path are the gain, not parallelism. A project whose
+stages write outside the module's folders (an end-to-end suite and its snapshots) needs `--extra-write`.
+
+### A124 - each phase's registers were written by a throwaway script, and a Q&A answer lived where an export drops it
+
+**Found 2026-10-09 to 2026-10-12 on a live project, and again on review 2026-10-27.** A workspace worked
+phase by phase has no `run-state.json`, and `merge_evidence.py` serves only the multi-agent route, so for
+each of five phases the agent wrote a Python script: 100 to 130 lines in which a small mechanism (a source
+digest, an id prefix, a file shape, an append) wraps the findings. The mechanism was re-derived five times.
+A register that fails the schema or cites a path that does not exist is the defect class of A13b and A50, and
+it was found by a later gate, not by the writer. Separately, a customer's answer in a Notion Q&A database is
+a comment on the page, and a "Markdown & CSV" export drops comments (A47): the register showed a question
+answered and no answer.
+
+Changed:
+
+- `scripts/write_registers.py`, verb `$ak register --app-root DIR --findings FILE`: the agent writes one
+  findings file per phase holding only content (statements with their class, kind, path and location;
+  identifiers with the evidence they rest on; matrix rows). The kit computes the source digest, the run,
+  task and app ids, validates every item against the schema, the identifier scheme (namespace owns the
+  phase, severity and evidence where the scheme requires them) and the evidence classes, refuses a citation
+  to a path that is not a file under the workspace or to an id nothing defines, and merges into what earlier
+  phases wrote: an identical item is a no-op, a different one is a finding unless `--replace`. It writes the
+  files in the shape the other register writers use (no whole-file diff on the next `$ak decisions`) and
+  backs up what it rewrites. `--dry-run` prints what would change.
+- `scripts/import_qa.py`, verb `$ak qa-import --app-root DIR --input FILE`: takes a normalized file (rows,
+  pages, each page's comments with author and date) that any connector's output can be mapped into, and
+  writes `register.csv`, each page and an `answers.md` in the shape `$ak interviews` reads, a comment as an
+  answer under its dated marker. A comment with no author or no date is written and reported; a file a
+  person wrote is never overwritten.
+- `skills/investigate/SKILL.md`: the two verbs, and what the agent does with a connector.
+
+Measured: on a copy of a live project's finished workspace the writer added an item and an identifier, a
+rerun was a no-op, and the kit's citation gate read the result; rewriting the project's own matrix through
+the writer reproduces its bytes. The importer's round trip through the interview checker is tested,
+including the A47 case.
+
+Not done: the connector step was **not run**. The Notion connector reported `fetch` and `get_comments` as
+available, but the session had no tool that calls them, so the mapping from a real page to the normalized
+file is instructions in the skill, not something exercised. The first live use should compare what the
+connector returns for one page with that page's comments in Notion. The throwaway scripts of the live
+project are not converted: their content is that project's analysis, and only the mechanism moved. Phase 3
+"seed rows with an empty workflow id" (`evidence_requirements.py`) is not supported by the writer, whose
+matrix rows need a workflow id and a step.
+
+### A123 - the records retyped what the scripts measured, and went stale; Stage 6 was prose around facts
+
+**Found 2026-10-26 by the review of a live project's first finished screen.** The coding record said
+parity was missing and review stayed blocked after parity had passed; the test instruction said "NO
+PARITY", "65 passed" and "14 cases" when the reruns showed parity passing, a larger suite and 15
+browser cases. Every stale phrase was a number or a status a script had measured, retyped into prose
+and not retyped when it changed, and fixing them took a review finding and another iteration. Stage 6
+had an agent play product manager and tech lead around what are again facts (the Stage 5 verdict, the
+open follow-ups, the defaults the screen shipped on) before the user's one-word decision.
+
+Changed:
+
+- `modernize/scripts/screen_record.py` writes the measured facts between `<!-- ak:facts NAME -->`
+  markers: in the coding record `status`, `files` (against `--base`) and `decisions`; in the test
+  instruction `results` (per suite, from JUnit), `rules`, `g4`, `canaries` and `parity`; in
+  `Final_Acceptance/{screen}.md` `acceptance`, with a computed recommendation and the rule that fired.
+  Text outside the blocks is never changed. `--check` reports a stale or missing block. A block that
+  differs from a rerun only in the plugin that wrote it is current, so a release does not make every
+  record stale.
+- Templates: a number or a status a script measures lives in its block, and prose points at it. Stage 6
+  is the generated page plus the user's decision, with no PM or tech-lead agent. Its field names are the
+  ones `review_queue.py` reads, so a pending acceptance reaches the queue. The review checklist §3.10
+  requires `--check` to be clean.
+- `MASTER_WORKFLOW.md`, `code-screen`, `test-screen` (results under `Test_Instruction/{screen_key}/`),
+  `review-screen`, `modernize-screen` and the stage agents follow.
+
+Measured on a copy of a live project's docs (read-only on the project): all nine blocks generated;
+backend 47/47 and frontend 21/21, parity 22 same + 2 accepted, five canaries caught. The recommendation
+was `business decision required`, because the screen predates UI sign-off (A121) and has no round.
+
+Not yet done: a review file in the shape before A121 (one findings table per iteration, closures
+recorded in later tables) is read as if every finding of its first table were open, so it needs the
+one-time split into current state and history first. Lint results are not measured by any script and
+stay hand-written. The README index tables of the records still carry hand-typed status columns.
+
+### A122 - a run met the same environment traps again, and nothing checked the documents it wrote
+
+**Found 2026-10-26/27 on a live project.** Each browser run met the same causes of a failure before
+the screen under test was reached, and each cost a full run to recognise: the first run after a
+frontend restart timed out in `page.goto` while the dev server compiled (the second run passed, so it
+was filed as flaky); the dev server on a Windows bind mount served code it had compiled before an
+edit; the shared response interceptor resolved a 500 with `undefined`, so a screen showed its empty
+state over a backend failure; `docker exec` under Git Bash rewrote a container path. Separately,
+nothing stopped a turn from ending on a registry or issue log a script rejects: a row that loses a
+column still renders as a table.
+
+Changed:
+
+- `dev_stack.py`: `up`, `status` and `refresh` end by warming the frontend, which requests the page and
+  walks the imports it names (bounded at 400 files), so the compile is done before the first browser
+  test and a module that does not compile is a `warm FAILED HTTP 5xx for <file>`. New action `refresh`
+  restarts the frontend and runs the same checks. Measured read-only on a live stack: 148 files warmed.
+- `FRONTEND_TESTING.md` §The Stack Before The Run (the three causes above and what to do),
+  `FRONTEND_CODING.md` §3 (a shared interceptor never turns a failure into a value, and a 500 must end
+  in the error state), pre-flight step 9, the `dev-stack` and `test-screen` skills.
+- Hooks (`hooks/hooks.json`): `SessionStart` prints at most eight lines about the project (installed
+  plugin against the project's `KIT_VERSION`, registry counts, open issues) and nothing outside a
+  modernization project; `Stop` runs the registry, issue-log and dependency checks of `validate_docs.py`
+  and the plan check of `screen_scope.py` on the documents changed in the working tree, and asks for one
+  more turn when a script rejects them. Findings in unchanged files and LOW findings are ignored, so a
+  project's backlog of them never blocks a turn. Neither hook edits or creates a file.
+
+Not done: the warm-up shortens the first compile but is not a substitute for the e2e config's own
+navigation timeout; the polling setting for a dev server that misses bind-mount edits (a project's
+`server.watch.usePolling`) is left to the project, because it was not tested here. `refresh` was run
+on a throwaway compose stack (restart, then the checks, then the warm-up), not on a live project's
+stack, whose frontend it would restart. The `Stop` plan check has no test that finds a real G2 finding,
+only the skip when there is no extraction. The `Stop` check does not run `{{LINT_CMD}}` or the tests, which stay stage gates.
+
+### A121 - the look of a screen was decided one review iteration at a time
+
+**Found 2026-10-27 on a live project's first finished list screen.** It took eleven Stage 5
+iterations, each one `approved with follow-ups` and nearly all on how the screen looked: the project
+lead asked for UI changes after seeing it, and every request went through 3b and a full review
+iteration. The review file grew past 100 KB because each iteration appended to it and the next read
+it all. Nobody saw the screen in pictures before the lead did: the reviewer judged a UI from code and
+DOM assertions, and five iterations passed a flicker (A118).
+
+Changed:
+
+- `FRONTEND_TESTING.md` §Visual Baseline: every visible state is screenshotted inside the e2e
+  container (`toHaveScreenshot`), dynamic regions masked. The accepted baseline is what git holds,
+  and `--update-snapshots` never turns a failing comparison green after sign-off.
+- §UI Sign-Off, and a decision gate after G4 in `MASTER_WORKFLOW.md`: `screen_ui_sheet.py` builds a
+  self-contained page with accepted against candidate per state, plus the as-is and to-be as
+  references. The parent asks the user once: `accepted`, or a numbered list of changes. Changes go
+  to 3b in one batch, which makes one UI round, and a UI round is not a review iteration. Stage 5
+  starts on the frontend track only after the latest round is accepted, and the reviewer does not
+  judge the look again. In a batch, the sheets of every screen are asked about once.
+- `Code_Review/{screen}.md` holds the current review only, and earlier iterations go to
+  `{screen}.history.md`. The three-iteration bound counts review-driven iterations only.
+- Templates (Test_Instruction §4.6 sign-off table, Code_Review), test-screen, review-screen,
+  modernize-screen, the tester and reviewer agents, and the group prompt follow. Cards regenerated.
+
+Not yet done: no screen has run a sign-off round. A project keeps its own copies of
+`Test_Instruction/README.md` and `Code_Review/README.md`, which need refreshing from the templates,
+and an existing review file needs splitting into current state and history by hand once.
+
+### A120 - every stage read every manual, and one context carried the whole pipeline
+
+**Found 2026-10-27 reviewing a live project's first finished screen.** Every modernize skill told
+the agent to read `MASTER_WORKFLOW.md` in full plus the rule documents: about 190 KB of manuals
+(230 KB with the project's config and stage templates) before a stage did any work, re-read by
+every standalone skill and every group agent. The whole pipeline ran in one context on one model,
+so a coding stage carried the planning stage's reads, and mechanical work (running gate scripts,
+reading their exit codes) ran on the same model as the planning and the review.
+
+Changed:
+
+- The manuals carry markers (`<!-- card: s2 s3a -->` ... `<!-- /card -->`, invisible when rendered)
+  naming which stages need each section; every `##`+ heading sits in exactly one block, `none` for
+  contents tables and rationale. Only marker lines were added; no manual text changed.
+- `modernize/scripts/build_stage_cards.py` generates one card per stage into `modernize/cards/`
+  from `cards.json`: plan, code-be, code-fe, test-be, test-fe, review, accept, parent. Pre-flight is
+  only in the parent's card: it runs once per screen and its result goes into each dispatch.
+- Card sizes as a share of the manuals: plan 50%, code-be 47%, code-fe 35%, test-be 48%,
+  test-fe 34%, review 73% (the reviewer checks code against nearly every rule), accept 11%,
+  parent 31%. Each stage agent starts from a fresh context holding its card (the largest, review,
+  is 0.14 MB) instead of a context holding all the manuals plus every earlier stage's work.
+- `agents/`: planner and reviewer on opus, backend-coder, frontend-coder and tester on sonnet,
+  gate-runner on haiku with no edit tools. `modernize-screen` dispatches each stage to its agent,
+  re-dispatches once on opus after the same gate fails twice, and runs Stage 6 itself. The
+  standalone stage skills and `group-agent-prompt.md` read the cards.
+- `tests/test_stage_cards.py`: marker validity, committed cards equal what the manuals generate
+  (a manual edited without regenerating fails), and a size budget per card against tagging drift.
+
+Not yet done: no screen has run through the agents yet, so the token saving is computed from file
+sizes, not measured on a run. The next screen on a live project should be measured before and after.
+Plugin `agents/` is Claude Code only; another runtime follows the inline fallback in `modernize-screen`.
+
 ### A119 - the stack reported healthy while its database was down
 
 **Found 2026-10-27 on a live project.** The local database container had stopped overnight

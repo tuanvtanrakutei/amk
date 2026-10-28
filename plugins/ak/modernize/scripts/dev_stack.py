@@ -15,6 +15,8 @@ This script does the assembling, the same way on every project:
           and points the backend at it, build and start, make and apply migrations,
           and check the backend's health URL and the frontend's page
   status  the same checks against a running stack
+  refresh restart the frontend, then the same checks: a frontend whose code is bind-mounted
+          from a Windows host can go on serving the code it first compiled after files change
   down    stop the stack; the database volume is kept
 
 Both `up` and `status` check the database itself, not only the backend's health URL: a
@@ -23,6 +25,12 @@ screen then fails with a 500. With a local database the state of its service is 
 The override is a second compose file: a command that names only the project's compose file
 (`docker compose -f <compose> start db`) does not see the database service. The compose
 command to use is printed.
+
+The frontend check also warms the page: it requests the entry page, the scripts and
+stylesheets it names, and what those import, so the dev server compiles them now. The first browser test against a
+server that has not compiled anything waits for the compile inside `page.goto` and times out
+there, which reads as a failure of the screen under test. A script that answers 5xx is a
+compile error, and fails the check.
 
 The override is written only when git ignores its path, so a developer's database
 password never reaches the repository, and never over a file someone already has.
@@ -37,13 +45,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 BACKEND_HINTS = ("manage.py", "wsgi", "asgi", "gunicorn", "uvicorn", "daphne", "runserver")
 FRONTEND_HINTS = ("pnpm", "npm", "yarn", "vite", "next")
@@ -198,9 +209,83 @@ def wait_http(url: str, seconds: int) -> tuple[bool, str]:
     return False, last or "no answer"
 
 
+class _Assets(HTMLParser):
+    """The scripts and stylesheets an entry page names: what a browser would ask for next."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.urls: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = dict(attrs)
+        link = a.get("src") if tag == "script" else a.get("href") if tag == "link" else None
+        if link and (tag == "script" or (a.get("rel") or "") in ("stylesheet", "modulepreload")):
+            self.urls.append(link)
+
+
+def asset_urls(html: str, page_url: str) -> list[str]:
+    """Same-origin absolute URLs of the page's scripts and stylesheets, in page order."""
+    parser = _Assets()
+    parser.feed(html)
+    origin = urlsplit(page_url)[:2]
+    seen: list[str] = []
+    for link in parser.urls:
+        url = urljoin(page_url, link)
+        if urlsplit(url)[:2] == origin and url not in seen:
+            seen.append(url)
+    return seen
+
+
+IMPORT_RE = re.compile(r"""\b(?:from|import)\s*\(?\s*["']([^"']+)["']""")
+WARM_LIMIT = 400
+
+
+def import_urls(source: str, module_url: str) -> list[str]:
+    """Same-origin URLs a script imports, which a dev server compiles when it is asked for them."""
+    origin = urlsplit(module_url)[:2]
+    found = []
+    for spec in IMPORT_RE.findall(source):
+        if spec.startswith(("/", "./", "../")):
+            url = urljoin(module_url, spec)
+            if urlsplit(url)[:2] == origin:
+                found.append(url)
+    return found
+
+
+def warm_page(url: str, seconds: int) -> tuple[bool, str]:
+    """Request the page, what it names and what those import, so the dev server compiles them now.
+
+    A dev server compiles a module when it is first asked for it, and a browser asks for the
+    imports of a module only after it has read the module, so one request per file is a walk of
+    the import graph. The walk stops at WARM_LIMIT files; 5xx is a compile error.
+    """
+    try:
+        with urllib.request.urlopen(url, timeout=seconds) as resp:
+            page_url, html = resp.geturl(), resp.read().decode("utf-8", errors="replace")
+    except (urllib.error.URLError, OSError) as exc:
+        return False, type(exc).__name__
+    queue, seen = asset_urls(html, page_url), set()
+    while queue and len(seen) < WARM_LIMIT:
+        asset = queue.pop(0)
+        if asset in seen:
+            continue
+        seen.add(asset)
+        try:
+            with urllib.request.urlopen(asset, timeout=seconds) as resp:
+                body = resp.read().decode("utf-8", errors="replace") if "javascript" in (resp.headers.get("Content-Type") or "") else ""
+        except urllib.error.HTTPError as exc:
+            if exc.code >= 500:
+                return False, f"HTTP {exc.code} for {asset}"
+            continue
+        except (urllib.error.URLError, OSError):
+            continue
+        queue += [u for u in import_urls(body, asset) if u not in seen]
+    return True, f"{len(seen)} files requested" + (f" (stopped at {WARM_LIMIT})" if queue else "")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("action", choices=["plan", "up", "status", "down"])
+    ap.add_argument("action", choices=["plan", "up", "status", "refresh", "down"])
     ap.add_argument("--repo", default=".", help="repository root")
     ap.add_argument("--compose", default=None, help="compose file, relative to --repo (detected when omitted)")
     ap.add_argument("--db-image", default="postgres:16-alpine")
@@ -240,6 +325,16 @@ def main(argv: list[str] | None = None) -> int:
         proc = run(base + ["down"], repo)
         print((proc.stdout + proc.stderr).strip()[-600:])
         return 0 if proc.returncode == 0 else 1
+
+    if args.action == "refresh":
+        if not frontend:
+            print("cannot run: no frontend service recognised")
+            return 2
+        proc = run(base + ["restart", frontend], repo, timeout=600)
+        if proc.returncode != 0:
+            print((proc.stderr or proc.stdout).strip()[-800:])
+            return 1
+        print(f"restarted {frontend}")
 
     if args.action == "up":
         for network in externals:
@@ -300,6 +395,10 @@ def main(argv: list[str] | None = None) -> int:
             ok, detail = wait_http(f"http://127.0.0.1:{fport}/", args.frontend_timeout)
             print(f"frontend  http://127.0.0.1:{fport}/  {'ok' if ok else 'FAILED'} {detail}")
             failed |= not ok
+            if ok:
+                ok, detail = warm_page(f"http://127.0.0.1:{fport}/", args.frontend_timeout)
+                print(f"warm      {'ok' if ok else 'FAILED'} {detail}")
+                failed |= not ok
     return 1 if failed else 0
 
 

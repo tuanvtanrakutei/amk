@@ -17,6 +17,7 @@ python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" <action> --repo . 
 |---|---|
 | start, run, bring up, "is it working" on a stack that is down | `up` |
 | check, status, "is the backend up" | `status` |
+| the frontend serves old code, or frontend code was edited since the stack started | `refresh` (restarts the frontend, then checks again) |
 | stop, shut down | `down` (the database volume is kept) |
 | "what would it do" | `plan` |
 
@@ -26,6 +27,14 @@ python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" <action> --repo . 
 migrations, and waits for the backend's health path and the frontend's page. A frontend that
 installs and builds on start takes minutes the first time: run `up` in the background and report
 when it ends.
+
+`up`, `status` and `refresh` end by warming the frontend: they request its page and what the page
+imports, so the dev server compiles them now and the first browser test does not time out inside
+`page.goto`. A `warm FAILED HTTP 5xx for <file>` is a compile error in that file: report it.
+
+On Windows in Git Bash, prefix a `docker exec` or `docker compose exec` command that carries a
+container path (or `/dev/null`) with `MSYS_NO_PATHCONV=1`; the shell otherwise rewrites the path
+before docker sees it.
 
 Report what the script printed: each service's URL and whether it answered. On exit `2`, name the
 one thing the user has to do (start Docker Desktop, add the override to `.gitignore`). On exit `1`,

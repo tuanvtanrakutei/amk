@@ -4,7 +4,7 @@
 >
 > **For end-to-end work use `MASTER_WORKFLOW.md`, not the per-stage prompt below.** Review is Stage 5, the final stage. It runs only after Stage 4b's gate resolves.
 
-Stage 5 artifact. One file per screen recording the review verdict, findings, and the merge gate.
+Stage 5 artifact. One file per screen recording the review verdict, findings, and the merge gate. It holds the current review only; earlier iterations go to `{screen}.history.md`.
 
 A review answers five questions:
 
@@ -22,7 +22,7 @@ Do not start a review until all four upstream artifacts exist and their own gate
 |---|---|
 | `Screen_plans/{screen}.md` | Exists; both contracts present; control inventory populated |
 | `Coding_Records/{screen}.md` | Exists; the tracks under review report `implemented`; lint passed |
-| `Test_Instruction/{screen}.md` | Exists; tests green, or an explicit blocker with a rerun command |
+| `Test_Instruction/{screen}.md` | Exists; tests green, or an explicit blocker with a rerun command; frontend: latest UI sign-off round (§4.6) `accepted` |
 | `Screens_Registry.md` | Row exists with both track statuses |
 
 If any is missing or stale, fix it upstream. A review written on top of a broken upstream launders the problem instead of catching it.
@@ -49,6 +49,8 @@ Prerequisite check:
 1. Confirm all four upstream artifacts exist and pass their structure checks.
 2. Confirm the coding record reports the reviewed tracks as implemented with lint passing.
 3. Confirm tests ran. If they never ran, stop — return to Stage 4 rather than reviewing blind.
+4. Frontend track: confirm the latest UI sign-off round is `accepted`. If not, review the backend
+   only and say the frontend waits on the user.
 
 Workflow:
 1. Walk every checklist group below. Mark each item pass, fail, or not-applicable, with one line of
@@ -57,7 +59,8 @@ Workflow:
    is not available if you did not reproduce the results.
 3. Categorize findings as blocker, should-fix, nit, or follow-up. Only a blocker prevents merge.
 4. Confirm every open traceability row, then run the independent coverage re-check in group 9.
-5. Write the review using the structure below and append a changelog row.
+5. Write the review using the structure below, replacing the previous iteration's. Append the
+   changelog row and the superseded findings table to `Code_Review/{screen}.history.md`.
 6. Update this README's index and, on approval, the registry track statuses.
 
 Rules:
@@ -68,11 +71,16 @@ Rules:
   trivial, record it as a finding for the implementer.
 - From the second iteration onward, scope the review to the files listed in the latest coding-record
   changelog row; carry forward items that already passed and mark them as carried.
+- Read {screen}.history.md only to look up a finding's earlier disposition by its number, never in full.
+- Do not judge the look of the screen; the user signed it off. Check only that the committed
+  screenshot baselines are the ones the latest round accepted.
 ```
 
 ## File Naming
 
-One file per screen: `{{DOCS_DIR}}/Code_Review/{screen}.md`.
+One file per screen: `{{DOCS_DIR}}/Code_Review/{screen}.md`, holding the current review, and beside
+it `{screen}.history.md`, append-only, holding every earlier iteration. A review file that each
+iteration appends to, and the next reads in full, grows with every pass.
 
 ## Required Structure
 
@@ -89,13 +97,6 @@ One file per screen: `{{DOCS_DIR}}/Code_Review/{screen}.md`.
 - **Frontend tests reproduced**: pass | fail | not run
 
 One paragraph: the outcome and the headline blockers.
-
-## 1.1 Changelog
-
-Append-only.
-
-| Iteration | Date | Tracks | Verdict | Blockers filed | Blockers resolved |
-|---|---|---|---|---|---|
 
 ## 2. Upstream Artifact Check
 
@@ -146,6 +147,7 @@ Mark each item pass / fail / n-a with one line of evidence.
 - [ ] Grid editability matches legacy view type; a modal replacing an editable grid is flagged
 - [ ] Column order, totals placement, and number and date formatting follow the legacy layout
 - [ ] Every divergence is recorded in the screen plan as an accepted difference — not merely present in code
+- [ ] Committed screenshot baselines are the ones the latest UI sign-off round accepted, and none was regenerated after it; the look itself is not re-judged
 
 ### 3.5 Business rule parity (vs the scope's business rules)
 - [ ] Every rule is implemented, or recorded as an accepted difference in the screen plan
@@ -200,6 +202,8 @@ Gates can miss findings. Verify rather than trust.
 Anything newly filed here is treated like a Stage 5 finding, and a HIGH one loops the pipeline.
 
 ### 3.10 Documentation honesty
+- [ ] `screen_record.py --check` exits 0 for the coding record and the test instruction (`--only coding`, `--only test`): a stale or missing block means a result changed after the record was written, and the review read its facts from that block
+- [ ] Prose restates no number or status a block holds
 - [ ] Coding record statuses reflect reality; nothing reports implemented while tests are red
 - [ ] Screen plan gap matrix updated for every new fix or accepted difference
 - [ ] The screen plan's mapping changed only where a business-relevant change occurred, not for style
@@ -207,11 +211,14 @@ Anything newly filed here is treated like a Stage 5 finding, and a HIGH one loop
 
 ## 4. Findings
 
-| # | Severity | Track | Location | Finding | Suggested action |
-|---|---|---|---|---|---|
+| # | Severity | Track | Location | Finding | Suggested action | Status |
+|---|---|---|---|---|---|---|
 
 Severity meanings: **blocker** prevents merge; **should-fix** in this change unless the team defers;
 **nit** never blocks; **follow-up** is out of scope and filed separately.
+
+Only the findings still open and those the latest iteration closed (Status `open` or `closed`). A finding keeps its number
+across iterations, so its earlier disposition can be looked up in the history file.
 
 ## 5. Verification Reproduced
 
@@ -236,11 +243,27 @@ behaviors proposed for deliberate change.
 - [ ] Every upstream artifact in section 2 passes
 - [ ] Backend and frontend tests reproduced by the reviewer
 - [ ] Lint reproduced clean on both tracks
+- [ ] Frontend: latest UI sign-off round accepted, and its baselines committed
 - [ ] Every traceability row closed or explicitly deferred with an owner
 - [ ] Open decisions resolved, or deferred with an owner and a date
 
 When every box is checked, set the verdict in section 1 and apply the registry status update for the
 reviewed tracks.
+```
+
+The history file, `{screen}.history.md`, append-only:
+
+```markdown
+# {screen} — Code Review History
+
+## Changelog
+
+| Iteration | Date | Tracks | Verdict | Blockers filed | Blockers resolved |
+|---|---|---|---|---|---|
+
+## Iteration N — YYYY-MM-DD
+
+The findings table as iteration N left it, moved here when iteration N+1 replaced it.
 ```
 
 ## Writing Rules
@@ -266,5 +289,5 @@ reviewed tracks.
 | `TRACEBACK_GATES.md` | Severity semantics and upgrade effects used in group 3.9 |
 | `Screen_plans/{screen}.md` | The contract groups 3.2 and 3.4 measure against |
 | `Coding_Records/{screen}.md` | What was built, and which files to scope a re-review to |
-| `Test_Instruction/{screen}.md` | Parity and correctness evidence |
+| `Test_Instruction/{screen}.md` | Parity and correctness evidence; the UI sign-off rows |
 | `{{BACKEND_RULES_DOC}}`, `{{FRONTEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}` | The rules groups 3.1 and 3.3 check compliance with |

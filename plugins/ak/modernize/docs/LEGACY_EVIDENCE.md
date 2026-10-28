@@ -6,6 +6,7 @@ This document answers one question: **where does business logic hide in a legacy
 
 The evidence sub-check of coverage gate **G2** (see `TRACEBACK_GATES.md`) enforces that every applicable evidence object for a screen has been examined, by checking that the screen plan's evidence section cites it. This document defines what "applicable" means for each legacy variant.
 
+<!-- card: none -->
 ## Contents
 
 - [1. Variant Matrix](#1-variant-matrix)
@@ -28,6 +29,8 @@ The evidence sub-check of coverage gate **G2** (see `TRACEBACK_GATES.md`) enforc
 - [7. Evidence Sufficiency Rule](#7-evidence-sufficiency-rule)
 - [Related Documents](#related-documents)
 
+<!-- /card -->
+<!-- card: pre s2 s5 -->
 ## 1. Variant Matrix
 
 This project's variant is `{{LEGACY_VARIANT}}`. Resolve it and treat **only that row** as
@@ -42,6 +45,8 @@ because more than one variant applies at once.
 | `split-mdb` | Forms, reports, macros, VBA, QueryDefs + **linked tables** | Jet tables in a separate `.mdb` | QueryDefs in the front-end file | Validation and relationships live in the **data** file |
 | `split-accdb` | Same as `split-mdb` | ACE tables in a separate `.accdb` | QueryDefs in the front-end file | Validation, relationships, **data macros** in the data file |
 
+<!-- /card -->
+<!-- card: pre -->
 ### 1.1 Engine Consistency Check
 
 `{{LEGACY_DB_ENGINE}}` must agree with what `{{LEGACY_VARIANT}}`'s **Data** column implies:
@@ -57,6 +62,8 @@ stop and ask rather than guessing which one is right. A wrong engine value silen
 evidence extraction toward the wrong query layer (§2: QueryDefs versus views/procedures) for
 every screen, not just one.
 
+<!-- /card -->
+<!-- card: pre s2 s5 -->
 ### Identifying A Split Design
 
 If you have two files and are unsure which is which: the **front-end** file contains forms and
@@ -78,6 +85,8 @@ tolerating:
 Examining only the front-end file in a split design is the single most common cause of missed
 validation rules.
 
+<!-- /card -->
+<!-- card: s2 s5 -->
 ## 2. Evidence Objects And What They Hide
 
 Every row below is a place business rules live. The G2 evidence sub-check looks for the ones relevant to the screen in the plan's evidence section.
@@ -104,6 +113,8 @@ Every row below is a place business rules live. The G2 evidence sub-check looks 
 | **Report output samples** | all | Column order, header text, totals, sign conventions, grouping, rounding | Treated as nice-to-have rather than a contract |
 | **Screenshots** | all | Control labels, enabled/disabled states, default focus, message text | Considered redundant once code is available |
 
+<!-- /card -->
+<!-- card: pre -->
 ## 3. Extraction Checklist Per Variant
 
 Perform extraction once per project, before Stage 1 of the first screen. Output goes into the evidence directories declared in `PROJECT_CONFIG.md`.
@@ -136,6 +147,8 @@ Perform extraction once per project, before Stage 1 of the first screen. Output 
 9. Extract table definitions, relationships, and (for ACE) data macros from the **data** file, not the front end.
 10. Record the linked-table connection strings so it is provable which tables were remote.
 
+<!-- /card -->
+<!-- card: pre s2 s4a s4b s5 -->
 ## 4. Encoding
 
 Exported VBA and macro text uses the Windows codepage of the authoring machine, not UTF-8.
@@ -144,6 +157,8 @@ Exported VBA and macro text uses the Windows codepage of the authoring machine, 
 - Reading an exported file as UTF-8 produces mojibake. When labels or comments look like garbage, **re-read with `{{SOURCE_ENCODING}}` before drawing any conclusion** — never treat mojibake as evidence of a naming convention.
 - Convert to UTF-8 once during extraction if you prefer, but record that you did so; otherwise every reader must know the original codepage.
 
+<!-- /card -->
+<!-- card: s2 s3a s5 -->
 ## 5. Access Constructs Needing Explicit Mapping
 
 These appear constantly in Access code and have no direct equivalent in the target stack. Every occurrence is a mapping decision that belongs in the Screen plan, not an implicit choice made while coding.
@@ -164,6 +179,8 @@ These appear constantly in Access code and have no direct equivalent in the targ
 | Cascade delete on a relationship | Deletes children | Contrast with a protective delete policy; treat any change as an accepted difference requiring sign-off |
 | `Deleted` / soft-delete flag column | Row hidden rather than removed | Every query must filter it; missing the filter silently changes results |
 
+<!-- /card -->
+<!-- card: pre -->
 ## 6. Stage 0 Handoff Contract
 
 Stage 0 (legacy analysis) is performed **outside this pipeline** — by tooling, by a separate plugin, or by hand. The pipeline does not care which, provided the output satisfies this contract.
@@ -185,6 +202,8 @@ Stage 0 (legacy analysis) is performed **outside this pipeline** — by tooling,
 
 Because the contract is defined in terms of files and anchors rather than tooling, replacing manual extraction with automated analysis later requires **no change to the pipeline**.
 
+<!-- /card -->
+<!-- card: pre s1 s3b s4a s4b -->
 ### 6.1 The Enriched Tier — When Stage 0 Is A Five-Phase Analysis
 
 Items 5–7 above are stated generically because Stage 0's producer is unspecified. When the
@@ -221,6 +240,8 @@ State in the pre-flight report which tier was used for this screen. A run that s
 back from the enriched tier to the generic minimum looks identical to one that had the
 stronger signal, and that silent equivalence is the failure this note exists to prevent.
 
+<!-- /card -->
+<!-- card: pre s1 -->
 ### 6.2 File Discovery — Match The Real Contract, Not The Template's Own Filename
 
 `ak`'s `specifications/output-contract.yaml` names phase documents
@@ -244,6 +265,8 @@ needs rather than the one that comes first. The general rule both instances are 
 assumptions.** `plugins/ak/tests/test_scan_phase2_inventory.py` runs it against the shipped
 template; before that file there were no tests for this script at all.
 
+<!-- /card -->
+<!-- card: s1 s2 s5 -->
 ### 6.3 Cross-Artifact Screen Identity — What Is Guaranteed And What Is Not
 
 `Screens_Registry.md`'s `screen` column is documented as the join key across every per-screen
@@ -271,6 +294,8 @@ script guessing two strings mean the same screen is exactly the kind of unverifi
 row to a registered screen, that omission is itself a G1/G2 finding to raise, not silently
 resolve.
 
+<!-- /card -->
+<!-- card: pre -->
 ### 6.4 Why Pre-Flight Checks Exactly `phase2`/`phase4`/`phase5`, Not Fewer Or More
 
 `ak`'s own `orchestration/waves.json` publishes phases strictly sequentially - each phase's
@@ -318,6 +343,8 @@ Separately: the **content** of `phase4-workflow-reconstruction.md` and
 status* matters mechanically. Phase 4's workflows reach Stage 1 through
 `TraceabilityMatrix.csv`, which `screen_scope.py` reads.
 
+<!-- /card -->
+<!-- card: pre -->
 ## 7. Evidence Sufficiency Rule
 
 Before Stage 1 for any screen, at least one of the following must exist for that screen:
@@ -328,8 +355,11 @@ Before Stage 1 for any screen, at least one of the following must exist for that
 
 If none exists, the pipeline stops and asks. Implementing a screen with no evidence is not modernization — it is redesign, which is out of scope.
 
+<!-- /card -->
+<!-- card: none -->
 ## Related Documents
 
 - `MASTER_WORKFLOW.md` — pipeline that consumes this evidence
 - `TRACEBACK_GATES.md` — the G2 evidence sub-check measures coverage against this taxonomy
 - `PROJECT_CONFIG.md` — declares variant, paths, and encoding for the current project
+<!-- /card -->

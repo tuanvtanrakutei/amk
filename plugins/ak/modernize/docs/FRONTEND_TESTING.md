@@ -6,19 +6,25 @@
 
 Stage 4b of `MASTER_WORKFLOW.md`. Runs after Stage 4a because it needs a working backend.
 
+<!-- card: none -->
 ## Contents
 
 - [Role](#role)
 - [Source Of Truth, In Priority Order](#source-of-truth-in-priority-order)
 - [The Three Tiers](#the-three-tiers)
   - [The Rule That Matters Most](#the-rule-that-matters-most)
+- [The Stack Before The Run](#the-stack-before-the-run)
 - [Backend Dependency Pre-Check](#backend-dependency-pre-check)
 - [Mocking Principle](#mocking-principle)
 - [What Every Screen Must Cover](#what-every-screen-must-cover)
+- [Visual Baseline](#visual-baseline)
 - [Recording Results](#recording-results)
+- [UI Sign-Off](#ui-sign-off)
 - [Relationship To The Pipeline](#relationship-to-the-pipeline)
 - [Project-Specific Notes Live Elsewhere](#project-specific-notes-live-elsewhere)
 
+<!-- /card -->
+<!-- card: s4b -->
 ## Role
 
 **You are a tester, not a fixer.** The screen was implemented by someone else, possibly by an earlier pipeline pass.
@@ -27,6 +33,8 @@ Stage 4b of `MASTER_WORKFLOW.md`. Runs after Stage 4a because it needs a working
 - Do not weaken an assertion to turn a test green. Fix the locator or the setup; if the expectation itself was wrong, that is a screen-plan correction, recorded as a finding.
 - Where behavior deviates from the specification, write a finding with root cause, impact, and suggested fix — and stop there.
 
+<!-- /card -->
+<!-- card: s4b s5 -->
 ## Source Of Truth, In Priority Order
 
 1. `Test_Instruction/{screen}.md` — the specification, if it exists
@@ -34,6 +42,8 @@ Stage 4b of `MASTER_WORKFLOW.md`. Runs after Stage 4a because it needs a working
 3. Legacy evidence — the exported form, report, and VBA, read with `{{SOURCE_ENCODING}}`
 4. Current code — last resort. When used, say so explicitly: *expected behavior derived from the current implementation; no specification comparison performed.* That sentence is the difference between a test that verifies a requirement and one that merely freezes today's behavior.
 
+<!-- /card -->
+<!-- card: s4b s5 -->
 ## The Three Tiers
 
 Classify every assertion, then push it as far up the automation ladder as it will go.
@@ -52,12 +62,26 @@ This is where most teams quietly lose their test suite. Marking a column-order c
 
 If a tier-3 case could be answered by parsing a file or asserting a JSON field, it is a tier-2 case that has been misfiled.
 
+<!-- /card -->
+<!-- card: s4b -->
+## The Stack Before The Run
+
+A browser test that fails before it reaches the screen under test reads as a failure of that screen. Three causes of that were found on a live project, and each costs a full run to recognise:
+
+- **A server that has compiled nothing.** A dev server compiles a module when it is first asked for it, so the first browser test after a start waits for the whole compile inside `page.goto` and times out there. The same run passes on the second attempt, which is how it came to be accepted as "flaky". Run `/ak:dev-stack status` first: it requests the page and what the page imports, so the compile happens before the suite starts, and a module that fails to compile is reported there instead of as a timeout. A suite that still needs a second run has a setup problem to fix, not to repeat: give the e2e config a navigation timeout longer than a cold compile, or a global setup that opens the base URL once.
+- **A server serving old code.** On a host whose files reach the container through a bind mount (Docker Desktop on Windows), the dev server may not see an edit and goes on serving what it first compiled. After frontend code changed since the stack started, run `/ak:dev-stack refresh` before the suite; a test that still fails against code that was just fixed is checked against a refreshed server before the code is blamed again.
+- **Container paths through a host shell.** Git Bash on Windows rewrites an argument that looks like a path before `docker exec` receives it, so a container path or `/dev/null` becomes a Windows path (once creating a stray file in the project). Prefix such a command with `MSYS_NO_PATHCONV=1`.
+
+<!-- /card -->
+<!-- card: s4b -->
 ## Backend Dependency Pre-Check
 
 Before writing any AUTO test, read the service for calls that reach external systems on every request — a network file share, an SMB mount, a third-party API, a refresh of a cached master table.
 
 If one exists, AUTO tests cannot run against the live backend while that dependency is unavailable. Mark the affected cases pending, file a finding describing the dependency, and say plainly that frontend verification is blocked — rather than reporting a pass for the cases that happened to avoid the dependency.
 
+<!-- /card -->
+<!-- card: s4b s5 -->
 ## Mocking Principle
 
 Mock only as much as is needed to keep the page from crashing, and no more. Over-mocking produces a test that passes against a fiction.
@@ -72,6 +96,8 @@ Mock only as much as is needed to keep the page from crashing, and no more. Over
 
 For AUTO tier, do **not** mock the backend. The point of that tier is that the real service produced the real content.
 
+<!-- /card -->
+<!-- card: s4b s5 -->
 ## What Every Screen Must Cover
 
 Derive the case list from the screen plan's control inventory and interaction table — every row appears exactly once in the tier classification. Beyond that, these are always in scope:
@@ -82,7 +108,24 @@ Derive the case list from the screen plan's control inventory and interaction ta
 - **Transitions, not only end states**: hold back the response of a page change (and of every other reload of data on screen) and assert what is shown while it is pending — the previous rows, the busy marker, no loading line. A test that waits for the new page and checks it passes just as well on a table that flickered on the way. Check the case fails against a hook that empties the rows while fetching.
 - **Legacy parity behaviors** the screen plan marked preserved: keyboard navigation, focus order, locked versus disabled fields, message wording.
 - **Output path**: for a report or export screen, the request fires with the right parameters, and the returned artifact's content matches the legacy baseline.
+- **State screenshots**: a picture of every visible state, compared with the accepted one (Visual Baseline below).
 
+<!-- /card -->
+<!-- card: s3b s4b s5 -->
+## Visual Baseline
+
+An assertion on the DOM passes on a screen that looks wrong, and a screen judged only from code and DOM assertions is first seen in pictures by the person who has to accept it. So the end-to-end spec also photographs the screen and compares the pictures with the accepted ones.
+
+- **What is captured.** `toHaveScreenshot` of the screen in each visible state: first load with data, empty result, error, refreshing (the response held back, as in the transition case above), and each dialog or panel the plan's interaction table opens. One file per state, `<screen_key>-<state>.png`.
+- **Only inside the end-to-end container**, the image `{{FE_E2E_TEST_CMD}}` runs in. Fonts and rendering differ per host, so a baseline made on one host fails on every other.
+- **Stable input.** Mask the regions that change by themselves (today's date, a timestamp, a clock), and take the data from the fixtures the UI tier already uses.
+- **Candidates and baseline.** `{{FE_E2E_TEST_CMD}}` with Playwright's `--update-snapshots` writes candidates into the working tree. The accepted baseline is what git holds: a candidate becomes one only when UI sign-off accepts it and it is committed with the screen's code.
+- **Never to turn a test green.** After sign-off, do not run `--update-snapshots` to make a failing visual test pass; that is the visual form of weakening an assertion. A visual change after sign-off needs a new sign-off round.
+- **Cases and findings.** Visual cases are UI-tier cases (`TC-{SCREEN}-UI-NN`). A failed comparison is a finding, with the diff image Playwright writes as its actual.
+- **For the coder.** Each state must settle and hold still: no animation still running once it is shown, and a region that changes by itself is an element of its own, so the test can mask it without masking its neighbours.
+
+<!-- /card -->
+<!-- card: s4b s5 -->
 ## Recording Results
 
 Results go into `Test_Instruction/{screen}.md` §Frontend — the same artifact the backend track uses. Keeping one file per screen means the Stage 5 reviewer reads one place and the registry's `status_fe` has a single evidence source.
@@ -93,15 +136,34 @@ If the team also wants a spreadsheet view for QA, generate it **from** that sect
 
 Every finding carries: case id, expected, actual, root cause where known, impact, and suggested fix. A finding without an expected-versus-actual pair is an opinion.
 
+<!-- /card -->
+<!-- card: s4b s5 orch -->
+## UI Sign-Off
+
+How a screen looks is a decision for a person, the project lead's call, so no agent approves it. Asked once per round from pictures, it costs one answer; found by the user after review, each request about the look costs a coding pass and a full review iteration.
+
+1. Once the suite has run and written its candidates, the tester builds the sheet with `screen_ui_sheet.py`: per state, the accepted picture (what git holds) beside the candidate, marked new, changed, unchanged or removed, with the as-is screenshot or the to-be wireframe as references when the screen has them. The sheet goes under the e2e run's output folder, never into the documentation: it embeds every picture and the local paths of its references. The tester returns the sheet's path and the states that are new or changed, and stops there.
+2. The parent asks the user once: reply `accepted`, or a numbered list of changes naming the states.
+3. Changes go back to Stage 3b all in one batch, then 4b runs again and a new sheet shows accepted against candidate per state. That is one **UI round**, recorded in `Test_Instruction/{screen}.md` §4. Rounds are the user's loop, with no limit; they are not Stage 5 iterations.
+4. On `accepted`, the candidates are committed with the screen's code, and the sign-off row names the round and the states accepted.
+
+When every state is unchanged against the accepted baseline there is nothing to sign off, and no round is opened. The tester never answers the question and never fills in the decision; neither does the parent. A screen in Backfill mode gets one round on its current look. A request about the look after Stage 5 approval reopens sign-off (3b, 4b, a round), followed by one diff-only review iteration.
+
+<!-- /card -->
+<!-- card: s4b s5 orch -->
 ## Relationship To The Pipeline
 
 - Runs as Stage 4b, after Stage 4a is green.
+- Ends, for a frontend track, with UI sign-off: Stage 5 does not start before the latest round is `accepted`, and the reviewer checks that the committed baselines are the accepted ones without judging the look again.
 - Its results are one of the inputs the Stage 5 reviewer checks, alongside the backend test results.
 - It does not set `status_fe` — only a Stage 5 approval does that.
 - Findings that affect more than one screen are promoted to `Known_Issues.md`.
 
+<!-- /card -->
+<!-- card: s4b -->
 ## Project-Specific Notes Live Elsewhere
 
 This document deliberately contains no ports, container names, credentials, or component selectors. Those change per project and, in the case of credentials, must never travel inside a shared plugin.
 
 Keep them in the project's own testing notes and reference them from `PROJECT_CONFIG.md`. A selector cheat-sheet for custom components is genuinely valuable — it is simply project-scoped knowledge, not method.
+<!-- /card -->

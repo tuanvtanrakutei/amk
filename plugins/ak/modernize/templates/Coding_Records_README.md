@@ -46,6 +46,11 @@ Workflow:
 5. Update the index table in this README.
 6. Do NOT report the track as complete if lint failed, tests failed, or coverage is unknown. Set the
    status honestly so the reviewer can act.
+7. Last, once the track's registry status is written (update gate 2), run
+   python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "{screen}"
+     --base <the commit this screen's work started from> --ak {{AK_RUN_DIR}} --only coding --write
+   It writes the status, files and decisions blocks of §1. The status block reads the registry, so a
+   run before the gate shows the previous status.
 
 Rules:
 - Follow {{MIGRATIONS_POLICY}} for schema ownership. If a needed model exists nowhere, stop and
@@ -69,17 +74,26 @@ One file per screen: `{{DOCS_DIR}}/Coding_Records/{screen}.md`, matching the `sc
 
 ## 1. Summary
 
+<!-- ak:facts status -->
+...the registry's status_be and status_fe, and the installed `ak` plugin's version
+<!-- /ak:facts -->
+
+<!-- ak:facts files -->
+...the files changed since --base, per top folder, with A/M/D
+<!-- /ak:facts -->
+
+<!-- ak:facts decisions -->
+...the decision-queue items that block this screen or that it proceeds on by default, each with its if_wrong
+<!-- /ak:facts -->
+
+`screen_record.py` writes the three blocks; never edit inside one, rerun the script.
+
 - **Screen**: {screen}
 - **Module**: {{BACKEND_ROOT}}/{module}
-- **Kit version**: the installed `ak` plugin's version when this record was written
-- **Backend status**: implemented | partial | blocked | not_started
-- **Frontend status**: implemented | partial | blocked | not_started
 - **Backend lint**: pass | fail | not run
 - **Frontend lint**: pass | fail | not run
-- **Backend tests**: pass | fail | not run (command and result)
-- **Frontend tests**: pass | fail | not run (command and result)
 
-Status rules, per track:
+Status rules, per track (they decide the registry row the stage end writes, which the status block then shows):
 - `implemented` only when §7.1 has no open row for that track.
 - `partial` when work was intentionally deferred (§7.2 populated) and §7.1 is clear.
 - `blocked` when §7.1 has any open row for that track.
@@ -116,7 +130,8 @@ Note the pagination class, filters, and ordering for each list endpoint.
 
 ### 3.2 Files Touched
 
-Grouped by role, with repo-relative paths. Cite line ranges for the parts that carry business logic.
+The files block lists every changed file. Here, group them by role, with repo-relative paths, and
+cite line ranges for the parts that carry business logic.
 
 - Models used (imported, per `{{MIGRATIONS_POLICY}}`):
 - Serializers:
@@ -228,7 +243,8 @@ Anything affecting more than one screen is promoted to `Known_Issues.md`; note t
 3. Keep the two tracks separate. A single merged narrative makes it impossible to tell which track is complete.
 4. If lint or tests failed, say so. A record that hides a red result makes the reviewer's approval meaningless.
 5. Every deferral needs a reason and a tracking location, otherwise a gate will correctly treat it as an omission.
-6. Update the index table below when adding a file.
+6. A number or status a script measures lives in its block; prose cites the block and never restates it. A record once still said parity was missing after parity had passed: the status had been retyped into prose and not retyped when it changed, and `screen_record.py --check` can find a stale block but not a stale sentence.
+7. Update the index table below when adding a file.
 
 ## Current Coding Records
 
@@ -245,4 +261,5 @@ Anything affecting more than one screen is promoted to `Known_Issues.md`; note t
 | `Screen_plans/{screen}.md` | Upstream contract this record implements |
 | `Test_Instruction/{screen}.md` | Downstream: exercises what this record describes |
 | `Code_Review/{screen}.md` | Downstream: verifies it |
+| `modernize/scripts/screen_record.py` | Writes the §1 blocks; Stage 5 runs its `--check` |
 | `{{BACKEND_RULES_DOC}}`, `{{FRONTEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}` | The rules this record must comply with |

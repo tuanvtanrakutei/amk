@@ -142,3 +142,19 @@ def test_the_writer_refuses_a_registry_someone_has_edited(tmp_path, monkeypatch,
 
     assert scanner.main() == 2
     assert registry.read_text(encoding="utf-8") == edited
+
+
+def test_a_synced_copy_takes_the_phase2_gate_from_its_lock(tmp_path):
+    root = make_workspace(tmp_path)
+    phase2 = next((root / "output").glob("*_Phase2_*.md"))
+    lock = root / "extraction.lock.json"
+
+    lock.write_text(json.dumps({"version": 1, "phases": {"2": "PUBLISHED"}}), encoding="utf-8")
+    assert workspace_inventory.conformance_gate(root, phase2) == ("CONFORMS", "")
+
+    lock.write_text(json.dumps({"version": 1, "phases": {"2": "REJECTED"}}), encoding="utf-8")
+    gate, detail = workspace_inventory.conformance_gate(root, phase2)
+    assert gate == "FAILS" and "REJECTED" in detail
+
+    lock.write_text("{not json", encoding="utf-8")
+    assert workspace_inventory.conformance_gate(root, phase2)[0] == "UNKNOWN"

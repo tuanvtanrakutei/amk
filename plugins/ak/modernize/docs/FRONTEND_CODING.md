@@ -6,6 +6,7 @@
 
 Target shape: a React single-page application consuming the REST API this project's backend exposes. This document covers what the frontend code must look like; it does not cover business interpretation, which is the extraction's and Stage 2's.
 
+<!-- card: none -->
 ## Contents
 
 - [1. Project Layout](#1-project-layout)
@@ -27,6 +28,8 @@ Target shape: a React single-page application consuming the REST API this projec
   - [15.2 Use `{{PACKAGE_MANAGER}}`, Not Whichever One Is Installed](#152-use-package_manager-not-whichever-one-is-installed)
 - [16. What This File Is Not](#16-what-this-file-is-not)
 
+<!-- /card -->
+<!-- card: s3b s5 -->
 ## 1. Project Layout
 
 | Concern | Location |
@@ -42,12 +45,16 @@ Target shape: a React single-page application consuming the REST API this projec
 
 One screen owns one directory under `{{FE_PAGE_DIR}}`. Shared pieces move up only when a second screen actually needs them — not in anticipation.
 
+<!-- /card -->
+<!-- card: s2 s3b s5 -->
 ## 2. Routing
 
 - All screens mount under `{{FE_ROUTE_BASE}}`.
 - The route path for a screen comes from the screen plan's frontend contract, not invented at coding time.
 - A screen reachable only from a parent screen is still a real route; deep-linking to it must work, because operators bookmark screens.
 
+<!-- /card -->
+<!-- card: s3b s5 -->
 ## 3. API Client Layer
 
 **Components never call HTTP directly.** Every request goes through a typed module in `{{FE_API_DIR}}`.
@@ -56,7 +63,10 @@ One screen owns one directory under `{{FE_PAGE_DIR}}`. Shared pieces move up onl
 - Request and response types live in `{{FE_TYPES_DIR}}` and **mirror the backend contract** in the screen plan. If the backend returns `snake_case`, the type declares `snake_case` — do not silently rename fields in the client, because a renamed field breaks the traceability chain from legacy column to rendered cell.
 - Every function's return type is explicit. No `any` at the boundary; parse or narrow instead.
 - Error shape follows the backend's standard error payload. Do not invent a second error format on the client.
+- **A shared interceptor never turns a failure into a value.** One that resolves a 500 or a network error with `undefined` (or an empty object) makes every call site read "no data" where it should read "failed", and a screen then shows its empty state over an outage. The failure reaches the caller as an error: let the interceptor reject, or have the API function check the status and throw its own. A browser case that answers the screen's request with a 500 must end in the error state.
 
+<!-- /card -->
+<!-- card: s2 s3b s4b s5 -->
 ## 4. Data Fetching
 
 Use `{{FE_QUERY_LIB}}` for all server data.
@@ -66,6 +76,8 @@ Use `{{FE_QUERY_LIB}}` for all server data.
 - **Mutations invalidate explicitly.** After a create, update, or delete, invalidate the affected query keys. If the legacy screen refreshed its grid after saving, the modern screen must too — that refresh is observable behavior, not an implementation detail.
 - **Cursor pagination** (see `{{BACKEND_RULES_DOC}}`) has no total count and no page numbers. The UI therefore offers next and previous, or infinite scroll — never a numbered pager. If the legacy screen showed a record count, that requirement belongs in the screen plan as a gap to resolve, not as a client-side count of the current page.
 
+<!-- /card -->
+<!-- card: s3b s5 -->
 ## 5. Global State
 
 Use `{{FE_STATE_LIB}}` for global state, and only for state that is genuinely global.
@@ -80,6 +92,8 @@ Use `{{FE_STATE_LIB}}` for global state, and only for state that is genuinely gl
 
 Copying server data into a store is the most common source of screens that display stale values after a save.
 
+<!-- /card -->
+<!-- card: s2 s3b s4b s5 -->
 ## 6. Forms And Validation
 
 Use `{{FE_FORM_LIB}}`.
@@ -89,6 +103,8 @@ Use `{{FE_FORM_LIB}}`.
 - Required-field marking, input masks, and maximum lengths come from the legacy field properties captured during evidence extraction — not from a developer's assumption about what looks reasonable.
 - Numeric fields that represent money or quantity use a decimal-safe representation end to end. Do not let a value pass through a JavaScript number where precision matters; keep it as a string in the payload if the backend expects a string.
 
+<!-- /card -->
+<!-- card: s2 s3b s4b s5 -->
 ## 7. Legacy UI Parity
 
 This is the section that decides whether operators accept the new screen. Access forms carry behavior that is invisible in a screenshot and easy to drop. Each item below is either **preserved** or **an accepted difference recorded in the screen plan** — never silently changed.
@@ -110,6 +126,8 @@ This is the section that decides whether operators accept the new screen. Access
 
 If any of these is unclear from the evidence, it is an open question for Stage 2, not a decision to make while coding.
 
+<!-- /card -->
+<!-- card: s2 s3b s4b s5 -->
 ## 8. Output And Export Screens
 
 For screens whose purpose is a report, export, or print:
@@ -119,6 +137,8 @@ For screens whose purpose is a report, export, or print:
 - Show progress for long-running generation, and a clear failure state. A silent no-op after clicking "export" reads as a broken screen.
 - Preview rendering, if offered, is a convenience — the downloadable artifact remains the source of truth for layout comparison in Stage 4b.
 
+<!-- /card -->
+<!-- card: s2 s3b s4b s5 -->
 ## 9. Tables And Grids
 
 - Column order, headers, and alignment follow the legacy output or form layout recorded in the screen plan.
@@ -126,6 +146,8 @@ For screens whose purpose is a report, export, or print:
 - Sorting: only where the legacy screen allowed it. Adding sortable columns everywhere sounds like an improvement and quietly diverges from a report whose row order is part of its meaning.
 - Number, date, and currency formatting comes from the legacy display format, not the browser locale default.
 
+<!-- /card -->
+<!-- card: s2 s3b s4b s5 -->
 ## 10. Data States: Loading, Empty, Error, Refreshing
 
 Every screen that loads data implements all four, explicitly:
@@ -139,12 +161,16 @@ The usual cause of a flickering table is a hook that treats every fetch as a fir
 
 The most common defects at G3 UI are a missing empty state on a search screen and a list that flickers on page change.
 
+<!-- /card -->
+<!-- card: s3b s4b s5 -->
 ## 11. Internationalization
 
 - All user-visible strings go through `{{I18N_LIB}}`. No literal text in components.
 - Legacy label text is the default translation source — the operator's vocabulary is the requirement, not a cleaned-up rewrite.
 - Keys are namespaced per screen so a shared string change cannot alter unrelated screens unnoticed.
 
+<!-- /card -->
+<!-- card: s3b s5 -->
 ## 12. Styling
 
 - Use `{{FE_STYLE_LIB}}` as the project uses it. Do not introduce a second styling mechanism for one screen.
@@ -152,6 +178,8 @@ The most common defects at G3 UI are a missing empty state on a search screen an
 - Reproduce the legacy layout structure closely enough that an operator recognizes the screen. Visual modernization is allowed; relocating controls is a behavior change.
 - Density matters: legacy data-entry forms pack many fields into one view, and generous modern spacing that forces scrolling makes the screen slower to use.
 
+<!-- /card -->
+<!-- card: s3b s4b s5 -->
 ## 13. Accessibility Minimum
 
 - Every input has a programmatically associated label.
@@ -159,6 +187,8 @@ The most common defects at G3 UI are a missing empty state on a search screen an
 - Focus is visible.
 - Error messages are associated with their field, not only rendered nearby.
 
+<!-- /card -->
+<!-- card: s3b s5 -->
 ## 14. Quality Gates
 
 Before closing Stage 3b:
@@ -167,6 +197,8 @@ Before closing Stage 3b:
 - Type checking passes; no new `any` at an API boundary.
 - Every control listed in the screen plan's control inventory has a component, and every planned interaction has a handler — this is what G3's UI sub-check verifies.
 
+<!-- /card -->
+<!-- card: s3b s5 -->
 ## 15. Project-Specific Patterns
 
 This document states **principles**. It deliberately does not name components, hooks, or directory layouts, because those differ per project and go stale the moment a component is renamed.
@@ -191,6 +223,8 @@ are fill-in-the-blank starting points — not auto-copied at bootstrap, since a 
 project has no screens yet to extract patterns from. Copy them by hand once enough screens
 exist that a real pattern, not a guess, can be written down.
 
+<!-- /card -->
+<!-- card: s3b s5 -->
 ### 15.1 Read The Reference Screen Before Building A New One
 
 `{{FE_REFERENCE_SCREEN}}` names a screen already built and reviewed on this project. Open it before starting Stage 3b and follow its shape.
@@ -201,12 +235,16 @@ Take from it: file layout, where the screen-private hook sits and what it return
 
 If `{{FE_REFERENCE_SCREEN}}` is `n/a`, no screen has been reviewed yet. Say so in the coding record; the screen you are building becomes the reference and is worth extra care for that reason. Stage 5 offers to name it once it approves.
 
+<!-- /card -->
+<!-- card: s3b s4b s5 -->
 ### 15.2 Use `{{PACKAGE_MANAGER}}`, Not Whichever One Is Installed
 
 Run every frontend command through `{{PACKAGE_MANAGER}}`. Two managers in one repository produce two lock files, and the second one silently resolves a different dependency tree — a class of bug that reproduces on one machine and nowhere else.
 
 This applies to running scripts too, not just installing. If a command in this document or in `PROJECT_CONFIG.md` is written for a different manager than the project declares, the declaration wins and the command is the defect.
 
+<!-- /card -->
+<!-- card: s3b s5 -->
 ## 16. What This File Is Not
 
 - Not the backend contract — that is the screen plan §3 and `{{BACKEND_RULES_DOC}}`.
@@ -217,3 +255,4 @@ This applies to running scripts too, not just installing. If a command in this d
 - Not the project's concrete component patterns — see §15.
 
 Where this file conflicts with `{{CONVENTIONS_DOC}}` on a frontend-specific matter, this file wins. Where it conflicts with the screen plan on observable behavior, the screen plan wins — and if the screen plan looks wrong, that is a Stage 2 correction, not a coding-time improvisation.
+<!-- /card -->

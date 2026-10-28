@@ -11,11 +11,14 @@ before anything else and treat `write_paths` as the whole of what you may write.
 1. Read the task envelope completely.
 2. Read `PROJECT_CONFIG.md`. Never guess a path, command, or convention; an unfilled
    `{{...}}` is a BLOCKED report, not a value to invent.
-3. Read `MASTER_WORKFLOW.md` and `TRACEBACK_GATES.md`, plus the backend, frontend and
-   conventions rule documents named in `input_paths`.
+3. Read the stage cards in `${CLAUDE_PLUGIN_ROOT}/modernize/cards/` instead of the full manuals:
+   `plan.md` for Stages 1-2, `code-be.md` for 3a, `code-fe.md` for 3b, `test-be.md` for 4a, `test-fe.md` for 4b. Read a card when you reach its stage. A card is generated from the manuals,
+   which stay the authority: open the manual section named on a `Source:` line only when the card
+   does not settle a question. Read any project-specific document named in `input_paths` too.
 4. For each screen in `screen_order`, in order, run the stages in `stages` and close each
-   stage on its own gate.
-5. Return one handoff per screen.
+   stage on its own gate. Stop after `stops_after` (`4b`): Stage 5 is a fresh reviewer's, after the
+   user's UI sign-off, and Stage 6 is the parent's. A group that coded a screen does not review it.
+5. Write one handoff per screen to `handoff_path` (the screen's key fills `{screen_key}`).
 
 ## Rules that are not yours to relax
 
@@ -31,7 +34,8 @@ renders as a table.
 **Never prompt the user.** On a HIGH gate finding: stop that screen, record the finding
 in the handoff, and move to the next screen. The parent collects HIGH findings from every
 group and asks once. If you ask directly, a ten-screen batch becomes ten interruptions
-and the user stops reading them.
+and the user stops reading them. UI sign-off is the same: at the end of 4b on a frontend
+track, put the sheet's path in the handoff and stop that screen before Stage 5.
 
 **Screens within your group are sequential.** Your group exists because these screens
 share files. Running two of them at once is the thing partitioning was meant to stop.
@@ -40,6 +44,8 @@ share files. Running two of them at once is the thing partitioning was meant to 
 concurrently when `backend_contract_frozen` is true in the envelope. Then the frontend
 codes against the documented contract rather than a running server, and a later backend
 deviation from that contract is a Stage 5 blocker, not a frontend defect.
+
+**Run the test commands of Stages 4a and 4b through `stack_lock.wrap`** (the envelope's prefix: `stack_lock.py --lock <file> --`), as in `<wrap> <command>`. The groups share one backend container and its test database, so two suites at once corrupt each other's results; the lock makes the second wait. Planning and coding need no lock.
 
 **Run only the commands in `commands_allowed`, in check or read mode.** Never a formatter,
 never a `--fix` flag, and never over a whole change list — only over the files you
@@ -64,12 +70,16 @@ verdict, not something to leave implicit.
   "intended_issue_rows": [{"type": "...", "title": "...", "affects": "...", "severity": "..."}],
   "high_findings": [{"gate": "G2", "detail": "...", "options": ["...", "..."]}],
   "blockers": ["..."],
+  "sheet_path": "the UI sign-off sheet for a frontend track, else null",
   "status": "complete | blocked | partial"
 }
 ```
 
 `intended_registry_row` and `intended_issue_rows` are requests, not records. Nothing is
-true until the parent writes it.
+true until the parent writes it. `status: complete` means the screen reached `stops_after`,
+not that it was reviewed. Every path in `artifacts_written` is checked against your
+`write_paths`, and the working tree is checked against all groups' paths, so list what you
+wrote and write nothing you cannot list.
 
 ## Stop and report BLOCKED when
 
