@@ -1,8 +1,9 @@
+<!-- card: s4a s4b -->
 # Test Instructions
 
 > **Template.** Copy to `{{DOCS_DIR}}/Test_Instruction/README.md`.
 >
-> **For end-to-end work use `MASTER_WORKFLOW.md`, not the per-stage prompt below.** Testing is Stage 4a (backend) and Stage 4b (frontend). 4a runs after Stage 3b's gate; 4b runs after 4a because the end-to-end suite needs a working backend.
+> **This is Stage 4's own prompt and structure.** The parent runs the pipeline (`MASTER_WORKFLOW.md`) and dispatches one track at a time: Stage 4a (backend) after Stage 3b's gate, then Stage 4b (frontend), because the end-to-end suite needs a working backend. Run this prompt for the track you were given.
 
 Stage 4a and 4b artifact. One file per screen holding the test specification, the commands that were run, their results, and the legacy-parity evidence a reviewer needs.
 
@@ -38,6 +39,7 @@ Tier 2 is where most teams give up and fall back to manual checking. Parsing an 
 3. The API client collection is a handoff artifact, not a pass/fail authority. Tests decide pass or fail.
 4. Manual legacy comparison uses the **same parameter set** the automated parity test recorded, so the two are talking about the same case.
 5. If reference data is unavailable, mark the parity check blocked with a reason and the exact rerun command. Do not report it as a pass, and do not report it as a functional failure.
+6. A difference from the legacy result is never approved by the tester. Write the difference and a proposal (keep the legacy behavior, or accept the new one, and why) in §5, and leave `approvedDifference` out of `cases.json`. The parent asks the owner once, a numbered list of every difference of the screen, and records each approval with the owner's name and date; an accepted difference gets a `traceability` row in `Known_Issues.md` marked `wont_fix`, which the parent writes.
 
 Project-specific constraints live in `{{REFERENCE_DB_POLICY}}`.
 
@@ -85,9 +87,14 @@ Workflow — frontend (4b):
    sample to compare against plus the exact steps.
 5. Record every failure as a finding with expected versus actual. Do not weaken an assertion to make
    a test pass; fix the locator, not the expectation.
-6. Screenshot every visible state inside the e2e container, build the UI sign-off sheet, add a
-   row to section 4.6 with decision and by left `pending`, and return the sheet's path. The user
-   decides; never accept the look yourself.
+6. Screenshot every visible state inside the e2e container, then build the UI sign-off sheet and
+   the round's record:
+   python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_ui_sheet.py" --screen "{screen}" --key {screen_key}
+     --shots <snapshot folder> --record {{DOCS_DIR}}/Test_Instruction/{screen_key}/ui-signoff.json
+     [--ref as-is=<screenshot>] [--ref to-be=<wireframe.html#anchor>]
+   With no --out, the sheet lands in <repo>/.ak/ui-signoff/{screen_key}-round-N.html, outside the
+   e2e output folder a test rerun wipes. Return the sheet's path and the states new or changed.
+   The round has no decision until the user answers; never accept the look yourself.
 
 Close — either track, after G4 and after any later rerun:
    python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "{screen}"
@@ -99,6 +106,8 @@ Rules:
   cause and impact, and stop there.
 - Never mutate reference data.
 - Never treat the API client collection as the pass/fail authority.
+- Never write an approval of a parity difference: write the difference and a proposal. The owner
+  approves, through the parent.
 - If the environment blocks a test, record it as a blocker with the exact rerun command rather than
   reporting a failure.
 ```
@@ -225,17 +234,29 @@ Keep this list short. An item here that could be parsed programmatically belongs
 
 ### 4.6 UI Sign-Off
 
-One row per round. Only the user fills `Decision` and `By`; the look of a screen is their call,
-so the tester writes the row with both `pending`. The sheet itself is not kept here: it embeds
-every picture and the local paths of its references, so it is written under the e2e run's output
-folder, which is not committed, and the round's pictures are in git once they are accepted.
-`Accepted in commit` names the commit that adds them.
+The record of the rounds is `Test_Instruction/{screen_key}/ui-signoff.json`, a JSON list with one
+entry per round, which `screen_ui_sheet.py --record` writes: the round, each state's sha256, the
+snapshot folder and the sheet's path. After the user answers, the **parent** adds `"decision"`
+(exactly `accepted`, or the user's numbered list of changes naming the states), `"by"` and
+`"date"` to that round; the tester never does, and the look of a screen is the user's call. The
+sheet itself is not kept in the docs: it embeds every picture and the local paths of its
+references, so it is written to `<repo>/.ak/ui-signoff/`, outside the e2e output folder that a test
+rerun wipes, and the round's pictures are in git once they are accepted.
+
+On `accepted`, the parent commits the candidates as the baseline **before** Stage 6:
+`screen_record.py --only accept` reads each state's file out of the commit at HEAD and compares its
+sha256 with the accepted one, and a difference makes the recommendation `fix required`. That commit
+changes the files the coding record lists, so the parent then reruns
+`screen_record.py --write --only coding`.
+
+This section names the rounds for a reader; the json is what `screen_record.py` reads. A project
+without the json keeps the table as its record (fallback), with `Decision` and `By` filled by the
+parent from the user's answer:
 
 | Round | Date | States new / changed | Accepted in commit | Decision | By |
 |---|---|---|---|---|---|
 
-Decision is `accepted`, or the user's numbered list of changes naming the states. Stage 5 does not
-start on the frontend track until the latest round is `accepted`.
+Stage 5 does not start on the frontend track until the latest round is `accepted`.
 
 ## 5. Legacy Parity Comparison
 
@@ -244,7 +265,9 @@ The same parameter set run against the legacy application, and what differed.
 | # | Parameter set | Legacy result | New result | Verdict |
 |---|---|---|---|---|
 
-Verdict is one of: match, accepted difference (with the screen plan reference), or defect.
+Verdict is one of: match, difference proposed (the tester's proposal, waiting on the owner),
+accepted difference (the owner's name and date, the screen plan reference and the `wont_fix`
+`traceability` row), or defect. Only the parent turns a proposal into an accepted difference.
 
 ## 6. Gaps, Blockers, And Environment Notes
 
@@ -269,14 +292,18 @@ Anything affecting more than one screen is promoted to `Known_Issues.md`; note t
 4. Distinguish an environment blocker from a functional failure. Conflating them makes the test signal useless.
 5. Keep tier 3 minimal and justify each entry.
 6. A number or status a script measures lives in its block; prose cites the block and never restates it. An instruction once still said `NO PARITY`, an old pass count and an old number of browser cases after the reruns showed otherwise: each had been retyped from a result and not retyped when it changed, and `screen_record.py --check` can find a stale block but not a stale sentence.
-7. Update the index table when adding a file.
+7. Return this README's index row in the handoff; the parent writes the index at the update gate, so one writer owns each file.
 
+<!-- /card -->
+<!-- card: none -->
 ## Current Test Instructions
 
 | Screen | Test instruction | Backend result | Frontend result | Parity | G4 | Code review |
 |---|---|---|---|---|---|---|
 | | | | | | | |
 
+<!-- /card -->
+<!-- card: none -->
 ## Related Documents
 
 | Document | Relationship |
@@ -287,3 +314,4 @@ Anything affecting more than one screen is promoted to `Known_Issues.md`; note t
 | `Code_Review/{screen}.md` | Downstream: reads this file as parity and correctness evidence |
 | `LEGACY_EVIDENCE.md` | Where the legacy comparison baselines come from |
 | `modernize/scripts/screen_record.py` | Writes the §1 and §3.6 blocks from the result files; Stage 5 runs its `--check` |
+<!-- /card -->

@@ -55,6 +55,9 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import screen_decisions as sd  # noqa: E402  (a sibling script: one resolver for the extraction folder)
+
 FOLDER = "decisions"
 INDEX = "README.md"
 GENERATED = "<!-- generated-by: ak adr index -->"
@@ -586,14 +589,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     new = sub.add_parser("new", help="write the next ADR as `proposed`")
-    new.add_argument("--docs", required=True, type=Path)
+    new.add_argument("--docs", "--docs-dir", dest="docs", required=True, type=Path)
     new.add_argument("--title", required=True)
     new.add_argument("--from-item", help="a decision-queue item or identifier id to pre-fill from")
-    new.add_argument("--ak", type=Path, help="the workspace or registers folder --from-item reads")
+    new.add_argument("--ak", "--queue", dest="ak", type=Path, help="the workspace or registers folder --from-item reads")
     new.add_argument("--screens", help="comma list of registry screens, or `all`")
     new.add_argument("--evidence", help="comma list of evidence / identifier ids")
     decide = sub.add_parser("decide", help="record the owner's answer on a proposed ADR")
-    decide.add_argument("--docs", required=True, type=Path)
+    decide.add_argument("--docs", "--docs-dir", dest="docs", required=True, type=Path)
     decide.add_argument("--adr", required=True)
     decide.add_argument("--status", required=True, choices=("accepted", "rejected", "superseded"))
     decide.add_argument("--by", required=True, help="the person who decided")
@@ -601,11 +604,11 @@ def build_parser() -> argparse.ArgumentParser:
     decide.add_argument("--note", help="the owner's words, written under ## Decision")
     decide.add_argument("--by-adr", help="with --status superseded: the newer ADR")
     index = sub.add_parser("index", help="write decisions/README.md")
-    index.add_argument("--docs", required=True, type=Path)
+    index.add_argument("--docs", "--docs-dir", dest="docs", required=True, type=Path)
     index.add_argument("--check", action="store_true", help="write nothing; exit 1 when it is stale")
     chk = sub.add_parser("check", help="check the records")
-    chk.add_argument("--docs", required=True, type=Path)
-    chk.add_argument("--ak", type=Path, help="resolve Evidence ids in the registers under this folder")
+    chk.add_argument("--docs", "--docs-dir", dest="docs", required=True, type=Path)
+    chk.add_argument("--ak", "--queue", dest="ak", type=Path, help="resolve Evidence ids in the registers under this folder")
     chk.add_argument("--json", action="store_true")
     return parser
 
@@ -614,6 +617,8 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = build_parser().parse_args(argv)
+    if getattr(args, "ak", None) is not None:
+        args.ak = sd.resolve_run_dir(args.ak)
     handlers = {"new": cmd_new, "decide": cmd_decide, "index": cmd_index, "check": cmd_check}
     try:
         return handlers[args.command](args)

@@ -463,7 +463,8 @@ def instructions() -> list[str]:
         "stops_after or is reported blocked.",
         "Write only inside write_paths. A needed path outside them is a blocked report to the parent, not a "
         "decision to make.",
-        "Read the stage cards in cards_dir when you reach their stage, and the project documents in input_paths. "
+        "Read the stage cards in cards_dir when you reach their stage, every part of each (part 1's header names "
+        "them), and the project documents in input_paths. "
         "Do not read the plugin manuals unless a card's Source line sends you there.",
         "Registry rows and issue rows are returned in the handoff for the parent to write. Never edit "
         "forbidden_writes.",
@@ -523,7 +524,7 @@ def summary(batch: dict, envelopes: dict[str, dict], warnings: list[str]) -> str
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("--repo", required=True, help="the project checkout")
-    ap.add_argument("--docs", required=True, help="the project's docs folder (Screens_Registry.md, PROJECT_CONFIG.md)")
+    ap.add_argument("--docs", "--docs-dir", dest="docs", required=True, help="the project's docs folder (Screens_Registry.md, PROJECT_CONFIG.md)")
     ap.add_argument("--screens", default="", help="comma list of registry `screen` values, verbatim")
     ap.add_argument("--screens-file", help="one registry `screen` per line (# starts a comment)")
     ap.add_argument("--out", help="batch folder (default <repo>/.ak/batches/<batch id>); must be git-ignored")

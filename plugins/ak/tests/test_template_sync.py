@@ -129,7 +129,8 @@ def test_default_run_writes_nothing_and_exits_0(docs):
 def test_thin_rewrites_only_current_copies_and_carries_the_index(docs):
     name = "Screen_plans_README.md"
     index_before = (docs / "Screen_plans/README.md").read_text(encoding="utf-8")
-    index_before = index_before[index_before.index("## Current Screen Plans"):index_before.index("## Related Documents")]
+    index_before = ts.drop_card_markers(
+        index_before[index_before.index("## Current Screen Plans"):index_before.index("## Related Documents")])
     drifted = (docs / "Coding_Records/README.md").read_text(encoding="utf-8").replace(
         "## Writing Rules", "## Writing Rules\n\nProject extra rule.", 1)
     write(docs, "Coding_Records/README.md", drifted)
@@ -144,6 +145,7 @@ def test_thin_rewrites_only_current_copies_and_carries_the_index(docs):
     assert index_before.rstrip("\n") in thin
     assert ROWS in thin
     assert "## Agent Prompt" not in thin and len(thin) < 1500
+    assert "<!-- card" not in thin and "<!-- /card" not in thin
     assert thin.endswith("\n") and "\r" not in thin
     # a drifted file is never rewritten
     assert (docs / "Coding_Records/README.md").read_text(encoding="utf-8") == drifted
@@ -204,6 +206,55 @@ def test_override_orphaned(docs):
     assert r.returncode == 1 and "override-orphaned" in r.stdout
 
 
+# The stage README templates carry stage-card markers (build_stage_cards.py cuts them into the cards).
+# A copy made before the markers existed has none, a copy made after has them: both are the method,
+# so the markers count on neither side, and a thin file never carries one.
+STAGE_TEMPLATES = [n for _, n in ts.MAPPING if n != "DOCS_README.md"]
+
+
+def test_the_stage_templates_carry_card_markers():
+    for name in STAGE_TEMPLATES:
+        assert template(name).startswith("<!-- card: "), name
+        if "\n## Current " in template(name):  # an index section is the project's, in no card
+            assert "<!-- card: none -->\n## Current " in template(name), name
+
+
+@pytest.mark.parametrize("name", STAGE_TEMPLATES)
+def test_a_copy_without_the_card_markers_is_current(docs, name):
+    rel = next(r for r, n in ts.MAPPING if n == name)
+    write(docs, rel, ts.drop_card_markers(current_copy(name)))
+    assert "<!-- card" not in (docs / rel).read_text(encoding="utf-8")
+    assert status(docs, rel)["status"] == "copy-current"
+
+
+def test_a_copy_with_the_card_markers_is_current_and_markers_alone_are_no_drift(docs):
+    rel, name = "Coding_Records/README.md", "Coding_Records_README.md"
+    assert "<!-- /card -->" in (docs / rel).read_text(encoding="utf-8")
+    assert status(docs, rel)["status"] == "copy-current"
+    moved = current_copy(name).replace("<!-- card: s3a s3b -->", "<!-- card: s5 -->", 1)
+    write(docs, rel, moved)
+    assert status(docs, rel)["status"] == "copy-current"
+
+
+def test_card_markers_do_not_hide_a_real_change(docs):
+    rel = "Code_Review/README.md"
+    text = (docs / rel).read_text(encoding="utf-8").replace("## Writing Rules\n", "## Writing Rules\n\nProject rule.\n", 1)
+    write(docs, rel, text)
+    rec = status(docs, rel)
+    assert rec["status"] == "copy-drifted" and ("changed", "## Writing Rules") in {(s["state"], s["section"]) for s in rec["sections"]}
+
+
+def test_thin_built_from_a_marked_copy_or_from_the_template_has_no_markers(docs):
+    run("--docs", docs, "--thin")
+    for rel, _ in ts.MAPPING:
+        text = (docs / rel).read_text(encoding="utf-8")
+        assert text.startswith("<!-- ak:template "), rel
+        assert "<!-- card" not in text and "<!-- /card" not in text, rel
+
+
+def test_drop_card_markers_keeps_everything_else_byte_for_byte():
+    text = "a  \r\n<!-- card: s2 s3a -->\r\n## H\r\n<!-- /card -->\r\n<!-- card-ish comment -->\r\n"
+    assert ts.drop_card_markers(text) == "a  \r\n## H\r\n<!-- card-ish comment -->\r\n"
 
 
 def test_check_exit_codes_and_writes_nothing(docs):

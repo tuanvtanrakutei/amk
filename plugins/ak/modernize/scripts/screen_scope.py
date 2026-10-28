@@ -340,7 +340,9 @@ def render(report: dict[str, Any]) -> str:
         for risk in scope["decided_risks"]:
             out.append(f"    {risk['id']} [{risk['severity']}]  {risk['title']}  {placement(risk, scope)}"
                        f" -> {risk['decision']} ({risk['resolved_by']})")
-    if scope["cross_cutting"]:
+    if not scope["cross_cutting"]:
+        out.append("- Cross-cutting: 0")
+    else:
         out.append(f"- Cross-cutting, not placed on this screen: {len(scope['cross_cutting'])}. Linked only through "
                    f"evidence that {scope['broad_threshold']} or more screens cite "
                    f"({', '.join(scope['broad_evidence'])}); the plan cites one only if it applies. "
@@ -366,12 +368,17 @@ def render(report: dict[str, Any]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--ak", required=True, type=Path, help="the directory holding the extraction's registers (AK_RUN_DIR)")
+    parser.add_argument("--ak", "--queue", dest="ak", type=Path, default=None,
+                        help="the directory holding the extraction's registers (AK_RUN_DIR); a relative one is "
+                        "also looked for from the repository root")
     parser.add_argument("--screen", required=True, help="the `screen` value of Screens_Registry.md, verbatim")
     parser.add_argument("--plan", type=Path, help="Screen_plans/<screen>.md: also check gate G2 against it")
     parser.add_argument("--screen-id", help="the screen's F- identifier, when the queue never titles it")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     args = parser.parse_args(argv)
+    args.ak = sd.resolve_run_dir(args.ak) or sd.run_dir_from_environment()
+    if args.ak is None:
+        parser.error("--ak (or --queue) is required unless AK_RUN_DIR is set")
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")

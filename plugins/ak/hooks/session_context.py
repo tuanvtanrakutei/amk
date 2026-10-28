@@ -64,13 +64,41 @@ def payload() -> dict:
 
 
 def find_project(data: dict) -> str:
-    """Path of PROJECT_CONFIG.md, searched exactly as scope_sensor.find_config does."""
-    from scope_sensor import find_config
+    """Path of PROJECT_CONFIG.md for the session's folder, or "".
+
+    Searched the way scope_sensor.find_config does (the folder, then one level below it), but only
+    from the session's folder up to the top of its git repository, and in that folder alone when it
+    is not in one. Climbing past the repository looked one level below every parent, so any folder
+    beside any parent that held a PROJECT_CONFIG.md made every session under that tree report a
+    project that was not its own.
+    """
+    from scope_sensor import CONFIG_NAME
 
     start = data.get("cwd")
     if not isinstance(start, str) or not start.strip() or not os.path.isdir(start):
         start = os.getcwd()
-    return find_config(start)
+    here = os.path.abspath(start)
+    try:
+        top = subprocess.run(["git", "-C", here, "rev-parse", "--show-toplevel"], capture_output=True,
+                             text=True, timeout=2).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        top = ""
+    stop = os.path.normcase(os.path.abspath(top)) if top else os.path.normcase(here)
+    while True:
+        direct = os.path.join(here, CONFIG_NAME)
+        if os.path.isfile(direct):
+            return direct
+        try:
+            for name in sorted(os.listdir(here)):
+                nested = os.path.join(here, name, CONFIG_NAME)
+                if os.path.isfile(nested):
+                    return nested
+        except OSError:
+            pass
+        parent = os.path.dirname(here)
+        if os.path.normcase(here) == stop or parent == here:
+            return ""
+        here = parent
 
 
 def read(path: str) -> str:

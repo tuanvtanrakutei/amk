@@ -8,8 +8,11 @@ description: "Write and run the tests for one screen - backend suite then fronte
 Run **Stages 4a and 4b** for the screen named in the request, then close the stage with the
 evidence and **gate G4**. `MASTER_WORKFLOW.md` is the authority; `{{TEST_METHOD_DOC}}` and the
 frontend testing document define how to choose test cases; `TRACEBACK_GATES.md` specifies G4. Read
-the stage card `${CLAUDE_PLUGIN_ROOT}/modernize/cards/test-be.md` (4a) and `test-fe.md` (4b) instead of those manuals in full, and
-open a manual section only when the card does not settle a question. When the runtime has the
+the stage card `${CLAUDE_PLUGIN_ROOT}/modernize/cards/test-be.md` (4a) and `test-fe.md` (4b) instead of those manuals in full,
+every part of each (part 1's header names them), and open a manual section only when the card does not
+settle a question. A card carries the `Test_Instruction` README template; read the project's
+`Test_Instruction/README.md` only for its overrides and its index (a thin file), or where a full copy
+differs from the card. When the runtime has the
 `ak:tester` agent (sonnet), dispatch it once per track.
 
 The pipeline manuals named here by bare filename (`MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md`,
@@ -53,12 +56,18 @@ report; do not proceed to 4b to produce a greener-looking summary.
   a reason to regenerate. Then build the sheet:
 
   ```bash
-  python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_ui_sheet.py" --screen "<screen>" --shots <snapshot dir> [--ref as-is=<screenshot>] [--ref to-be=<wireframe.html#anchor>] --out <e2e output dir>/ui-signoff/{screen_key}-round-N.html
+  python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_ui_sheet.py" --screen "<screen>" --key {screen_key} --shots <snapshot dir> --record {{DOCS_DIR}}/Test_Instruction/{screen_key}/ui-signoff.json [--ref as-is=<screenshot>] [--ref to-be=<wireframe.html#anchor>]
   ```
 
-  Add the round's row to §4.6 with decision and by `pending`, and return the sheet's path. The parent
-  (you, when this skill runs alone) asks the user once: `accepted`, or a numbered list of changes naming
-  the states. Never answer it. A sheet with every state unchanged needs no round.
+  With no `--out` the sheet lands in `<repo>/.ak/ui-signoff/{screen_key}-round-N.html`, outside the e2e
+  output folder a test rerun wipes, and `--record` appends the round (each state's sha256, the snapshot
+  folder) to `ui-signoff.json`. Return the sheet's path. The parent (you, when this skill runs alone)
+  asks the user once: `accepted`, or a numbered list of changes naming the states, judged against the
+  look answers in the plan's §4.7. Never answer it. When the user answers, the parent adds `"decision"`
+  (exactly `accepted`, or the list), `"by"` and `"date"` to that round; on `accepted` it commits the
+  candidates as the baseline before Stage 6 and then reruns `screen_record.py --write --only coding`,
+  since the commit changed the files the coding record lists. A sheet with every state unchanged needs
+  no round.
   When the Design plugin is installed, run `design:accessibility-review` on the candidate screenshots before
   the question goes out, and put its findings beside the sheet: contrast, focus order and labels are
   cheaper to fix in the same round than after sign-off. The look itself stays the user's decision.
@@ -127,13 +136,14 @@ after the self-started suite, so the two never share a port; it takes no canary.
 ```bash
 python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_rule_tests.py" --ak "$AK_RUN_DIR" --screen "<screen>" \
   --junit Test_Instruction/{screen_key}/backend.junit.xml [Test_Instruction/{screen_key}/frontend.junit.xml] \
-  --tests <this screen's test source folder> \
+  --tests <this screen's backend tests> [<its end-to-end spec>] \
   --coverage-map Test_Instruction/{screen}.md --out Test_Instruction/{screen_key}/rule-tests.json
 ```
 
 A rule is **TESTED** only when a test that names it ran and passed. **FAILING**, **NOT RUN**,
 **CLAIMED** (only the coverage map says so) and **UNTESTED** are gaps: write the missing test, or
-record the gap in section 6. Point `--tests` and `--junit` at this screen's tests only. When the
+record the gap in section 6. Point `--tests` and `--junit` at this screen's tests only; both take
+several paths, so the backend tests and the end-to-end spec go in one run. When the
 extraction's register holds no rule for the screen, use `--plan Screen_plans/{screen}.md` in place of `--ak` and
 `--screen`: the rules are the ids its mapping rows carry (`BR-<PREFIX>-nn`, see `Screen_plans/README.md` §5).
 The rules in scope are a superset of what the screen uses, so a rule that is not the screen's, or
@@ -181,7 +191,11 @@ python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_parity.py" <cases.json> \
   --min-fresh 10 --min-kinds 4 --out Test_Instruction/{screen_key}/parity.json
 ```
 
-Do not drop a fresh input because its output differs: that difference is the finding. If the
+Do not drop a fresh input because its output differs: that difference is the finding. Never write
+`approvedDifference` yourself: write the difference and a proposal in the test instruction §5 and
+return them. The parent asks the owner once, numbered, every difference of the screen, writes each
+approval into its case with the owner's name and date, and files a `traceability` row marked
+`wont_fix` per accepted difference; then rerun this step, G4 and step 5. If the
 legacy system cannot run here, say so and do not count the case. A screen that produces no
 output has no parity result, and G4 does not ask for one.
 
@@ -195,7 +209,9 @@ python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_verify.py" --screen "<scr
 ```
 
 Add `--output-screen` when the screen produces a file or a response, so a missing parity result is
-a finding. G4 reads the files and runs nothing, so run steps 1 to 3 after the last change.
+a finding. G4 reads the files and runs nothing, so run steps 1 to 3 after the last change. Exit 1
+means findings exist, of any severity, LOW included; read `g4.json` for the severities.
+`--fail-on HIGH` (or `MEDIUM`) exits 1 only at that severity or above; the default is `LOW`.
 
 - **HIGH** blocks: stop and ask the user `examine` / `defer` / `cancel`, as for any gate.
 - **MEDIUM and LOW** continue to Stage 5: file each as a `traceability` row in `Known_Issues.md`

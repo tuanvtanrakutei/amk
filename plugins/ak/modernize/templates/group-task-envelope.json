@@ -36,7 +36,7 @@
   "_comment_frozen": "True only when every screen of the group is named in --frozen-backend; then 3a and 3b may run concurrently.",
   "backend_contract_frozen": false,
 
-  "_comment_cards": "Stage agents read the generated stage cards, not the plugin manuals.",
+  "_comment_cards": "Stage agents read the generated stage cards, every part of each, not the plugin manuals.",
   "cards_dir": "${CLAUDE_PLUGIN_ROOT}/modernize/cards",
 
   "_comment_input_paths": "PROJECT_CONFIG.md, the project's OWN rule, pattern and design documents named by config keys (BACKEND_RULES_DOC, FRONTEND_RULES_DOC, CONVENTIONS_DOC only when the project keeps its own copy; TABLE_MAP_DOC, FE_PATTERN_DOCS, UI_DESIGN_DOC), and the evidence folders named by config (AK_RUN_DIR, EVIDENCE_*). Only keys that are set and not n/a. Never the plugin manuals.",
@@ -91,7 +91,7 @@
   "instructions": [
     "Run the screens in screen_order sequentially. Never start a screen before the previous one reaches stops_after or is reported blocked.",
     "Write only inside write_paths. A needed path outside them is a blocked report to the parent, not a decision to make.",
-    "Read the stage cards in cards_dir when you reach their stage, and the project documents in input_paths. Do not read the plugin manuals unless a card's Source line sends you there.",
+    "Read the stage cards in cards_dir when you reach their stage, every part of each (part 1's header names them), and the project documents in input_paths. Do not read the plugin manuals unless a card's Source line sends you there.",
     "Registry rows and issue rows are returned in the handoff for the parent to write. Never edit forbidden_writes.",
     "Run 3a and 3b concurrently only when backend_contract_frozen is true.",
     "Run only the commands in commands_allowed, and only in check or read mode where the command has such a mode. Never run a formatter or a --fix flag over a whole change list.",

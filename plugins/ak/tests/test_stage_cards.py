@@ -9,6 +9,9 @@ that goes wrong:
   a bad marker (unknown stage, nested, unclosed, unparsable) passes, or writes anyway
   `--check` calls a stale, missing or extra card clean
   the files are not LF, or differ from run to run
+  a card too big for one Read is written whole, or split inside a block, or its part 1 does not
+  name the other parts; a part the card no longer has is left behind for an agent to read
+  a stage card carries the parent's orchestration, or lacks its stage README template
 """
 from __future__ import annotations
 
@@ -289,16 +292,181 @@ def test_the_committed_cards_are_what_the_manuals_generate():
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
-# A card's budget is a guard against tagging drift, set just above its size when the markers were placed:
-# a section tagged with every stage "to be safe" grows the cards back into the manuals. The reviewer
-# checks code against nearly every rule, so its budget is the exception rather than the target.
-BUDGET = {"review": 0.75}
+# ---- parts: one Read returns about 60 KB, so a larger card is written as parts cut between blocks
+
+def big(n: int, size: int) -> str:
+    """A manual of `n` sections for stage s3a, each about `size` bytes."""
+    out = ["# Big", ""]
+    for i in range(1, n + 1):
+        out += ["<!-- card: s3a -->", f"## Section {i}", "", ("word " * (size // 5)).strip(), "", "<!-- /card -->"]
+    return "\n".join(out) + "\n"
 
 
-def test_every_card_stays_within_its_share_of_the_manuals():
-    proc = subprocess.run([sys.executable, str(SCRIPT), "--check", "--json", "--cards", str(PACKAGE / "modernize" / "cards")],
-                          capture_output=True, text=True, encoding="utf-8")
+def parted(tmp_path: Path, n: int = 9, size: int = 600, part_bytes: int = 2000) -> tuple[Path, Path]:
+    return setup(tmp_path, big(n, size), config={**CONFIG, "part_bytes": part_bytes})
+
+
+def parts_of(cards: Path, name: str) -> list[Path]:
+    first = cards / f"{name}.md"
+    rest = sorted(cards.glob(f"{name}.*.md"), key=lambda p: int(p.name.split(".")[1]))
+    return [first, *rest] if first.is_file() else rest
+
+
+def test_a_card_larger_than_a_part_is_written_as_parts_each_within_the_limit(tmp_path):
+    docs, cards = parted(tmp_path)
+    proc = run(docs, cards, "--json")
+    assert proc.returncode == 0, proc.stderr
+    files = parts_of(cards, "code")
+    assert len(files) >= 3 and [p.name for p in files][:2] == ["code.md", "code.2.md"]
+    assert all(len(p.read_bytes()) <= 2000 for p in files)
+    report = json.loads(proc.stdout)["cards"]
+    assert [p["file"] for p in report["code"]["parts"]] == [p.name for p in files]
+    assert report["code"]["bytes"] == sum(len(p.read_bytes()) for p in files)
+    assert len(report["plan"]["parts"]) == 1
+
+
+def test_part_one_names_every_part_and_says_to_read_all_of_them(tmp_path):
+    docs, cards = parted(tmp_path)
+    run(docs, cards)
+    files = parts_of(cards, "code")
+    first = files[0].read_text(encoding="utf-8")
+    assert first.startswith(f"# Stage card: code, part 1 of {len(files)}")
+    assert "Read every part" in first
+    for p in files:
+        assert f"`{p.name}`" in first
+    assert files[1].read_text(encoding="utf-8").startswith(f"# Stage card: code, part 2 of {len(files)}")
+
+
+def test_parts_are_cut_only_between_blocks_and_together_hold_every_block_once_in_order(tmp_path):
+    docs, cards = parted(tmp_path)
+    run(docs, cards)
+    texts = [p.read_text(encoding="utf-8") for p in parts_of(cards, "code")]
+    for t in texts:
+        head, _, body = t.partition("<!-- from ")
+        assert "## Section" not in head  # a part starts with a whole block, never inside one
+        for chunk in body.split("<!-- from "):
+            if chunk.startswith("A.md -->"):  # B.md's blocks for the card follow A.md's
+                assert chunk.count("## Section ") == 1
+                assert chunk.rstrip("\n").endswith("word")  # and ends with the end of a block
+    order = [int(x.split("\n", 1)[0]) for x in "".join(texts).split("## Section ")[1:]]
+    assert order == list(range(1, 10))
+
+
+def test_a_card_within_the_limit_is_one_file_with_no_part_line(tmp_path):
+    docs, cards = setup(tmp_path)
+    run(docs, cards)
+    assert not list(cards.glob("*.*.md"))
+    assert "part 1 of" not in card(cards, "plan") and "Read every part" not in card(cards, "plan")
+
+
+def test_check_reports_a_missing_part_and_a_part_the_card_no_longer_has(tmp_path):
+    docs, cards = parted(tmp_path)
+    run(docs, cards)
+    (cards / "code.2.md").unlink()
+    (cards / "code.99.md").write_text("x\n", encoding="utf-8")
+    proc = run(docs, cards, "--check")
+    assert proc.returncode == 1
+    assert "code.2.md: missing" in proc.stdout and "code.99.md: not a card or part" in proc.stdout
+
+
+def test_writing_removes_a_part_the_card_no_longer_has_and_nothing_else(tmp_path):
+    docs, cards = parted(tmp_path)
+    run(docs, cards)
+    (cards / "code.99.md").write_text("x\n", encoding="utf-8")
+    (cards / "notes.md").write_text("mine\n", encoding="utf-8")
+    run(docs, cards)
+    assert not (cards / "code.99.md").exists() and (cards / "notes.md").exists()
+
+
+def test_a_block_larger_than_a_part_is_an_error(tmp_path):
+    docs, cards = setup(tmp_path, big(2, 3000), config={**CONFIG, "part_bytes": 2000})
+    proc = run(docs, cards)
+    assert proc.returncode == 2 and "larger than a part" in proc.stderr
+    assert list(cards.glob("*.md")) == []
+
+
+def test_a_part_size_that_is_not_a_sane_integer_is_an_error(tmp_path):
+    invalid(tmp_path, marked()[0], "`part_bytes` must be an integer", config={**CONFIG, "part_bytes": "big"})
+
+
+# ---- a source may be a stage README template: a path relative to the docs directory's parent
+
+def test_a_source_with_a_slash_is_read_relative_to_the_parent_of_the_docs_directory(tmp_path):
+    docs, cards = setup(tmp_path, config={**CONFIG, "sources": ["templates/T.md", "A.md", "B.md"]})
+    (tmp_path / "templates").mkdir()
+    (tmp_path / "templates" / "T.md").write_text(
+        "<!-- card: s3a -->\n# Template\n\nAgent prompt.\n\n<!-- /card -->\n"
+        "<!-- card: none -->\n## Current Index\n\n| a |\n<!-- /card -->\n", encoding="utf-8", newline="\n")
+    assert run(docs, cards).returncode == 0
+    text = card(cards, "code")
+    assert "> Source: templates/T.md § Template\n\n# Template\n\nAgent prompt." in text
+    assert "Current Index" not in text
+    assert text.index("templates/T.md § Template") < text.index("A.md § Plan")
+
+
+def test_a_missing_template_source_is_an_error(tmp_path):
+    invalid(tmp_path, marked()[0], "source listed in cards.json does not exist",
+            config={**CONFIG, "sources": ["templates/Nope.md", "A.md", "B.md"]})
+
+
+# ---- the real cards
+
+CARDS = PACKAGE / "modernize" / "cards"
+STAGE_CARDS = ("plan", "code-be", "code-fe", "test-be", "test-fe", "review", "accept")
+
+
+def real_report() -> dict:
+    proc = subprocess.run([sys.executable, str(SCRIPT), "--check", "--json"], capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode in (0, 1), proc.stderr
-    cards = json.loads(proc.stdout)["cards"]
-    too_big = {n: c["share"] for n, c in cards.items() if c["share"] > BUDGET.get(n, 0.55)}
+    return json.loads(proc.stdout)
+
+
+def real_card(name: str) -> str:
+    return "".join(p.read_text(encoding="utf-8") for p in parts_of(CARDS, name))
+
+
+def test_every_part_of_every_real_card_fits_one_read():
+    report = real_report()
+    assert report["part_bytes"] == 55_000
+    for name, c in report["cards"].items():
+        for p in c["parts"]:
+            assert p["bytes"] <= 55_000, (name, p)
+            assert len((CARDS / p["file"]).read_bytes()) <= 55_000, p["file"]
+
+
+def test_a_stage_card_holds_none_of_the_parents_orchestration():
+    for name in STAGE_CARDS:
+        text = real_card(name)
+        for heading in ("Multi-Screen Batch", "Master Agent Prompt", "Update Gates For Registry And Issue Log"):
+            assert f"## {heading}" not in text, (name, heading)
+        assert "flowchart LR" not in text, name  # the pipeline diagram
+    parent = real_card("parent")
+    for heading in ("Multi-Screen Batch", "Master Agent Prompt", "Update Gates For Registry And Issue Log", "Pre-Flight Check"):
+        assert f"## {heading}" in parent, heading
+
+
+def test_a_stage_card_carries_its_readme_template_and_not_the_index():
+    expect = {"plan": "Screen_plans_README.md", "code-be": "Coding_Records_README.md", "code-fe": "Coding_Records_README.md",
+              "test-be": "Test_Instruction_README.md", "test-fe": "Test_Instruction_README.md",
+              "review": "Code_Review_README.md", "accept": "Final_Acceptance_README.md"}
+    for name, template in expect.items():
+        text = real_card(name)
+        assert f"> Source: templates/{template} §" in text, name
+        assert "\n## Required Structure" in text, name
+        assert "\n## Current " not in text, name
+
+
+# A card's budget is a guard against tagging drift, set a little above its size when the markers were
+# placed (a share of all sources, the stage README templates included): a section tagged with every
+# stage "to be safe" grows the cards back into the manuals. The reviewer checks code against nearly
+# every rule, so its budget is the exception rather than the target. A card over budget is not too
+# big to read (it has parts); it is a card that took sections its stage does not act on.
+BUDGET = {"plan": 0.40, "code-be": 0.37, "code-fe": 0.33, "test-be": 0.41, "test-fe": 0.33,
+          "review": 0.62, "accept": 0.08, "parent": 0.30}
+
+
+def test_every_card_stays_within_its_share_of_the_sources():
+    cards = real_report()["cards"]
+    assert set(cards) == set(BUDGET)
+    too_big = {n: c["share"] for n, c in cards.items() if c["share"] > BUDGET[n]}
     assert not too_big, too_big

@@ -10,6 +10,8 @@ When the user asks to implement a screen, the agent reads this file, resolves pl
 ## Contents
 
 - [The Pipeline](#the-pipeline)
+  - [Stages, Artifacts And Closing Gates](#stages-artifacts-and-closing-gates)
+  - [Stage 1 Is Computed, Not Written](#stage-1-is-computed-not-written)
 - [Stage 0 — Legacy Analysis (External To This Pipeline)](#stage-0-legacy-analysis-external-to-this-pipeline)
 - [Run Modes](#run-modes)
   - [Backfill Rules](#backfill-rules)
@@ -36,7 +38,7 @@ When the user asks to implement a screen, the agent reads this file, resolves pl
 - [Folder Map](#folder-map)
 
 <!-- /card -->
-<!-- card: pre s1 s2 s3a s3b s4a s4b s5 s6 orch -->
+<!-- card: pre orch -->
 ## The Pipeline
 
 ```mermaid
@@ -46,7 +48,9 @@ flowchart LR
     G1 --> S2["Stage 2<br/>Screen plan<br/>BE + FE contract"]
     S2 --> G2{{"G2<br/>Rules"}}
     G2 --> S3a["3a Backend<br/>coding"]
+    G2 --> LQ{"Look questions<br/>(user, frontend)"}
     S3a --> S3b["3b Frontend<br/>coding"]
+    LQ --> S3b
     S3b --> G3{{"G3<br/>API + UI"}}
     G3 --> S4a["4a Backend<br/>test"]
     S4a --> S4b["4b Frontend<br/>test"]
@@ -62,18 +66,23 @@ flowchart LR
     S6 -->|accepted| DONE["Ready to merge"]
 ```
 
+<!-- /card -->
+<!-- card: pre s1 s2 s3a s3b s4a s4b s5 s6 orch -->
+### Stages, Artifacts And Closing Gates
+
 | Stage | Owner folder | Output artifact | Closing gate |
 |---|---|---|---|
 | 0. Legacy analysis | evidence dirs | populated evidence, optional screen inventory | Evidence sufficiency rule (`LEGACY_EVIDENCE.md` §7) |
 | 1. Scope (computed) | — | none: `screen_scope.py` and `screen_decisions.py` report what the screen has to cover and what is undecided; nothing is written | **G1 Evidence Coverage**, computed |
 | 2. Screen plan | `Screen_plans/` | `Screen_plans/{screen}.md` (backend **and** frontend contract) | **G2 Rule Coverage** + both contracts defined, gap matrix populated |
+| — Look questions (frontend track; the user decides) | `Screen_plans/` | the answers in `Screen_plans/{screen}.md` §4.7 Look | Every look question answered or its default accepted, before 3b |
 | 3a. Backend coding | `Coding_Records/` + `{{BACKEND_ROOT}}` | code + `Coding_Records/{screen}.md` §Backend | `{{LINT_CMD}}` passes |
 | 3b. Frontend coding | `Coding_Records/` + `{{FRONTEND_ROOT}}` | code + `Coding_Records/{screen}.md` §Frontend | `{{FE_LINT_CMD}}` passes |
 | — | — | — | **G3 Implementation Coverage** (API + UI) |
 | 4a. Backend test | `Test_Instruction/` | `Test_Instruction/{screen}.md` §Backend + test run | Backend tests green, or blocker recorded with rerun command |
 | 4b. Frontend test | `Test_Instruction/` | `Test_Instruction/{screen}.md` §Frontend + E2E run | Frontend tests green, or blocker recorded with rerun command; state screenshots taken in the e2e container and the UI sign-off sheet built |
 | — | — | — | **G4 Verification Evidence**, computed |
-| — UI sign-off (frontend track; the user decides) | `Test_Instruction/` | the sheet from `screen_ui_sheet.py`, a sign-off row in `Test_Instruction/{screen}.md` §4 | Latest round `accepted` by the user; a list of changes goes back to 3b as one batch |
+| — UI sign-off (frontend track; the user decides) | `Test_Instruction/` | the sheet from `screen_ui_sheet.py` (under `.ak/ui-signoff/`), the round in `Test_Instruction/{screen_key}/ui-signoff.json` | Latest round `accepted` by the user and its baselines committed; a list of changes goes back to 3b as one batch |
 | 5. Review | `Code_Review/` | `Code_Review/{screen}.md` | Verdict `approved` or `approved with follow-ups`; traceability rows closed |
 | 6. Final acceptance (generated; the user decides) | `Final_Acceptance/` | `Final_Acceptance/{screen}.md`: the page `screen_record.py` writes, and the user's decision | Recommendation `approve` or `approve with follow-ups`, and `User decision: accepted` |
 | — (any stage) | `Bug_Reports/` | `Bug_Reports/{screen}.md` | No gate — filed the moment a single-screen defect is found; an open High-severity entry is a Stage 5 finding |
@@ -84,11 +93,19 @@ flowchart LR
 
 **Measured facts are generated into the records.** A track status, a test count, a rule's state, a G4 finding, a canary, parity, the files changed and the defaults a screen proceeds on are measured by scripts; `screen_record.py` writes them into marked blocks of the coding record, the test instruction and the acceptance page, and `--check` reports a block that no longer matches its inputs. Prose cites a block and never restates it: a number retyped by hand is not retyped when it changes, and a review then spends an iteration on the stale copy.
 
-**The look is signed off before review.** UI sign-off is a decision gate like Stage 6: the user accepts the screen's look from pictures, so requests about the look are batched into UI rounds rather than review iterations, and the reviewer checks the code without re-judging the look. See `FRONTEND_TESTING.md` §UI Sign-Off.
+**The look is asked before 3b and signed off before review.** After G2 the parent asks the user, once, the look questions the plan lists (§4.7 Look: columns and order, widths, alignment, formats, headings, the four data states, keyboard), with the to-be wireframe and the reference screen's screenshot beside them, and records the answers in the plan; 3b builds to them. On a measured run, look questions answered before 3b left the reviewer no look finding, where a default the user rejects only at sign-off costs a 3b and 4b round. UI sign-off is then a decision gate like Stage 6: the user accepts the built screen from pictures, checked against the answers already decided, so requests about the look are batched into UI rounds rather than review iterations, and the reviewer checks the code without re-judging the look. See `FRONTEND_TESTING.md` §UI Sign-Off.
+
+**A parity difference is the owner's to accept.** A tester writes each difference from the legacy result with a proposal, never an approval. The parent asks the owner once, a numbered list of every difference of the screen, records each approval with the owner's name and date, and writes a `traceability` row in `Known_Issues.md` marked `wont_fix` for each accepted one.
 
 **Coverage gates** catch drift between stages. Full specification in `TRACEBACK_GATES.md`.
 
+<!-- /card -->
+<!-- card: pre s1 orch -->
+### Stage 1 Is Computed, Not Written
+
 **Stage 1 is computed, not written.** It used to be a business-flow document an agent wrote per screen, and gate G1 measured that copy against the evidence. Everything it held already exists in the extraction: workflows are `TraceabilityMatrix.csv` rows, business rules are `BR-` entries in the identifier register, legacy defects are risks that each carry a Mitigation, and what is undecided is the decision queue. A second narrative could only drift from them. `screen_scope.py` computes the scope instead (a rule or risk belongs to a screen when it cites an evidence item one of the screen's traceability rows cites: exact, and a superset by design), and what the old "Legacy versus new system" section held is the screen's risks with their dispositions, decided by the decider rather than written by an agent. Nothing reads `Business_flows/`: a project that has files there keeps them as history, and a new project does not create the folder.
+
+The scope report always carries a cross-cutting line: rules and risks linked to this screen only through evidence most screens cite, so the evidence cannot say whether they belong here (`Cross-cutting: 0` when there are none). The plan cites one only if it applies. If one plainly belongs to this screen (or to another), say so to the user, who places it with `$ak decisions --place <id>=<F-id> --by <name>`; never place it for them.
 
 Stage 1 needs the extraction's registers. A project whose Stage 0 was manual export (`{{AK_RUN_DIR}}` is `n/a`) has none to compute from, so pre-flight stops and reports it; run the extraction first.
 
@@ -138,7 +155,7 @@ Two real states worth naming. `be_mode: Backfill, fe_mode: Greenfield` — backe
 - G3 in Backfill is usually a no-op for the affected track, because the code already exists. That is expected, not a sign the gate did nothing.
 
 <!-- /card -->
-<!-- card: pre s6 -->
+<!-- card: pre -->
 ## Pre-Flight Check
 
 Run once per screen, before Stage 1. These reads are independent — batch them into a single tool-call message.
@@ -159,7 +176,7 @@ Run once per screen, before Stage 1. These reads are independent — batch them 
    - Otherwise `PUBLISHED` → proceed. If the enriched artifacts (`Evidence.json`, `TraceabilityMatrix.csv`, `<bundle_id>/phase-readiness.json`, `<bundle_id>/coverage.json`) are present, prefer them per `LEGACY_EVIDENCE.md` §6.1; if only `phase_gates` is present, that alone satisfies this step.
    - State in the pre-flight announcement which tier was used — `phase_gates` only, or enriched. A screen that silently used the weaker signal must not read the same as one that used the stronger.
    - `{{AK_RUN_DIR}}` holds `extraction.lock.json` → it is the copy `sync_extraction.py` made of what this pipeline reads, for a repository whose developers do not have the investigation workspace. Its `phases` verdicts are the gate, read as above (`PUBLISHED`, `REJECTED`, `NOT_REQUESTED`); say `lock` as the tier. When the workspace the lock names is reachable, run `sync_extraction.py --check` first: a copy that no longer matches the workspace stops pre-flight until it is synced, because planning from a stale register is planning from an answer that may have changed.
-   - No `run-state.json`, and `{{AK_RUN_DIR}}` is a workspace built phase by phase (`manifest.yaml` beside `output/`) → that workspace's gate is `$ak conformance --outputs {{AK_RUN_DIR}}/output`: a phase document with a failed check is the `REJECTED` above, one that passes is `PUBLISHED`, and a phase with no document is `NOT_REQUESTED`. Say `conformance` as the tier in the pre-flight line.
+   - No `run-state.json`, and `{{AK_RUN_DIR}}` is a workspace built phase by phase (`manifest.yaml` beside `output/`) → that workspace's gate is `$ak conformance --outputs {{AK_RUN_DIR}}/output` (run as `python "${CLAUDE_PLUGIN_ROOT}/scripts/ak.py" conformance --outputs {{AK_RUN_DIR}}/output`): a phase document with a failed check is the `REJECTED` above, one that passes is `PUBLISHED`, and a phase with no document is `NOT_REQUESTED`. Say `conformance` as the tier in the pre-flight line.
 
    If `{{AK_RUN_DIR}}` is `n/a`, Stage 0 was manual export: verify per `LEGACY_EVIDENCE.md` for `{{LEGACY_VARIANT}}` — at minimum the sufficiency rule in §7. Stage 1 is computed from the extraction's `*_Identifiers.json` and `*_TraceabilityMatrix.csv`, which a manual export does not have: **stop** and say so. `screen_scope.py` exits `2` for the same reason when either file is absent from a directory that is not `n/a`.
 6. **Verify the table mapping** at `{{TABLE_MAP_DOC}}` covers the tables and fields this screen needs. If not, stop and ask for it to be extended.
@@ -237,7 +254,7 @@ Stages are sequential because each consumes the previous artifact. Parallelism i
 Writes are never batched. Any call depending on a prior result runs sequentially.
 
 <!-- /card -->
-<!-- card: s2 s3a s3b s4a s4b s5 orch -->
+<!-- card: s2 s3a s3b s5 orch -->
 ### Rule 2 — Do not parallelize across stages within one screen
 
 Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the contract Stage 2 froze. Stage 4a needs Stage 3a's code. Stage 4b needs a running backend, therefore Stage 4a first. Stage 5 needs test evidence. None of these pairs may overlap.
@@ -265,7 +282,7 @@ Frontend files are a second axis: if two screens share a frontend layout, route 
 Within Stage 4a, independent test suites may run concurrently. Within Stage 5, evidence reads for the checklist groups may be batched; findings and verdict are written sequentially afterwards.
 
 <!-- /card -->
-<!-- card: pre s2 s3a s3b s4a s4b s5 orch -->
+<!-- card: pre orch -->
 ## Update Gates For Registry And Issue Log
 
 `Screens_Registry.md` and `Known_Issues.md` go stale within a few changes unless writes are tied to pipeline events. These are the only permitted write moments.
@@ -274,7 +291,8 @@ Within Stage 4a, independent test suites may run concurrently. Within Stage 5, e
 |---|---|---|
 | **1 — Pre-flight** | Pipeline starts on a future-scope row | Promote row to active; statuses unchanged |
 | **2 — Coding stage end** | After 3a and after 3b, once the coding record is written | Track status → `implemented`, or `partial` / `blocked` when applicable; promote cross-screen findings to `Known_Issues.md`; open a row per blocking question |
-| **3 — Review verdict** | After the Stage 5 verdict | On `approved`: set `status_be` and/or `status_fe` → `verified` for the tracks this change covered. Open rows for systemic follow-ups. Close issue rows this change resolved. On `changes requested`: change nothing |
+| **3 — Review verdict** | After the Stage 5 verdict | From the reviewer's intended rows (the reviewer writes neither file): on `approved`, set `status_be` and/or `status_fe` → `verified` for the tracks this change covered. Open rows for systemic follow-ups. Close issue rows this change resolved. Write the `Code_Review/README.md` index row. On `changes requested`: change nothing but the index row |
+| **5 — Parity decision** | After 4a, once the owner answers | One `traceability` row per accepted parity difference, status `wont_fix`, naming the owner and the date |
 | **4 — Abort** | Pipeline halts on a blocker | Track status → `blocked` when screen-level; open an issue row when the cause is cross-screen |
 
 Gates G1 to G4 also write `traceability` rows — see `TRACEBACK_GATES.md`.
@@ -284,7 +302,7 @@ The coding record's `status` block reads the registry, so after a status write a
 **Forbidden:** changing a status without a triggering event; closing an issue row without naming the resolving change or review; two agents writing either file concurrently (the parent queues those writes).
 
 <!-- /card -->
-<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
+<!-- card: s1 s2 s3a s3b s4a s4b s5 orch -->
 ## Traceback Gates
 
 Four gates sit between stages. G1 to G3 check coverage; G4 checks that the verification is evidence:
@@ -299,7 +317,7 @@ Severity drives the action: **HIGH** blocks and prompts the user with `examine` 
 Full specification — classification examples per gate, anchor format, the `examine` sub-flow, mode-aware behavior, and upgrade rules — is in `TRACEBACK_GATES.md`.
 
 <!-- /card -->
-<!-- card: pre s1 s2 s3a s3b s4a s4b s5 s6 orch -->
+<!-- card: pre orch -->
 ## Master Agent Prompt
 
 ```text
@@ -338,7 +356,14 @@ Stage 2 — Screen plan:
 - Produce BOTH contracts: backend (endpoints, request/response, side effects) and frontend
   (route, screen elements, interactions, client validation, state, output rendering).
 - Mark the backend contract frozen if 3a and 3b will run concurrently.
+- Fill §4.7 Look with a default and a source per question, and name the stage of every deliverable.
 - Closing gate: G2 Rule Coverage + gap matrix populated, with `screen_scope.py --plan Screen_plans/{screen}.md` reporting no finding.
+
+Look questions (frontend track, after G2, before 3b; the parent):
+- Ask the user once the look questions §4.7 lists, numbered, with the to-be wireframe and the
+  reference screen's screenshot as references. Never answer them. Record each answer (or the
+  default accepted) with the user's name and the date in §4.7; 3b builds to those answers.
+- 3a need not wait for the answers.
 
 Stage 3a — Backend coding:
 - Implement under {{BACKEND_ROOT}} following {{BACKEND_RULES_DOC}} and {{CONVENTIONS_DOC}}.
@@ -347,7 +372,8 @@ Stage 3a — Backend coding:
   writes the record's status, files and decisions blocks.
 
 Stage 3b — Frontend coding:
-- Implement under {{FRONTEND_ROOT}} following {{FRONTEND_RULES_DOC}} and {{CONVENTIONS_DOC}}.
+- Implement under {{FRONTEND_ROOT}} following {{FRONTEND_RULES_DOC}} and {{CONVENTIONS_DOC}},
+  and build to the look answers in the plan's §4.7.
 - Write Coding_Records/{screen}.md section Frontend.
 - Closing gate: {{FE_LINT_CMD}} passes, then G3 Implementation Coverage (API + UI). After update
   gate 2, `screen_record.py --write --only coding` again.
@@ -359,18 +385,31 @@ Stage 4a — Backend test:
   before writing artifacts, if that directory is in use.
 - Closing gate: tests green, or an explicit blocker with a recorded rerun command. After G4,
   `screen_record.py --write --only test` writes the results and evidence blocks from the result files.
+- Parity differences: the tester returns each with a proposal, never an approval. Ask the owner once
+  (numbered, every difference of the screen); record each approval with the owner's name and date
+  (the case's `approvedDifference` in cases.json, then rerun parity, G4 and `--only test`), and write
+  a `wont_fix` `traceability` row per accepted difference (update gate 5).
 
 Stage 4b — Frontend test:
 - Requires the backend running and Stage 4a green.
 - Run {{FE_E2E_TEST_CMD}} (and {{FE_UNIT_TEST_CMD}} if defined).
 - Compare rendered output against legacy output samples for report and export screens.
 - Screenshot every visible state inside the e2e container (FRONTEND_TESTING.md Visual Baseline),
-  then build the sheet with screen_ui_sheet.py and return its path.
+  then build the sheet and the round's record, and return the sheet's path:
+  `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_ui_sheet.py" --screen "{screen}" --key {screen_key}
+  --shots <snapshot folder> --record {{DOCS_DIR}}/Test_Instruction/{screen_key}/ui-signoff.json`
+  (plus `--ref LABEL=PATH`; no `--out`: the sheet lands in `.ak/ui-signoff/`, outside the e2e output
+  folder a test rerun wipes).
 - Closing gate: tests green, or an explicit blocker with a recorded rerun command. After G4,
   `screen_record.py --write --only test` again.
 
 UI sign-off (frontend track, after G4):
 - Ask the user once: `accepted`, or a numbered list of changes naming the states. Never answer it.
+  The built screen is checked against the look answers §4.7 already holds.
+- When they answer, add `"decision"` (exactly `accepted`, or their numbered list), `"by"` and
+  `"date"` to that round in ui-signoff.json.
+- On `accepted`, commit the candidates as the baseline before Stage 6, then rerun
+  `screen_record.py --write --only coding`: the commit changed the files the coding record lists.
 - Changes go back to 3b in one batch, then 4b and a new sheet: a UI round, not a review iteration.
 
 Stage 5 — Review:
@@ -384,10 +423,15 @@ Stage 5 — Review:
   re-check so a gate omission is caught here.
 - Read Bug_Reports/{screen}.md if it exists. An open High-severity entry is itself a blocker;
   fold Medium/Low entries into the review findings rather than treating them as already handled.
+- Findings use the review template's severities only: blocker, should-fix, nit, follow-up.
+- The reviewer returns the registry, issue and README index rows as intended rows; the parent
+  writes them at update gate 3.
 - Closing gate: verdict approved or approved with follow-ups; no blocker findings.
 
 Stage 6 — Final acceptance (generated; the user decides):
 - Follow the steps in Final_Acceptance/README.md. The parent runs them; no agent writes the page.
+- The accepted baselines are committed first: the page compares each state's committed file
+  with the sha256 the accepted round recorded.
 - `screen_record.py --write --only accept` (with `--ak`) writes Final_Acceptance/{screen}.md from
   the files: the Stage 5 verdict and open findings, the test results and G4 counts, the latest UI
   round, the decision items, and the recommendation with the rule that fired.
@@ -466,6 +510,9 @@ Step C — Collect:
   reports it. The parent asks once with the report's numbered list, then dispatches the decisions back.
 - UI sign-off is collected the same way: the parent gathers every screen's sheet and asks once,
   one numbered section per screen.
+- Look questions: a group does not stop for them; it builds to the §4.7 defaults and lists the
+  questions still `pending` in its handoff. Ask them before dispatching the groups when the plans
+  exist, or with the sheets; an answer that differs from a default is a change for the UI round.
 - The parent writes the intended registry and issue rows, once, after the report.
 
 Step D — Review and accept:
@@ -475,20 +522,21 @@ Step D — Review and accept:
 ```
 
 <!-- /card -->
-<!-- card: s1 s2 s3a s3b s4a s4b s5 s6 -->
+<!-- card: s1 s2 s3a s3b s4a s4b s5 s6 orch -->
 ## Stage Inputs And Outputs
 
 | Stage | Reads | Writes |
 |---|---|---|
 | 1 | `{{AK_RUN_DIR}}`: `TraceabilityMatrix.csv`, `Evidence.json`, the identifier register, `DecisionQueue.json` | nothing; the scope report is printed, and a G1 finding is filed as a `traceability` row |
-| 2 | The Stage 1 scope report, current backend and frontend sources, `{{TABLE_MAP_DOC}}`, prior G1 traceability rows | `Screen_plans/{screen}.md` |
+| 2 | The Stage 1 scope report, current backend and frontend sources, `{{TABLE_MAP_DOC}}`, prior G1 traceability rows, the to-be wireframe and the reference screen | `Screen_plans/{screen}.md`, its §4.7 look questions with `decided by` pending |
+| Look questions | The plan's §4.7, the to-be wireframe, the reference screen's screenshot | The answers in §4.7, with who and when (the parent, from the user only) |
 | 3a | Stages 1–2, `{{BACKEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}`, `{{TABLE_MAP_DOC}}`, prior gate rows | Code under `{{BACKEND_ROOT}}`, `Coding_Records/{screen}.md` §Backend and its blocks |
 | 3b | Stages 1–2, `{{FRONTEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}`, backend contract, prior gate rows | Code under `{{FRONTEND_ROOT}}`, `Coding_Records/{screen}.md` §Frontend and its blocks |
-| 4a | Stages 1–3, reference data per `{{REFERENCE_DB_POLICY}}` | `Test_Instruction/{screen}.md` §Backend and its blocks, the result files in `Test_Instruction/{screen_key}/`, API collection artifacts |
-| 4b | Stages 1–3, running backend, legacy output samples, the accepted screenshot baselines in git | `Test_Instruction/{screen}.md` §Frontend and its blocks, E2E result files, visual comparison notes, candidate screenshots, the UI sign-off sheet |
-| UI sign-off | The sheet | The round's row in `Test_Instruction/{screen}.md` §4 (decision and by from the user only); on `accepted`, the candidates committed as the baseline |
-| 5 | All upstream artifacts and whether their blocks are current (`screen_record.py --check`), code, test output, the latest UI sign-off row, all traceability rows for the screen | `Code_Review/{screen}.md` (current state), `Code_Review/{screen}.history.md` (append), registry status, issue-row closures |
-| 6 | What `screen_record.py` reads: the Stage 5 review, the test results, the latest UI sign-off row, the registry, the decision queue | `Final_Acceptance/{screen}.md`: the generated block, then the user's decision once they answer, and its index row. **Not** the registry — `verified` is granted at Stage 5 |
+| 4a | Stages 1–3, reference data per `{{REFERENCE_DB_POLICY}}` | `Test_Instruction/{screen}.md` §Backend and its blocks, the result files in `Test_Instruction/{screen_key}/`, API collection artifacts, each parity difference with a proposal (never an approval) |
+| 4b | Stages 1–3, running backend, legacy output samples, the accepted screenshot baselines in git | `Test_Instruction/{screen}.md` §Frontend and its blocks, E2E result files, visual comparison notes, candidate screenshots, the UI sign-off sheet under `.ak/ui-signoff/` and the round in `Test_Instruction/{screen_key}/ui-signoff.json` |
+| UI sign-off | The sheet | The round's `decision`, `by` and `date` in `ui-signoff.json` (the parent, from the user only); on `accepted`, the candidates committed as the baseline, then `screen_record.py --write --only coding` |
+| 5 | All upstream artifacts and whether their blocks are current (`screen_record.py --check`), code, test output, the latest UI sign-off round, all traceability rows for the screen | `Code_Review/{screen}.md` (current state), `Code_Review/{screen}.history.md` (append). The registry status, the issue rows and the `Code_Review/README.md` index row are returned as intended rows; the parent writes them at update gate 3 |
+| 6 | What `screen_record.py` reads: the Stage 5 review, the test results, the latest UI sign-off round and its committed baselines, the registry, the decision queue | `Final_Acceptance/{screen}.md`: the generated block, then the user's decision once they answer, and its index row. **Not** the registry — `verified` is granted at Stage 5 |
 
 <!-- /card -->
 <!-- card: pre s1 s2 s3a s3b s4a s4b s5 orch -->

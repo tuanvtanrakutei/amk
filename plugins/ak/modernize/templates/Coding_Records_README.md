@@ -1,8 +1,9 @@
+<!-- card: s3a s3b -->
 # Coding Records
 
 > **Template.** Copy to `{{DOCS_DIR}}/Coding_Records/README.md`.
 >
-> **For end-to-end work use `MASTER_WORKFLOW.md`, not the per-stage prompt below.** Coding is Stage 3a (backend) and Stage 3b (frontend); they run after Stage 2 and before Stage 4a.
+> **This is Stage 3's own prompt and structure.** The parent runs the pipeline (`MASTER_WORKFLOW.md`) and dispatches Stage 3a (backend) and Stage 3b (frontend) after Stage 2, and before Stage 4a. Run this prompt for the track you were given.
 
 Stage 3a and 3b artifact. One file per screen recording **what was actually built** — files touched, decisions made, deviations from the plan, and open questions.
 
@@ -43,7 +44,7 @@ Workflow:
 3. Write or refresh the coding record using the template in this README. Fill only the sections for
    the tracks you worked on; leave the other track's sections as they were.
 4. Append a changelog row for this iteration.
-5. Update the index table in this README.
+5. Return this README's index row in the handoff; the parent writes the index at the update gate, so one writer owns each file.
 6. Do NOT report the track as complete if lint failed, tests failed, or coverage is unknown. Set the
    status honestly so the reviewer can act.
 7. Last, once the track's registry status is written (update gate 2), run
@@ -244,14 +245,18 @@ Anything affecting more than one screen is promoted to `Known_Issues.md`; note t
 4. If lint or tests failed, say so. A record that hides a red result makes the reviewer's approval meaningless.
 5. Every deferral needs a reason and a tracking location, otherwise a gate will correctly treat it as an omission.
 6. A number or status a script measures lives in its block; prose cites the block and never restates it. A record once still said parity was missing after parity had passed: the status had been retyped into prose and not retyped when it changed, and `screen_record.py --check` can find a stale block but not a stale sentence.
-7. Update the index table below when adding a file.
+7. Return this README's index row in the handoff; the parent writes the index at the update gate, so one writer owns each file.
 
+<!-- /card -->
+<!-- card: none -->
 ## Current Coding Records
 
 | Screen | Coding record | Backend status | Frontend status | Test instruction | Code review |
 |---|---|---|---|---|---|
 | | | | | | |
 
+<!-- /card -->
+<!-- card: none -->
 ## Related Documents
 
 | Document | Relationship |
@@ -263,3 +268,4 @@ Anything affecting more than one screen is promoted to `Known_Issues.md`; note t
 | `Code_Review/{screen}.md` | Downstream: verifies it |
 | `modernize/scripts/screen_record.py` | Writes the §1 blocks; Stage 5 runs its `--check` |
 | `{{BACKEND_RULES_DOC}}`, `{{FRONTEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}` | The rules this record must comply with |
+<!-- /card -->

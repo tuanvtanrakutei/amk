@@ -74,6 +74,8 @@ For PARITY tier, do **not** mock the artifact generation. The point of that tier
 
 **Add inputs nobody used.** A sample set that only matches on the cases its author chose says little. After the recorded cases match, write at least ten more inputs that were not in the sample set and run them through the legacy system and the new one: boundaries (smallest, largest, one past each limit), the empty input, an oversize one, malformed records, rows in a different order, and the encodings the operator's own tools produce. List each as a case with `"origin": "fresh"`, the `"input"` file it ran on and its `"kind"`, and run `screen_parity.py --min-fresh 10 --min-kinds 4`. A fresh case counts once, only when it was compared and no other case ran on the same input bytes; ten inputs of one kind do not meet the minimum of kinds. A fresh input whose output differs is a finding, not a case to drop.
 
+**The tester never approves a difference.** `approvedDifference` in `cases.json` is a person's acceptance, so the tester leaves it out: write each difference in the test instruction with a proposal (keep the legacy behavior, or accept the new one, and why) and return the list to the parent. The parent asks the owner once, a numbered list of every difference of the screen, then writes each approval into its case with the owner's name and date (`"approvedDifference": "<reason>; accepted by <name> on <YYYY-MM-DD>"`), has parity, G4 and `screen_record.py --only test` rerun, and writes a `traceability` row in `Known_Issues.md` marked `wont_fix` for each accepted difference. G4 reports an accepted difference at LOW; that row is its record, so the reviewer finds it closed rather than missing.
+
 <!-- /card -->
 <!-- card: s4a -->
 ## Pre-Check: Is The Environment The Problem?

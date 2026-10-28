@@ -50,6 +50,10 @@ import io
 import os
 import re
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import screen_decisions as sd  # noqa: E402  (a sibling script: one resolver for the extraction folder)
 
 ISSUE_STATUSES = {"open", "in_progress", "resolved", "deferred", "wont_fix"}
 REGISTRY_STATUSES = {"not_started", "implemented", "verified", "partial", "blocked"}
@@ -256,7 +260,7 @@ def check_dangling_doc_refs(
             if "{" in name or base in present or PROSE_DOC_RE.match(base):
                 continue
             f.add("MEDIUM", "dangling-doc-ref", rel(path, docs_dir),
-                  "cites `%s`, which exists nowhere in the docs or source trees" % name)
+                  "cites `%s`, which exists nowhere in the docs, source or extraction trees" % name)
 
 
 # ---------------------------------------------------------------- issue checks
@@ -575,13 +579,19 @@ def check_layout(f: Findings, docs_dir: str) -> None:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Validate a modernization project's documentation set.")
-    ap.add_argument("--docs-dir", required=True, help="the project's per-screen artifact directory")
+    ap.add_argument("--docs-dir", "--docs", dest="docs_dir", required=True,
+                    help="the project's per-screen artifact directory")
+    ap.add_argument("--ak", "--queue", dest="ak", default="",
+                    help="the extraction folder (AK_RUN_DIR); a citation of a document that lives there is "
+                    "resolved there, not reported as dangling. Default: the AK_RUN_DIR environment variable")
     ap.add_argument("--plugin-dir", default="", help="plugin root, to learn which config keys are consumed")
     ap.add_argument("--source-dir", default="", help="source tree, to resolve issue citations and anchors")
     ap.add_argument("--report", default="", help="where to write the UTF-8 report (default: stdout only)")
     args = ap.parse_args(argv)
 
     docs = args.docs_dir
+    ak_dir = sd.resolve_run_dir(args.ak) or sd.run_dir_from_environment()
+    ak_root = str(ak_dir) if ak_dir is not None and ak_dir.is_dir() else ""
     if not os.path.isdir(docs):
         sys.stderr.write("cannot run: --docs-dir %s is not a directory\n" % docs)
         return 2
@@ -599,7 +609,7 @@ def main(argv: list[str]) -> int:
     check_dangling_doc_refs(
         f,
         docs,
-        [args.source_dir, os.path.dirname(os.path.abspath(docs)), args.plugin_dir],
+        [args.source_dir, os.path.dirname(os.path.abspath(docs)), args.plugin_dir, ak_root],
         ignored_paths,
     )
     check_layout(f, docs)

@@ -8,7 +8,10 @@ description: "Implement one screen from its existing, already-frozen screen plan
 Run **Stages 3a and 3b** for the screen named in the request, against the contract its
 screen plan already froze. `MASTER_WORKFLOW.md` is the authority on both stages; read the stage
 cards `${CLAUDE_PLUGIN_ROOT}/modernize/cards/code-be.md` (3a) and `code-fe.md` (3b) rather than the
-manuals in full, and open a manual section only when a card does not settle a question. When the
+manuals in full, every part of each (part 1's header names them), and open a manual section only when
+a card does not settle a question. A card carries its stage's README template; read the project's
+`Coding_Records/README.md` only for its overrides and its index (a thin file), or where a full copy
+differs from the card. When the
 runtime has them, dispatch `ak:backend-coder` for 3a and `ak:frontend-coder` for 3b (both sonnet).
 
 The pipeline manuals named here by bare filename (`MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md`,
@@ -34,6 +37,9 @@ for you.
 2. Its gap matrix must be populated. An empty gap matrix means Stage 2 never closed G2.
 3. Read `PROJECT_CONFIG.md`, then the card for each track you run, and for
    Stage 3b `FE_PATTERN_DOCS` and `UI_DESIGN_DOC`.
+   Before Stage 3b, the plan's §4.7 Look must have its questions decided. Any row whose `decided by`
+   is still `pending`: ask the user them once, numbered, with the to-be wireframe and the reference
+   screen's screenshot, record the answers there, then code to them.
 4. Resolve and announce `be_mode` and `fe_mode` before editing anything.
 
 ## Then

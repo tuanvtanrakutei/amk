@@ -98,10 +98,18 @@ def project(tmp_path):
 
 
 def test_session_start_is_silent_outside_a_project(tmp_path):
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    out = run(CONTEXT, {"cwd": str(empty)}, empty)
-    assert (out.returncode, out.stdout) == (0, "")
+    # Not under pytest's shared base folder: the hook also looks one level below each parent, and
+    # other tests leave a PROJECT_CONFIG.md at the top of their own tmp_path, a sibling of this one.
+    import shutil
+    import tempfile
+    root = Path(tempfile.mkdtemp(prefix="ak-no-project-"))
+    try:
+        empty = root / "a" / "b" / "empty"
+        empty.mkdir(parents=True)
+        out = run(CONTEXT, {"cwd": str(empty)}, empty)
+        assert (out.returncode, out.stdout) == (0, "")
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def test_session_start_summarises_the_project(project):
@@ -265,3 +273,13 @@ def test_hooks_json_registers_both_hooks():
     assert "matcher" not in stop
     assert config["PostToolUse"][0]["hooks"][0]["command"].endswith("hooks/scope_sensor.py\"")
     assert all(entry["hooks"][0]["timeout"] == 10 for key in config for entry in config[key])
+
+
+def test_a_project_beside_a_parent_folder_is_not_this_sessions_project(tmp_path):
+    # Every session under a tree used to report a project that only sat beside one of its parents.
+    (tmp_path / "other" ).mkdir()
+    (tmp_path / "other" / "PROJECT_CONFIG.md").write_text("| `KIT_VERSION` | `1.0.0` |\n", encoding="utf-8")
+    here = tmp_path / "work" / "deep"
+    here.mkdir(parents=True)
+    out = run(CONTEXT, {"cwd": str(here)}, here)
+    assert (out.returncode, out.stdout) == (0, "")

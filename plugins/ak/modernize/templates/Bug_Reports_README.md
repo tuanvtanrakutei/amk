@@ -1,3 +1,4 @@
+<!-- card: s3a s3b s4a s4b s5 -->
 # Bug Reports
 
 > **Template.** Copy to `{{DOCS_DIR}}/Bug_Reports/README.md`.
@@ -144,6 +145,8 @@ message may already cite its ID.
 4. Severity is a statement about impact, not about how easy the fix is.
 5. An `INFO` entry documents a decision, not a defect — do not use it to soften a real bug into something that reads as resolved.
 
+<!-- /card -->
+<!-- card: s5 -->
 ## Related Documents
 
 | Document | Relationship |
@@ -152,3 +155,4 @@ message may already cite its ID.
 | `TRACEBACK_GATES.md` | Anchor format for citing legacy evidence |
 | `Coding_Records/{screen}.md` | Where a fix is actually implemented and logged |
 | `Code_Review/{screen}.md` | Open entries here are read at Stage 5; an unresolved High-severity one is a review finding |
+<!-- /card -->

@@ -12,6 +12,52 @@ that it should now work.
 
 ## Open
 
+### A132 - the first screen run on 2.29.0: what made each agent re-derive, guess or read a script
+
+**Found 2026-10-28 running a live project's second list screen through the whole 2.29.0 pipeline**, with
+measurement. The run ended in one review iteration and one UI sign-off round, where the previous screen
+needed eleven review iterations. The main reason: the parent asked the look questions before frontend
+coding, by hand, so the reviewer had no look finding. The run logged 53 gaps. This entry closes the costly
+groups and lists the rest.
+
+Changed:
+
+- **Cards fit one read and hold only the stage's work** (gaps 2, 20, 28, 44). Orchestration (the pipeline
+  diagram, the Master Agent Prompt, update gates, multi-screen) left the stage cards. Each card now carries
+  its stage's README template (prompt and required structure), so there is no second read. A card over
+  55,000 bytes is written in parts split at block boundaries, and part 1 names them all. `template_sync`
+  ignores the marker lines. Card totals did not shrink much: about 15-18 KB of orchestration out, 6-13 KB
+  of template in. The gain is that nothing is truncated and nothing is read twice.
+- **Look questions before 3b** (gaps 9, 10, 25): `Screen_plans` §4.7 Look (default, source, decided by),
+  and a parent step after G2 that asks them once. The plan names the stage of every deliverable.
+- **UI sign-off evidence** (gaps 37, 42, 43, 47, 48): `screen_ui_sheet.py --record` writes
+  `ui-signoff.json` with a sha256 per state. The sheet goes to `.ak/ui-signoff/`, outside the folder a test
+  rerun wipes. `screen_record.py` checks the committed baselines against the accepted hashes (`fix
+  required` on a mismatch). Playwright platform suffixes are stripped.
+- **One flag name** (gaps 4-8, 15, 30, 38, 39): `--docs`/`--docs-dir` and `--ak`/`--queue` are accepted
+  everywhere, and a relative extraction folder resolves from the repository root. `validate_docs --ak`,
+  `Cross-cutting: 0`, `--tests` with several paths, `screen_verify --fail-on`. Without `--ak`,
+  `screen_rule_ids` reads the register from `AK_RUN_DIR`.
+- **A parity difference is the owner's** (gaps 33, 49): the tester proposes and the parent asks once and
+  records owner and date. An accepted difference gets a `wont_fix` traceability row (new update gate 5).
+- Small fixes:
+  - `$` followed by a digit in a skill body was replaced by the skill's arguments (gap 1), and a test now
+    forbids it.
+  - One writer per file: stage agents return index and registry rows, and the parent writes them (gap 45).
+  - One severity vocabulary (gap 50).
+  - The shared 401 sign-in redirect kept by every screen's API calls (gap 51), with a checklist item.
+  - Recovery from the error state (gap 52).
+  - The `SessionStart` and `Stop` hooks searched one level below every parent folder, so a
+    `PROJECT_CONFIG.md` beside any parent made every session under that tree report another project.
+    They now search from the session's folder up to the top of its git repository only. Found when
+    new tests left such a file beside the hook tests' folders.
+
+Not done (from the same log): gaps 3, 11-14, 16-19, 21-24, 26, 27, 29, 31, 32, 34-36, 40, 41, 46, 53. Several
+need a new `PROJECT_CONFIG` key (`FE_TYPECHECK_CMD`, a test command that passes JUnit options), and a new key
+is a HIGH `missing-config-key` for every existing project until `validate_docs` learns optional keys. Others:
+manuals that state a pattern a project overrides (cursor pagination, hook location), a kit tool to capture a
+legacy form's rows for parity, lint scripts that format in place.
+
 ### A131 - skills the user has installed were never offered where they help
 
 **Found 2026-10-27 reviewing the pipeline against the plugins a user's Claude has.** Design, data,

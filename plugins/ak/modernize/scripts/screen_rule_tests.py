@@ -2,7 +2,7 @@
 """Say which business rules a screen's tests actually back, from the test results.
 
     python3 screen_rule_tests.py (--ak <dir> --screen <name> | --plan <screen plan> | --rules BR-A,BR-B)
-        --junit <result file or folder> [--tests <test source folder>]
+        --junit <result file or folder> [--tests <test source folder or file> ...]
         [--coverage-map Test_Instruction/<screen>.md] [--waive "BR-X=reason;by=NAME;on=YYYY-MM-DD"] [--out RULE_TESTS.json]
 
 A coverage map that says "BR-014 is proved by test X" is a claim. This script reads the claim
@@ -111,7 +111,17 @@ def read_results(paths: list[Path]) -> list[dict[str, str]]:
     return cases
 
 
-def source_citations(tests: Path) -> dict[tuple[str, str | None, str], set[str]]:
+def python_files(tests: "Path | list[Path]") -> list[Path]:
+    """The Python test files named by `--tests`: a folder is searched, a file is taken as given.
+    Any other file (an end-to-end spec, say) holds no Python to read and is skipped."""
+    paths = [tests] if isinstance(tests, Path) else list(tests)
+    found: list[Path] = []
+    for path in paths:
+        found += sorted(path.rglob("*.py")) if path.is_dir() else ([path] if path.suffix == ".py" else [])
+    return found
+
+
+def source_citations(tests: "Path | list[Path]") -> dict[tuple[str, str | None, str], set[str]]:
     """(module, class or None, function) -> rule ids written inside it. Python test files only."""
     found: dict[tuple[str, str | None, str], set[str]] = {}
 
@@ -124,7 +134,7 @@ def source_citations(tests: Path) -> dict[tuple[str, str | None, str], set[str]]
         doc = ast.get_docstring(cls) or ""
         return "\n".join(lines[first - 1: cls.lineno]) + "\n" + doc
 
-    for f in sorted(tests.rglob("*.py")):
+    for f in python_files(tests):
         if SKIP_DIRS & set(f.parts) or f.stat().st_size > MAX_BYTES:
             continue
         try:
@@ -276,10 +286,10 @@ def parse_waivers(items: list[str], rules: list[str]) -> dict[str, dict[str, str
     return waived
 
 
-def test_names(tests: Path) -> set[str]:
+def test_names(tests: "Path | list[Path]") -> set[str]:
     """Every function and class name defined in the Python files under `tests`."""
     names: set[str] = set()
-    for f in sorted(tests.rglob("*.py")):
+    for f in python_files(tests):
         if SKIP_DIRS & set(f.parts) or f.stat().st_size > MAX_BYTES:
             continue
         try:
@@ -319,16 +329,21 @@ def unknown_tests(map_text: str, known: set[str]) -> list[dict[str, str]]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--ak", type=Path)
+    ap.add_argument("--ak", "--queue", dest="ak", type=Path)
     ap.add_argument("--screen")
     ap.add_argument("--rules")
     ap.add_argument("--plan", type=Path, help="Screen_plans/<screen>.md: the rules are the ids its mapping rows carry")
     ap.add_argument("--junit", type=Path, nargs="+", required=True)
-    ap.add_argument("--tests", type=Path)
+    ap.add_argument("--tests", type=Path, nargs="+",
+                    help="test source folders or files (several allowed, e.g. the backend tests and the end-to-end spec)")
     ap.add_argument("--coverage-map", type=Path)
     ap.add_argument("--waive", action="append", default=[])
     ap.add_argument("--out", type=Path, default=Path("RULE_TESTS.json"))
     args = ap.parse_args(argv)
+    if args.ak is not None:
+        import screen_decisions as sd
+
+        args.ak = sd.resolve_run_dir(args.ak)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")

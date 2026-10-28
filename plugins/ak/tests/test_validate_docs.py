@@ -387,3 +387,26 @@ def test_a_key_a_script_reads_by_name_is_not_dead() -> None:
     validate_docs.check_config(findings, str(plugin / "docs"), str(plugin),
                                str(plugin / "templates" / "PROJECT_CONFIG.md"))
     assert not [r for r in findings.rows if r[1] == "dead-config-key" and "REVIEW_DUE_DAYS" in r[3]]
+
+
+def test_a_citation_into_the_extraction_folder_is_resolved_there(tmp_path: Path) -> None:
+    import subprocess
+
+    docs = tmp_path / "repo" / "docs"  # the extraction folder is outside the docs folder's parent
+    run_dir = tmp_path / "ws" / "phases"
+    docs.mkdir(parents=True)
+    run_dir.mkdir(parents=True)
+    (docs / "Screens_Registry.md").write_text("# registry\n", encoding="utf-8")
+    (docs / "Note.md").write_text("Read `Phase4_Handoff.md` first.\n", encoding="utf-8")
+    (run_dir / "Phase4_Handoff.md").write_text("handoff\n", encoding="utf-8")
+    script = MODERNIZE_SCRIPTS / "validate_docs.py"
+
+    def kinds(*extra: str) -> str:
+        report = tmp_path / "report.md"
+        subprocess.run([sys.executable, str(script), "--docs", str(docs), "--report", str(report), *extra],
+                       capture_output=True, text=True, encoding="utf-8")
+        return report.read_text(encoding="utf-8")
+
+    assert "dangling-doc-ref" in kinds()
+    assert "dangling-doc-ref" not in kinds("--ak", str(tmp_path / "ws"))
+    assert "dangling-doc-ref" not in kinds("--queue", str(tmp_path / "ws"))

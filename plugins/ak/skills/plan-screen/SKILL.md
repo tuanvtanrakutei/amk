@@ -10,8 +10,11 @@ no code.
 
 Do not restate the method here. `MASTER_WORKFLOW.md` is the
 authority for what each stage does and what closes it; read the stage card
-`${CLAUDE_PLUGIN_ROOT}/modernize/cards/plan.md` rather than the manual in full, and open a manual
-section only when the card does not settle a question. When the runtime has the `ak:planner` agent
+`${CLAUDE_PLUGIN_ROOT}/modernize/cards/plan.md` rather than the manual in full, every part of it (part
+1's header names them), and open a manual section only when the card does not settle a question. The
+card carries the `Screen_plans` README template; read the project's `Screen_plans/README.md` only for
+its overrides and its index (a thin file), or where a full copy differs from the card. When the
+runtime has the `ak:planner` agent
 (opus), dispatch it for Stages 1 and 2 and relay its handoff.
 
 The pipeline manuals named here by bare filename (`MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md`,
@@ -53,6 +56,16 @@ resolve from `PROJECT_CONFIG.md`.
   choice to make here. Where the plan departs from the proposal, say so and why. Point the
   reviewer at `{APP}_Wireframes.html`: its As-is runtime and To-be views draw the same screen, and the
   mapping under the to-be lists every difference.
+
+- The plan's §4.7 Look lists the look questions (columns and order, widths, alignment, number and
+  date formats, headings, the four data states, keyboard), each with a default, its source (the to-be
+  proposal, the reference screen, `UI_DESIGN_DOC`) and `decided by` pending. Once G2 closes, ask the
+  user them once, numbered, with the to-be wireframe and the reference screen's screenshot as
+  references, and record each answer with the user's name and the date: Stage 3b builds to them.
+  Every deliverable in §8 names its stage (3a, 3b, 4a, 4b).
+- The scope report's cross-cutting line lists rules and risks the evidence cannot place. If one
+  plainly belongs to this screen or another, say so to the user, who places it with
+  `$ak decisions --place <id>=<F-id> --by <name>`; never place it for them.
 
 Mark the backend contract frozen only if the user says 3a and 3b will run concurrently.
 

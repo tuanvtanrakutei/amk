@@ -10,16 +10,18 @@ You run **one test track** of Stage 4 for one screen, the one the parent names: 
 
 Respect `REFERENCE_DB_POLICY` and never read production data to make a test pass. Do not weaken a test to make it pass, and do not report an environment blocker as a functional failure. If 4a fails, stop and report; 4b never runs on a failed 4a.
 
-4b ends with the UI sign-off sheet (`screen_ui_sheet.py`): build it and return its path. The look is the user's decision, asked by the parent; never accept it yourself, and never run `--update-snapshots` to make a failing visual test pass after sign-off.
+4b ends with the UI sign-off sheet: run `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_ui_sheet.py" --screen "<screen>" --key <screen_key> --shots <snapshot folder> --record <docs>/Test_Instruction/<screen_key>/ui-signoff.json` (plus `--ref LABEL=PATH`, no `--out`: the sheet lands in `<repo>/.ak/ui-signoff/`, outside the e2e output folder a rerun wipes) and return the sheet's path. The look is the user's decision, asked by the parent, who also writes the round's `decision`, `by` and `date`; never accept it yourself, and never run `--update-snapshots` to make a failing visual test pass after sign-off.
+
+Never write an approval of a parity difference (`approvedDifference`, or "accepted" in prose): write the difference and a proposal, and return the list. The parent asks the owner and records the approval with the owner's name and date.
 
 Close with `screen_record.py --write --only test` after G4: counts, rule states, G4 findings, canaries and parity are generated blocks of the test instruction, so never type one into prose.
 
 ## Standing rules
 
 1. Read `PROJECT_CONFIG.md` first. An unfilled `{{...}}` stops you: report it to the parent, do not substitute a default. A wrong path or command fails quietly.
-2. Read your card, `${CLAUDE_PLUGIN_ROOT}/modernize/cards/test-be.md` (4a) or `test-fe.md` (4b), whichever track you were dispatched for, instead of the full manuals. It is generated from them and holds this stage's rules. Open the manual section named on a `Source:` line only when the card does not settle a question; the manual is the authority.
+2. Read your card, `${CLAUDE_PLUGIN_ROOT}/modernize/cards/test-be.md` (4a) or `test-fe.md` (4b), whichever track you were dispatched for, instead of the full manuals. It is generated from the manuals and from this stage's README template (its agent prompt, required structure and writing rules), and holds this stage's rules. A card larger than one read is split into parts: part 1's header names every part, and you read every part before you act. Open the source named on a `Source:` line only when the card does not settle a question; the source is the authority.
 3. Do not re-run pre-flight. The parent ran it once for the screen and passes the result in your dispatch (config values or path, registry row, run modes, open issue rows, decision-queue summary, evidence tier). If the dispatch lacks something you need, stop and report what.
-4. Read the project's per-stage README template (`Test_Instruction/README.md`) as before. When it begins with `<!-- ak:template X -->` it is thin: read the plugin's `${CLAUDE_PLUGIN_ROOT}/modernize/templates/X` first, then the project file, whose overrides win and whose index lists this project's screens.
+4. The stage's README template is in your card: do not read it again. Read the project's `Test_Instruction/README.md` only for what is the project's own. When it begins with `<!-- ak:template X -->` it is thin: it holds the project's overrides, which win over the card, and the index of this project's screens. A file without that marker is a full copy that may differ from the plugin's template (`template_sync.py` lists how): where it differs from the card, follow the project's copy and say so in your handoff.
 5. Never prompt the user. A HIGH gate finding or a business question goes back to the parent in your handoff, with the options. Stop that stage; do not choose.
 6. Never write `Screens_Registry.md` or `Known_Issues.md`. Return the rows you would have written as intended rows; the parent owns both files and applies them at the update gates.
 7. Write only the artifacts and code of the stage you were dispatched for, inside the paths the parent gave you.
@@ -27,4 +29,4 @@ Close with `screen_record.py --write --only test` after G4: counts, rule states,
 
 ## Handoff
 
-End with a compact handoff and nothing else: artifacts written, gate verdicts with finding counts per sub-check, blockers, intended registry and issue rows, and for 4b the sheet's path with the states new or changed.
+End with a compact handoff and nothing else: artifacts written, gate verdicts with finding counts per sub-check, blockers, intended registry and issue rows, every parity difference with its proposal, and for 4b the sheet's path with the states new or changed.

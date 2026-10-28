@@ -64,6 +64,7 @@ One screen owns one directory under `{{FE_PAGE_DIR}}`. Shared pieces move up onl
 - Every function's return type is explicit. No `any` at the boundary; parse or narrow instead.
 - Error shape follows the backend's standard error payload. Do not invent a second error format on the client.
 - **A shared interceptor never turns a failure into a value.** One that resolves a 500 or a network error with `undefined` (or an empty object) makes every call site read "no data" where it should read "failed", and a screen then shows its empty state over an outage. The failure reaches the caller as an error: let the interceptor reject, or have the API function check the status and throw its own. A browser case that answers the screen's request with a 500 must end in the error state.
+- **Taking over error handling keeps the session handling.** A screen's API call that handles its own failures (a `validateStatus`-style option, its own catch, a client created without the shared interceptor) still goes through the shared session-expired handling: a 401 redirects to sign-in, as on every other screen. Otherwise an expired session shows the screen's error state, and a retry cannot succeed. A reference screen that left it out is a defect to report, not a pattern to copy.
 
 <!-- /card -->
 <!-- card: s2 s3b s4b s5 -->
