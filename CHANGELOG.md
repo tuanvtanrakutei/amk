@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.29.0] - 2026-10-28
+
+One pull request (#158), two backlog entries. **A release can no longer ship with its versions disagreeing or its calibration never run, and the skills a user has installed are offered where they help.**
+
+### Added
+
+- **Release check** (A130). `plugins/ak/scripts/check_release.py` stops a release when the version differs in any of the eight places it is written, and when the three tests that calibrate the phase contract against the reference set do not run and pass. Those tests read customer documents, so they skip on every pull request; the release is where they must pass (`AK_REFERENCE_SET`, or `--skip-reference "<reason>"`, which is printed). `CONTRIBUTING.md` §Releases makes it the step before tagging. Found while preparing 2.28.0: a stray edit had turned the investigate skill's heading back to the previous version.
+- **Optional skills at their steps** (A131). Each skill names the installed skill that helps at its step, never a dependency: `design:accessibility-review` before UI sign-off, `engineering:code-review` and `security-review` as a review pre-pass, `design:design-system` for `UI-DESIGN.md`, a stakeholder digest and diagrams for the owner, data profiling in Phase 1, synthesis of interview answers.
+
+### Changed
+
+- New pattern and design documents are created in `DOCS_DIR`, beside the documents that cite them, not at the repository root; an existing one stays where it is (A130).
+- The JSON-escape test runs only for modules that escape JSON and asserts there is one; a pull request now shows exactly three skips, each saying how to run it (A130).
+
 ## [2.28.0] - 2026-10-28
 
 One pull request (#156), ten backlog entries (A120-A129) from an independent review of the pipeline after the five phases. **Each stage reads only its part of the manuals, on the model that suits it; measured facts and the owner's decisions are generated, not retyped; a multi-screen batch is planned, checked and run by code.**
