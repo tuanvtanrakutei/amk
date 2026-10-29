@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.30.0] - 2026-10-29
+
+One pull request (#160), one backlog entry (A132): **the gaps the first real screen run on 2.29.0 found.** A live project's second list screen went through every stage with per-stage agents in one review iteration and one UI sign-off round, where the previous screen took eleven review iterations; the run logged 53 gaps with what each cost. This release closes the costly groups.
+
+### Changed
+
+- **Stage cards fit one read.** Orchestration left the stage cards, each card now carries its stage's README template, and a card over 55,000 bytes is written in parts split at block boundaries (part 1 names them). Nothing is truncated and nothing is read twice; the card totals barely changed.
+- **Look questions before frontend coding.** Screen plans carry them in section 4.7 Look (default, source, decided by), and the parent asks them once after G2. On the measured run this is what left the review with no look finding.
+- **UI sign-off evidence that survives and is checked.** `screen_ui_sheet.py --record` writes `ui-signoff.json` with a sha256 per accepted state, the sheet goes to `.ak/ui-signoff/` (a test rerun used to wipe it), and `screen_record.py` checks the committed baselines against the accepted hashes. Playwright platform suffixes are stripped from state names.
+- **One flag name.** `--docs`/`--docs-dir` and `--ak`/`--queue` are accepted everywhere; a relative extraction folder resolves from the repository root; `validate_docs --ak`; `screen_verify --fail-on`; `screen_rule_tests --tests` takes several paths; `screen_rule_ids` reads the register from `AK_RUN_DIR`.
+- **A parity difference is the owner's to accept**, recorded with name and date, with a `wont_fix` traceability row (update gate 5).
+- One writer per file (stage agents return index and registry rows; the parent writes them), one severity vocabulary, the shared 401 sign-in redirect kept by every screen, error-state recovery in the review checklist.
+
+### Fixed
+
+- A `$` followed by a digit in a skill body was replaced by the skill's arguments (`$0.15` rendered as the arguments followed by `.15`); a test now forbids it.
+- The `SessionStart` and `Stop` hooks searched one level below every parent folder, so a `PROJECT_CONFIG.md` beside any parent made every session under that tree report another project. They now stop at the top of the git repository.
+
 ## [2.29.0] - 2026-10-28
 
 One pull request (#158), two backlog entries. **A release can no longer ship with its versions disagreeing or its calibration never run, and the skills a user has installed are offered where they help.**
