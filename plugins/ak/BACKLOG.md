@@ -67,43 +67,74 @@ pipeline does, so a screen with a print or a write path will stay above the targ
 **Measured by** the run log's comparison table, which every screen run already writes. The entry is done
 when a twin list screen meets the target.
 
-### A140 - six folders per screen, and two of the pipeline's costliest gaps were their prose going stale
+### A140 - one folder per screen, four artifacts named for what they do; stale prose was the costliest gap
 
 **Decided with the user 2026-11-02; not started.** Principle: facts are generated, decisions are
 registered, and prose is written only where there is reasoning. On two measured runs the costliest gaps
 were stale prose: after a decision, a parent corrected 7 places by hand and the reviewer still found 3
 more. Every prose status line is one more thing to refresh, and one more thing an agent reads.
 
-Per screen, four artifacts remain:
+**Layout: one folder per screen** (A133, decided with this entry), named by the screen key, which is
+stable, ASCII and already names the evidence folder. Each file is named for what it does, not for the
+stage that writes it:
+
+```
+{DOCS_DIR}/screens/{screen_key}/
+  contract.md            what is built: scope, backend and frontend contracts, mapping, gap matrix
+  tests.md               how it is tested: the case list (generated) and the manual Tier 3 rows
+  evidence/              what the tests proved: results, stamps, canaries, parity cases, UI states (JSON, PNG)
+  code-review.md         the Stage 5 verdict and findings; code-review.history.md for earlier iterations
+  owner-review.md        the owner's one page (A137), generated; owner-review.json holds only the answer
+  assets/                the legacy screenshot the owner review shows
+```
 
 | Today | After |
 |---|---|
-| `Screen_plans/{screen}.md` | the contract only: scope, backend and frontend contracts, mapping, gap matrix. No implementation status: that is generated from evidence |
+| `Screen_plans/{screen}.md` | `contract.md`: the contract only. No implementation status, which is generated from evidence |
 | `Coding_Records/{screen}.md` | **removed**. Files changed and lint results are facts from git and result files. A deviation from the contract is a decision (A138). A deferred item is an issue. The changelog is the commit message. Two coders no longer share one file |
-| `Test_Instruction/{screen}.md` + `{screen_key}/` | the evidence folder stays as it is. The markdown keeps only the case list (generated from the case files and the spec) and the manual Tier 3 rows. Every status line is generated, the sign-off status included |
-| `Code_Review/{screen}.md` | kept |
-| `Final_Acceptance/{screen}.md` | **replaced** by `Owner_Review/{screen_key}.md` (A137) |
+| `Test_Instruction/{screen}.md` | `tests.md`: the case list, generated from the case files and the spec, and the manual Tier 3 rows. Every status line is generated, the sign-off status included |
+| `Test_Instruction/{screen_key}/` | `evidence/`, contents unchanged; `ui-signoff.json` without its decision fields becomes `ui-states.json` |
+| `Code_Review/{screen}.md` | `code-review.md` |
+| `Final_Acceptance/{screen}.md` | **replaced** by `owner-review.md` (A137) |
 | `Bug_Reports/` | **removed**. It was never used across four screens; a defect is an issue |
 
-The project level gains `decisions/register.json` (A138) and `errata.json` (A139). `Review_Queue.md`
-becomes the one page of everything waiting on a person (A137). `ONBOARDING.md` stays in the templates for
-projects with a team.
+Project level, beside `screens/`:
+- `decisions/`: `register.json` and the ADRs (A138).
+- `errata.json` (A139).
+- The registry, the issue log and the external dependencies, as JSON (A138).
+- `Review_Queue.md`: the one page of everything waiting on a person (A137).
+- `PROJECT_CONFIG.md`, and the pattern and design documents.
+- `ONBOARDING.md` stays in the templates for projects with a team. A project whose docs folder is local
+  merges its README into it.
+
+The six stage READMEs become one `screens/README.md`. The index each of them kept ("Current Screen Plans"
+and so on) is the registry's, generated.
 
 **What this supersedes:**
-
 - A132's update gate 5, which wrote a `wont_fix` issue row for an accepted parity difference. It becomes a
   decision.
 - A136's plan refresh (released in 2.30.1): `screen_record.py --check` failing while a mapping row reads
   `planned`, the manual's refresh step after 4a, 4b and every fix round, and the early warning at 3a. With
-  no status in the plan, there is nothing to refresh.
-- The `Coding_Records`, `Final_Acceptance` and `Bug_Reports` folders and their templates.
+  no status in the contract, there is nothing to refresh.
+- The `Coding_Records`, `Final_Acceptance` and `Bug_Reports` folders and their templates, and the six
+  stage folders.
+- A133's "not now".
 
-**Kept by stage, not by screen.** With four kinds of artifact, folders by stage cost an agent nothing
-measurable. One folder per screen (A133) stays "not now", and it gets easier if it is ever wanted.
+**One resolver.** Every script, card, manual and agent names a screen's artifact through
+`screen_paths.artifact(docs, screen_key, kind)`, with the kinds `contract`, `tests`, `evidence`,
+`code-review`, `owner-review` and `assets`. The resolver looks for the new path first, then the old one.
+Known readers today:
+- the scripts `screen_record.py`, `screen_ui_sheet.py`, `screen_scope.py`, `plan_from_twin.py`,
+  `stage_brief.py`, `review_queue.py`, `plan_batch.py`, `collect_batch.py`, `template_sync.py`,
+  `validate_docs.py` (`ARTIFACT_FOLDERS`) and `validate_phase_conformance.py`;
+- the `SessionStart` and `Stop` hooks;
+- the stage cards and their manuals and templates;
+- the group-agent prompt.
 
 **Migration.** Screens already verified keep their old files as a read-only archive, and new screens use the
 new layout. The kit reads both for one minor release, because a large live project runs on `main` with
-many screens in the old layout.
+many screens in the old layout. A migration script (`migrate_screen_layout.py`, dry run by default, as
+A133 designed it) moves an archive when a project wants one layout.
 
 ### A139 - a screen run measured the legacy differently from the extraction, and the extraction was never told
 
@@ -248,7 +279,7 @@ question asked in the middle of other work gets a fast answer, not a considered 
 
 **Design** (to settle while building):
 
-- **Source:** `Owner_Review/{screen_key}.review.json`. The name is the screen key, not the screen's legacy
+- **Source:** `screens/{screen_key}/owner-review.json` (layout: A140). The name is the screen key, not the screen's legacy
   name: the key is stable, already names the screen's evidence folder and sign-off record, and is ASCII,
   so image links never break. Existing artifacts keep their names. It holds only what is the owner's and
   this page's:
@@ -269,7 +300,7 @@ question asked in the middle of other work gets a fast answer, not a considered 
   A measured run supports this split. On a later screen of the same project, the owner was asked five
   questions that had a default, and took the default every time. The cost of asking mid-stage was waiting,
   not rework.
-- **View:** `Owner_Review/{screen_key}.md`, generated from the source and regenerated without losing answers.
+- **View:** `screens/{screen_key}/owner-review.md`, generated from the source and regenerated without losing answers.
   Sections:
   0. What the screen does: who uses it, when in the work, what it shows, where its data comes from, what it
      prints. The text is generated from the Phase 4 workflow rows that name the screen: the workflow, its
@@ -289,15 +320,13 @@ question asked in the middle of other work gets a fast answer, not a considered 
   7. What this screen corrected in the extraction: the screen's errata rows (A139), one line each, with an
      agree/disagree cell.
 - **Pictures** are links, not base64. The new screen's pictures are the committed e2e baselines. The legacy
-  screenshot is copied into `Owner_Review/assets/{screen_key}/`, because the extraction's `input/` sits
+  screenshot is copied into `screens/{screen_key}/assets/`, because the extraction's `input/` sits
   outside the repository on most projects.
 - **It replaces** `Final_Acceptance/{screen}.md`, the sign-off sheets under `.ak/ui-signoff/`, the
   decision fields of `ui-signoff.json`, and the parent's look, parity and sign-off questions.
 - **One page of everything waiting on a person:** `Review_Queue.md`, generated by `review_queue.py` as
   today. It gets a second part: the decisions waiting before a run (A126's cards) first, then the screens
   waiting for their owner review, each linking its page. No second index file.
-- **Under one folder per screen** (A133), the files are `screens/{screen_key}/review.md` and `review.json`,
-  and Stage 5's file is renamed so the two do not collide.
 
 It closes A136's open items 2, 3 and 4.
 
@@ -421,7 +450,8 @@ stale anchor (LOW) when `--source-dir` is given, because anchors are looked for 
 
 ### A133 - one folder per screen: decide on a measured run first, then migrate with both layouts readable
 
-**Not now (decided with the user 2026-11-02).** The measured run this entry waited for (A136) logged 46
+**Decided 2026-11-02: done as part of A140**, with files named for what they do. The "not now" first
+recorded here was reversed the same day. Its reasoning, kept for the record: The measured run this entry waited for (A136) logged 46
 gaps, and none was an agent locating a screen's own files. The cost was elsewhere: stale documents after
 a fix, and owner questions. Reopen it if a later run's log shows that cost. Naming new per-screen files by
 screen key is taken up by A137 without moving the existing ones.
