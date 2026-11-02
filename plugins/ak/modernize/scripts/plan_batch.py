@@ -20,7 +20,8 @@ Rules (each one is a line of `MASTER_WORKFLOW.md`, nothing here is a judgement):
      frontend directory the project's files do not declare.
   2. `be_mode` comes from `status_be`, `fe_mode` from `status_fe` (`not_started` Greenfield,
      `implemented` / `partial` Backfill, `verified` Refresh with `--refresh`). `doc_mode` is
-     Refresh when `Screen_plans/{screen}.md` exists, else Backfill when either track already has
+     Refresh when the screen's plan (`Screen_plans/{screen}.md`, or `screens/{key}/contract.md` in the
+     new layout) exists, else Backfill when either track already has
      code, else Greenfield.
   3. Screens of one module are one group. `--same-group A,B` merges screens the registry does not
      say share a frontend layout, route group or store; that is declared by the parent, never
@@ -61,6 +62,9 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import screen_paths as sp  # noqa: E402  (a sibling script: where each artifact of a screen lives)
+
 STAGES = ["1", "2", "3a", "3b", "4a", "4b"]
 STOPS_AFTER = "4b"
 SERIALIZED = ["4a", "4b"]
@@ -69,6 +73,10 @@ PLUGIN = "${CLAUDE_PLUGIN_ROOT}"
 TRACK_MODES = {"not_started": "Greenfield", "implemented": "Backfill", "partial": "Backfill"}
 STATUSES = {"not_started", "implemented", "partial", "verified", "blocked"}
 OPEN_ISSUE = {"open", "in_progress"}
+# The artifacts a screen's stages write, in the old layout's order; the last two exist only in the new one.
+WRITE_KINDS = ("contract", "coding-record", "tests", "evidence", "code-review", "code-review-history",
+               "owner-review", "bug-report", "owner-answer", "assets")
+FOLDER_KINDS = ("evidence", "assets")
 BATCH_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 PLACEHOLDER = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
 COMMAND_KEYS = ("LINT_CMD", "FE_LINT_CMD", "TEST_CMD", "FE_UNIT_TEST_CMD", "FE_E2E_TEST_CMD")
@@ -326,7 +334,8 @@ def build_plan(repo: str, docs: str, requested: list[str], out: str, batch_id: s
             elif not (backend_root and page_dir and module in modules):
                 hold(screen, "no backend/frontend directory declared for module %s" % module)
             else:
-                plan_exists = os.path.isfile(os.path.join(docs, "Screen_plans", screen + ".md"))
+                plan = sp.artifact(docs, screen, key, "contract")
+                plan_exists = os.path.isfile(plan)
                 coded = "not_started" != status_be or "not_started" != status_fe
                 priority = row.get("priority", "")
                 plannable.append({
@@ -413,10 +422,10 @@ def build_plan(repo: str, docs: str, requested: list[str], out: str, batch_id: s
         writes: list[str] = []
         for p in members:
             s, k = p["screen"], p["screen_key"]
-            writes += ["%s/Screen_plans/%s.md" % (docs_abs, s), "%s/Coding_Records/%s.md" % (docs_abs, s),
-                       "%s/Test_Instruction/%s.md" % (docs_abs, s), "%s/Test_Instruction/%s/" % (docs_abs, k),
-                       "%s/Code_Review/%s.md" % (docs_abs, s), "%s/Code_Review/%s.history.md" % (docs_abs, s),
-                       "%s/Final_Acceptance/%s.md" % (docs_abs, s), "%s/Bug_Reports/%s.md" % (docs_abs, s)]
+            for kind in WRITE_KINDS:   # the screen's own artifacts, in the layout the screen is in
+                path = sp.artifact(docs_abs, s, k, kind)
+                if path is not None:
+                    writes.append(folder(str(path)) if kind in FOLDER_KINDS else norm(str(path)))
             if collection:
                 writes.append(folder(os.path.join(under_repo(collection), k)))
             writes += [extra_path(under_repo, e, p["module"], k) for e in extras]
