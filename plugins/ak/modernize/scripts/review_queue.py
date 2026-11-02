@@ -28,6 +28,9 @@ Sources, each read only when it exists:
                        cannot route. A row citing an item is the queue's, and listed there.
   test instructions    `Test_Instruction/{screen}.md` 4.4 Tier 3 rows with no `Verified by`.
   final acceptance     `Final_Acceptance/{screen}.md` whose User decision is `pending`.
+                       The four above are read in either layout: a screen with a `screens/{key}/`
+                       folder has `contract.md`, `tests.md` and `owner-review.md` there, and no
+                       coding record (so no coding-record rows).
   issue log            `Known_Issues.md` Active Log rows `open` of type `business` or
                        `legacy-bug` (a decision needed) and `traceability` rows `open (HIGH)`,
                        unless the row points at a decision-queue item.
@@ -77,6 +80,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adr as adr_records  # noqa: E402  (a sibling script, found beside this one)
+import screen_paths as sp  # noqa: E402  (a sibling script: where each artifact of a screen lives)
 
 GENERATED_MD = "<!-- generated-by: ak review-queue"
 GENERATED_BY = "ak review-queue"
@@ -344,14 +348,14 @@ class Project:
             return []
         screens: list[dict[str, str]] = []
         for header, rows in tables(read_text(path), re.compile(r"^Active Screens\b", re.I)):
-            i_screen = column(header, "screen")
+            i_screen, i_key = column(header, "screen"), column(header, "screen_key")
             i_be, i_fe = column(header, "status_be"), column(header, "status_fe")
             for _number, cells in rows:
                 name = norm(cell(cells, i_screen))
                 if not name or "{{" in name:
                     continue
-                screens.append({"screen": name, "status_be": norm(cell(cells, i_be)),
-                                "status_fe": norm(cell(cells, i_fe))})
+                screens.append({"screen": name, "screen_key": norm(cell(cells, i_key)),
+                                "status_be": norm(cell(cells, i_be)), "status_fe": norm(cell(cells, i_fe))})
         return screens
 
     def names(self) -> set[str]:
@@ -518,17 +522,27 @@ def erratum_items(project: Project, names: ScreenNames) -> list[dict[str, Any]]:
     return items
 
 
-def per_screen_files(project: Project, folder: str) -> list[Path]:
-    where = project.docs / folder
-    if not where.is_dir():
-        return []
-    return sorted(p for p in where.glob("*.md") if p.name.lower() != "readme.md")
+def per_screen_files(project: Project, kind: str) -> list[tuple[str, Path]]:
+    """(screen, file) of every screen's artifact of one `screen_paths` kind, in either layout."""
+    keys = {s["screen"]: s["screen_key"] for s in project.screens if s["screen_key"]}
+    found: dict[str, Path | None] = {}
+    old = sp.KINDS[kind][1]
+    where = project.docs / old.split("/")[0] if old else None
+    if where is not None and where.is_dir():   # the old layout names a screen by its file; there is no list of them
+        for path in where.glob("*.md"):
+            if path.name.lower() != "readme.md":
+                screen = norm(path.stem)
+                found[screen] = sp.artifact(project.docs, screen, keys[screen], kind) if screen in keys else path
+    new = project.docs / sp.SCREENS
+    for folder in (sorted(p for p in new.iterdir() if p.is_dir()) if new.is_dir() else []):
+        screen = next((s for s, k in keys.items() if k == folder.name), norm(folder.name))
+        found[screen] = sp.artifact(project.docs, screen, keys.get(screen, folder.name), kind)
+    return sorted((s, p) for s, p in found.items() if p is not None and p.is_file())
 
 
 def coding_items(project: Project) -> list[dict[str, Any]]:
     items = []
-    for path in per_screen_files(project, "Coding_Records"):
-        screen = norm(path.stem)
+    for screen, path in per_screen_files(project, "coding-record"):
         for header, rows in tables(read_text(path), re.compile(r"Pending Answers", re.I)):
             i_no, i_q = column(header, "#"), column(header, "question")
             i_track, i_to, i_status = column(header, "track"), column(header, "asked to"), column(header, "status")
@@ -554,8 +568,7 @@ def coding_items(project: Project) -> list[dict[str, Any]]:
 
 def plan_items(project: Project, known: set[str]) -> list[dict[str, Any]]:
     items = []
-    for path in per_screen_files(project, "Screen_plans"):
-        screen = norm(path.stem)
+    for screen, path in per_screen_files(project, "contract"):
         text = read_text(path)
         for section, label, open_word in (("Gap Matrix", "§6", "open"),
                                           ("Legacy-To-New Mapping", "§5", "open-decision")):
@@ -586,8 +599,7 @@ def plan_items(project: Project, known: set[str]) -> list[dict[str, Any]]:
 
 def test_items(project: Project) -> list[dict[str, Any]]:
     items = []
-    for path in per_screen_files(project, "Test_Instruction"):
-        screen = norm(path.stem)
+    for screen, path in per_screen_files(project, "tests"):
         for header, rows in tables(read_text(path), re.compile(r"Tier 3|Residual Manual", re.I)):
             i_no, i_case = column(header, "#"), column(header, "case")
             i_sample, i_by = column(header, "legacy sample"), column(header, "verified by")
@@ -621,8 +633,7 @@ def _field(text: str, label: str) -> list[str]:
 
 def acceptance_items(project: Project) -> list[dict[str, Any]]:
     items = []
-    for path in per_screen_files(project, "Final_Acceptance"):
-        screen = norm(path.stem)
+    for screen, path in per_screen_files(project, "owner-review"):
         text = read_text(path)
         decisions = _field(text, "User decision")
         if not decisions or any(v.startswith(("accepted", "rejected", "changed")) for v in decisions):

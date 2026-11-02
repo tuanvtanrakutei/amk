@@ -717,3 +717,24 @@ def test_the_page_with_cards_is_deterministic_and_lf(tmp_path: Path) -> None:
     run(repo, "--as-of", "2026-01-09")
     assert ((repo / "docs" / rq.PAGE).read_bytes(), (repo / "docs" / rq.DATA).read_bytes()) == first
     assert all(b"\r" not in b for b in first)
+
+
+# --- the new layout (A140) ----------------------------------------------------------
+
+def test_a_screen_in_the_new_layout_is_read_from_its_own_folder(tmp_path: Path) -> None:
+    repo = build_project(tmp_path)
+    before = by_id(queue_of(repo))
+    docs = repo / "docs"
+    folder = docs / "screens" / "order-list"
+    folder.mkdir(parents=True)
+    for name, new in (("Screen_plans", "contract.md"), ("Test_Instruction", "tests.md"), ("Final_Acceptance", "owner-review.md")):
+        (docs / name / f"{LIST}.md").replace(folder / new)
+    after = by_id(queue_of(repo))
+    wanted = {i for i in before if i.startswith(("plan:OrderList", "test:OrderList", "review:OrderList"))}
+    assert wanted and wanted <= set(after)
+    for ident in wanted:
+        assert after[ident]["screens"] == [LIST]
+        assert after[ident]["evidence"].startswith("docs/screens/order-list/")
+    assert "screens/order-list/owner-review.md" in after[f"review:{LIST}"]["how_to_record"]
+    assert set(after) == set(before)            # the coding record of another screen is still read in the old layout
+
