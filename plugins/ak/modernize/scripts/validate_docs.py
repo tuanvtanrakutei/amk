@@ -28,7 +28,9 @@ real project, not because it seemed plausible:
                           template's vocabulary, an ID used twice, or a `sent` /
                           `in-progress` row with no `Sent on` date, from which the
                           review queue counts its due date (A114)
-  missing-folder/readme   a per-screen artifact folder or its README is absent
+  missing-folder/readme   a per-screen artifact folder or its README is absent. A project in the
+                          new layout has one `screens/` folder in place of the stage folders and
+                          is not reported for their absence (A140)
   checklist-required-na   a key a stage's closing gate runs was `n/a`: the e2e command
                           was left `n/a` on a project that had the runner installed but
                           no config, so every screen's Stage 4b could only end blocked
@@ -54,6 +56,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import screen_decisions as sd  # noqa: E402  (a sibling script: one resolver for the extraction folder)
+import screen_paths as sp  # noqa: E402  (a sibling script: the new layout's folder name)
 
 ISSUE_STATUSES = {"open", "in_progress", "resolved", "deferred", "wont_fix"}
 REGISTRY_STATUSES = {"not_started", "implemented", "verified", "partial", "blocked"}
@@ -590,10 +593,12 @@ def check_checklist(f: Findings, docs_dir: str, config_path: str, registry_path:
 
 
 def check_layout(f: Findings, docs_dir: str) -> None:
+    per_screen = os.path.isdir(os.path.join(docs_dir, sp.SCREENS))   # the new layout: one folder per screen
     for folder in ARTIFACT_FOLDERS:
         path = os.path.join(docs_dir, folder)
         if not os.path.isdir(path):
-            f.add("HIGH", "missing-folder", folder, "per-screen artifact folder is absent")
+            if not per_screen:
+                f.add("HIGH", "missing-folder", folder, "per-screen artifact folder is absent")
         elif not os.path.isfile(os.path.join(path, "README.md")):
             f.add("MEDIUM", "missing-readme", folder + "/", "folder has no README.md agent prompt")
 

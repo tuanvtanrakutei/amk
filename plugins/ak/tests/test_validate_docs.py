@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -477,3 +478,43 @@ def test_an_english_url_segment_is_not_reported(tmp_path: Path) -> None:
     findings, _ = _registry_with_segment(tmp_path, "food-list")
 
     assert findings.rows == []
+
+
+def layout_findings(docs: Path) -> list[tuple[str, str, str, str]]:
+    findings = validate_docs.Findings()
+    validate_docs.check_layout(findings, str(docs))
+    return findings.rows
+
+
+def test_a_project_in_the_new_layout_is_not_missing_its_stage_folders(tmp_path: Path) -> None:
+    docs = tmp_path / "docs"
+    (docs / "screens" / "order-entry").mkdir(parents=True)
+    assert layout_findings(docs) == []
+
+
+def test_a_project_with_neither_layout_keeps_its_finding(tmp_path: Path) -> None:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    rows = layout_findings(docs)
+    assert sorted(r[2] for r in rows) == sorted(validate_docs.ARTIFACT_FOLDERS)
+    assert {(r[0], r[1]) for r in rows} == {("HIGH", "missing-folder")}
+
+
+def test_a_project_in_the_old_layout_keeps_its_readme_check(tmp_path: Path) -> None:
+    docs = tmp_path / "docs"
+    for folder in validate_docs.ARTIFACT_FOLDERS:
+        (docs / folder).mkdir(parents=True)
+    assert {(r[1], r[2]) for r in layout_findings(docs)} == {("missing-readme", f + "/") for f in validate_docs.ARTIFACT_FOLDERS}
+
+
+def test_the_script_reports_no_missing_folder_for_a_new_layout_project(tmp_path: Path) -> None:
+    docs = tmp_path / "docs"
+    (docs / "screens" / "order-entry").mkdir(parents=True)
+    run = subprocess.run([sys.executable, str(MODERNIZE_SCRIPTS / "validate_docs.py"), "--docs-dir", str(docs)],
+                         capture_output=True, text=True, encoding="utf-8")
+    assert "missing-folder" not in run.stdout
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    run = subprocess.run([sys.executable, str(MODERNIZE_SCRIPTS / "validate_docs.py"), "--docs-dir", str(bare)],
+                         capture_output=True, text=True, encoding="utf-8")
+    assert "missing-folder" in run.stdout
