@@ -1,0 +1,218 @@
+"""owner_review.py: the owner's one page per screen, written from the sources and answered in place (A137).
+
+The failures it exists to prevent: a sign-off answered without the page being read, an answer recorded
+against a page the sources no longer describe, a decision restated instead of cited, and a question asked
+before the owner knows what the screen is for.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+PACKAGE = Path(__file__).resolve().parents[1]
+SCRIPTS = PACKAGE / "modernize" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import adr  # noqa: E402
+import owner_review as orv  # noqa: E402
+
+SCREEN, KEY = "Order Inquiry", "order-inquiry"
+REGISTRY = """# Screens Registry
+
+## Active Screens
+
+| # | screen | screen_key | url_segment | module | module_prefix | fe_route | status_be | status_fe |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `%s` | `%s` | `order-inquiry` | `order` | `order/` | `/order-inquiry` | `verified` | `verified` |
+""" % (SCREEN, KEY)
+PHASE4 = """# Phase 4
+
+### WF-001 — Import the batch
+
+- **Actor and business objective:** load the day's orders.
+
+| Step | User action | Screen | Processing |
+|---:|---|---|---|
+| 1 | Import | F-001 | Read files |
+
+### WF-003 — Check the batch
+
+- **Actor and business objective:** read the batch per product.
+
+| Step | User action | Screen | Processing |
+|---:|---|---|---|
+| 1 | Open an inquiry | F-002, F-012 | Read the batch |
+
+### WF-004 — Unrelated
+
+| Step | User action | Screen | Processing |
+|---:|---|---|---|
+| 1 | Other | F-0021 | x |
+"""
+
+
+def project(tmp_path: Path) -> tuple[Path, Path]:
+    repo = tmp_path / "repo"
+    docs = repo / "docs"
+    (docs / "screens" / KEY / "evidence").mkdir(parents=True)
+    (docs / "Screens_Registry.md").write_text(REGISTRY, encoding="utf-8")
+    shots = repo / "frontend" / "e2e" / "snaps"
+    shots.mkdir(parents=True)
+    (shots / "loaded.png").write_bytes(b"png")
+    (docs / "screens" / KEY / "evidence" / "ui-states.json").write_text(json.dumps(
+        [{"screen": SCREEN, "round": 1, "states": {"loaded": "0" * 64}, "files": {"loaded": "loaded.png"},
+          "shots": "frontend/e2e/snaps", "against": "HEAD"}]), encoding="utf-8")
+    ak = tmp_path / "ws"
+    (ak / "output" / "registers").mkdir(parents=True)
+    (ak / "manifest.yaml").write_text("app:\n  id: X99\n", encoding="utf-8")
+    (ak / "output" / "X99_Phase2_ScreenAnalysis_EN.md").write_text("# p2\n", encoding="utf-8")
+    (ak / "output" / "X99_Phase4_WorkflowReconstruction_EN.md").write_text(PHASE4, encoding="utf-8")
+    (ak / "output" / "registers" / "X99_Identifiers.json").write_text(json.dumps({"entries": [
+        {"id": "F-002", "title": "Other Screen"}, {"id": "F-012", "title": SCREEN}]}), encoding="utf-8")
+    return docs, ak
+
+
+def record(docs: Path, ident: str, kind: str = "default") -> None:
+    assert adr.main(["record", "--docs", str(docs), "--id", ident, "--question", f"{ident}?", "--answer", "as legacy",
+                     "--kind", kind, "--screens", KEY, "--if-wrong", "rows reorder", "--cost", "3b, 4b"]) == 0
+
+
+def write(docs: Path, ak: Path, *extra: str) -> int:
+    return orv.main(["write", "--docs", str(docs), "--screen", SCREEN, "--ak", str(ak), "--repo", str(docs.parent), *extra])
+
+
+def page_of(docs: Path) -> Path:
+    return docs / "screens" / KEY / "owner-review.md"
+
+
+def answer(docs: Path, **values: str) -> None:
+    page = page_of(docs)
+    text = page.read_text(encoding="utf-8")
+    for ident, value in values.items():
+        text = text.replace(f"\n{ident}:\n", f"\n{ident}: {value}\n")
+    page.write_text(text, encoding="utf-8")
+
+
+def test_the_page_opens_with_the_workflows_that_name_the_screen(tmp_path):
+    docs, ak = project(tmp_path)
+
+    assert write(docs, ak) == 0
+    text = page_of(docs).read_text(encoding="utf-8")
+    assert text.index("## 0. What the screen does") < text.index("## 1. Recommendation")
+    assert "WF-003" in text and "read the batch per product" in text
+    assert "WF-001" not in text and "WF-004" not in text  # F-0021 is not F-002 or F-012
+    assert "![loaded](../../../frontend/e2e/snaps/loaded.png)" in text
+
+
+def test_a_screen_no_workflow_names_says_so(tmp_path):
+    docs, ak = project(tmp_path)
+    (ak / "output" / "X99_Phase4_WorkflowReconstruction_EN.md").write_text("# Phase 4\n", encoding="utf-8")
+
+    write(docs, ak)
+    assert "Not stated: Phase 4 names no workflow for F-012" in page_of(docs).read_text(encoding="utf-8")
+
+
+def test_decisions_are_cited_from_the_register_and_waiting_ones_get_an_answer_line(tmp_path):
+    docs, ak = project(tmp_path)
+    record(docs, "D-ORDER")
+    record(docs, "D-ROWS", kind="difference")
+
+    write(docs, ak)
+    text = page_of(docs).read_text(encoding="utf-8")
+    assert "| D-ORDER | D-ORDER? | as legacy | default | rows reorder | 3b, 4b |" in text
+    section4 = text.split("## 4. Differences from the legacy", 1)[1].split("## 5.", 1)[0]
+    assert "D-ROWS" in section4 and "D-ORDER" not in section4
+    block = text.split(orv.ANSWERS_OPEN, 1)[1]
+    assert "\nD-ORDER:\n" in block and "\nD-ROWS:\n" in block and "\nFINAL:\n" in block
+
+
+def test_answers_survive_a_rewrite(tmp_path):
+    docs, ak = project(tmp_path)
+    record(docs, "D-ORDER")
+    write(docs, ak)
+    answer(docs, **{"D-ORDER": "ok"})
+
+    write(docs, ak)
+    assert "\nD-ORDER: ok\n" in page_of(docs).read_text(encoding="utf-8")
+
+
+def test_reading_back_records_every_answer_where_it_lives(tmp_path):
+    docs, ak = project(tmp_path)
+    record(docs, "D-ORDER")
+    record(docs, "D-ROWS", kind="difference")
+    (docs / "errata.json").write_text(json.dumps({"errata": [
+        {"id": "ERR-1", "screens": [KEY], "extraction_id": "D-SORT", "believed": "sorted", "measured": "unsorted",
+         "evidence": ["evidence/order.json"], "state": "proposed"}]}), encoding="utf-8")
+    write(docs, ak)
+    answer(docs, **{"D-ORDER": "ok", "D-ROWS": "change: sort by code", "ERR-1": "agree", "FINAL": "accept"})
+
+    assert orv.main(["read", "--docs", str(docs), "--screen", SCREEN, "--by", "Pat Owner", "--date", "2026-11-02"]) == 0
+    entries = {e["id"]: e for e in adr.load_register(docs)}
+    assert entries["D-ORDER"]["state"] == "accepted" and entries["D-ORDER"]["decided_by"] == "Pat Owner"
+    assert entries["D-ROWS"]["state"] == "changed" and entries["D-ROWS"]["answer"] == "sort by code"
+    errata = json.loads((docs / "errata.json").read_text(encoding="utf-8"))["errata"][0]
+    assert errata["state"] == "accepted" and errata["date"] == "2026-11-02"
+    rec = json.loads((docs / "screens" / KEY / "owner-review.json").read_text(encoding="utf-8"))
+    assert rec["final"] == "accept" and rec["by"] == "Pat Owner"
+
+
+def test_an_answer_to_a_page_that_changed_is_refused(tmp_path):
+    docs, ak = project(tmp_path)
+    write(docs, ak)
+    page = page_of(docs)
+    page.write_text(page.read_text(encoding="utf-8").replace("## 3. The look", "## 3. The look (edited)"), encoding="utf-8")
+    answer(docs, FINAL="accept")
+
+    assert orv.main(["read", "--docs", str(docs), "--screen", SCREEN, "--by", "Pat Owner"]) == 1
+    assert "final" not in json.loads((docs / "screens" / KEY / "owner-review.json").read_text(encoding="utf-8"))
+
+
+def test_no_final_answer_is_not_an_acceptance(tmp_path):
+    docs, ak = project(tmp_path)
+    write(docs, ak)
+
+    assert orv.main(["read", "--docs", str(docs), "--screen", SCREEN, "--by", "Pat Owner"]) == 1
+
+
+def test_a_page_whose_answer_was_read_is_not_rewritten_without_force(tmp_path):
+    docs, ak = project(tmp_path)
+    write(docs, ak)
+    answer(docs, FINAL="accept")
+    orv.main(["read", "--docs", str(docs), "--screen", SCREEN, "--by", "Pat Owner"])
+
+    assert write(docs, ak) == 1
+    assert write(docs, ak, "--force") == 0
+
+
+def test_check_says_current_then_stale(tmp_path):
+    docs, ak = project(tmp_path)
+    check = ["check", "--docs", str(docs), "--screen", SCREEN, "--ak", str(ak), "--repo", str(docs.parent)]
+    assert orv.main(check) == 1  # missing
+    write(docs, ak)
+    assert orv.main(check) == 0
+    record(docs, "D-NEW")
+    assert orv.main(check) == 1
+
+
+def test_a_screen_in_the_stage_layout_gets_its_page_there(tmp_path):
+    docs, ak = project(tmp_path)
+    old = docs / "Screen_plans"
+    old.mkdir()
+    (old / f"{SCREEN}.md").write_text("# plan\n", encoding="utf-8")
+    import shutil
+    shutil.rmtree(docs / "screens")
+
+    assert write(docs, ak) == 0
+    assert (docs / "Final_Acceptance" / f"{SCREEN}.md").is_file()
+    assert (docs / "Final_Acceptance" / f"{SCREEN}.review.json").is_file()
+
+
+def test_the_command_line_runs(tmp_path):
+    docs, ak = project(tmp_path)
+    done = subprocess.run([sys.executable, str(SCRIPTS / "owner_review.py"), "write", "--docs", str(docs), "--screen", SCREEN,
+                           "--ak", str(ak), "--repo", str(docs.parent)], capture_output=True, text=True, encoding="utf-8")
+    assert done.returncode == 0, done.stderr

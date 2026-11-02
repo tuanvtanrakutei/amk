@@ -293,7 +293,7 @@ def cmd_write(args: argparse.Namespace) -> int:
     page.parent.mkdir(parents=True, exist_ok=True)
     with open(page, "w", encoding="utf-8", newline="\n") as f:
         f.write(body + answers_block(ids, kept))
-    record.update({"page_sha256": sha(body), "written": dt.date.today().isoformat(), "screen": args.screen})
+    record.update({"page_sha256": sha(split_answers(body + answers_block(ids, kept))[0]), "written": dt.date.today().isoformat(), "screen": args.screen})
     write_record(record_path, record)
     print(f"wrote {page}")
     return 0
@@ -358,7 +358,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         print(f"missing: {page}")
         return 1
     current, _ = split_answers(page.read_text(encoding="utf-8"))
-    if current != body:
+    if current != split_answers(body + answers_block(_ids, {}))[0]:
         print(f"stale: {page} no longer matches its sources; write it again")
         return 1
     print(f"current: {page}")
