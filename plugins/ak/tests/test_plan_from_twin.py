@@ -47,8 +47,13 @@ def run(docs: Path, *extra: str, twin: str = "FoodOrder", screen: str = "Produce
                           capture_output=True, text=True, encoding="utf-8")
 
 
-def draft(docs: Path, name: str = "ProduceOrder") -> bytes:
-    return (docs / "Screen_plans" / f"{name}.md").read_bytes()
+def produce_plan(docs: Path) -> Path:
+    """The new screen has no file in either layout, so its plan is written in the new one (A140)."""
+    return docs / "screens" / "screen-F007" / "contract.md"
+
+
+def draft(docs: Path) -> bytes:
+    return produce_plan(docs).read_bytes()
 
 
 def data_of(done: subprocess.CompletedProcess) -> dict:
@@ -75,7 +80,7 @@ def test_the_same_module_prefix_is_not_a_substitution(tmp_path: Path) -> None:
     docs = docs_with(tmp_path)
     data = data_of(run(docs, "--json", screen="Stray"))
     assert "module_prefix" not in {s["source"] for s in data["substitutions"]}
-    assert data["written"].endswith("Stray.md")
+    assert Path(data["written"]).as_posix().endswith("screens/screen-F009/contract.md")
 
 
 def test_a_different_module_prefix_is_a_substitution(tmp_path: Path) -> None:
@@ -88,7 +93,7 @@ def test_the_twin_and_the_screen_may_be_given_by_key(tmp_path: Path) -> None:
     docs = docs_with(tmp_path)
     data = data_of(run(docs, "--json", twin="screen-F002", screen="screen-F007"))
     assert data["twin"] == "screen-F002" and data["screen"] == "screen-F007"
-    assert (docs / "Screen_plans" / "ProduceOrder.md").is_file()
+    assert (produce_plan(docs)).is_file()
 
 
 def test_map_applies_exact_strings_and_the_longest_goes_first(tmp_path: Path) -> None:
@@ -111,7 +116,7 @@ def test_a_map_without_equals_is_exit_2(tmp_path: Path) -> None:
     docs = docs_with(tmp_path)
     done = run(docs, "--map", "nothing")
     assert done.returncode == 2 and "OLD=NEW" in done.stderr
-    assert not (docs / "Screen_plans" / "ProduceOrder.md").exists()
+    assert not (produce_plan(docs)).exists()
 
 
 def test_what_still_names_the_twin_is_reported_by_line_with_its_decisions(tmp_path: Path) -> None:
@@ -140,7 +145,8 @@ def test_the_report_in_text_names_each_substitution_and_leftover(tmp_path: Path)
 
 def test_an_existing_target_is_exit_2_until_force(tmp_path: Path) -> None:
     docs = docs_with(tmp_path)
-    target = docs / "Screen_plans" / "ProduceOrder.md"
+    target = produce_plan(docs)
+    target.parent.mkdir(parents=True)
     target.write_text("mine\n", encoding="utf-8")
     done = run(docs)
     assert done.returncode == 2 and "--force" in done.stderr and target.read_text(encoding="utf-8") == "mine\n"
@@ -187,7 +193,7 @@ def test_the_marker_is_the_first_line_and_the_note_follows_the_h1(tmp_path: Path
 def test_g2_fails_on_the_draft_and_passes_once_the_marker_is_removed(tmp_path: Path) -> None:
     docs = docs_with(tmp_path, plan=b"# Plan\n\n## Legacy-To-New Mapping\n\nnone\n\n## Gap Matrix\n\nnone\n")
     assert run(docs).returncode == 0
-    plan = docs / "Screen_plans" / "ProduceOrder.md"
+    plan = produce_plan(docs)
     out = tmp_path / "output"
     out.mkdir()
     (out / "A99_Identifiers.json").write_text(json.dumps({"entries": []}), encoding="utf-8")
@@ -212,4 +218,14 @@ def test_a_twin_that_is_not_verified_warns_and_still_drafts(tmp_path: Path) -> N
     (docs / "Screens_Registry.md").write_text(registry, encoding="utf-8")
     data = data_of(run(docs, "--json"))
     assert data["warnings"] == ["the twin's fe status is `planned`, not verified"]
-    assert (docs / "Screen_plans" / "ProduceOrder.md").is_file()
+    assert (produce_plan(docs)).is_file()
+
+
+def test_a_twin_in_the_new_layout_is_read_from_its_folder(tmp_path: Path) -> None:
+    docs = docs_with(tmp_path, with_plan=False)
+    twin = docs / "screens" / "screen-F002" / "contract.md"
+    twin.parent.mkdir(parents=True)
+    twin.write_bytes(PLAN.encode("utf-8"))
+    assert run(docs).returncode == 0
+    assert draft(docs).decode("utf-8").startswith("<!-- ak:twin-draft from=screen-F002")
+    assert not (docs / "Screen_plans" / "ProduceOrder.md").exists()
