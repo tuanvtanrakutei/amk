@@ -82,6 +82,41 @@ def test_issue_citations_scan_code_but_not_markdown(tmp_path: Path) -> None:
     ]
 
 
+def _resolved_row_citing(tmp_path: Path, cited: str) -> tuple[Path, Path, Path, Path]:
+    docs = tmp_path / "docs"
+    source = tmp_path / "source"
+    plugin = tmp_path / "plugin"
+    for folder in (docs, source, plugin / "scripts"):
+        folder.mkdir(parents=True)
+    issues = docs / "Known_Issues.md"
+    issues.write_text(
+        "| # | Date | Type | Title | Affects | Status | Owner | Decision / Next step |\n"
+        "|---|---|---|---|---|---|---|---|\n"
+        "| 1 | 2026-08-10 | process | Existing | all | resolved | — | fixed in `%s` |\n" % cited,
+        encoding="utf-8",
+    )
+    return docs, issues, source, plugin
+
+
+def test_resolved_row_citing_a_plugin_script_is_not_a_stale_anchor(tmp_path: Path) -> None:
+    docs, issues, source, plugin = _resolved_row_citing(tmp_path, "checker.py")
+    (plugin / "scripts" / "checker.py").write_text("# plugin script\n", encoding="utf-8")
+
+    findings = validate_docs.Findings()
+    validate_docs.check_issues(findings, str(docs), str(issues), str(source), str(plugin))
+
+    assert findings.rows == []
+
+
+def test_resolved_row_citing_a_file_found_nowhere_is_still_stale(tmp_path: Path) -> None:
+    docs, issues, source, plugin = _resolved_row_citing(tmp_path, "missing.py")
+
+    findings = validate_docs.Findings()
+    validate_docs.check_issues(findings, str(docs), str(issues), str(source), str(plugin))
+
+    assert [row[1] for row in findings.rows] == ["stale-resolved-anchor"]
+
+
 # --- A69: the plugin's own documents against the plugin's own template --------
 #
 # `FRONTEND_CODING.md` section 15.2 says to run every frontend command through
