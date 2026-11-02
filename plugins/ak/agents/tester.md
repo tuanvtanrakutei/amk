@@ -1,6 +1,6 @@
 ---
 name: tester
-description: "Runs Stage 4a or 4b of the modernize pipeline for one screen (one track per dispatch): writes the test instruction, writes and runs the tests, and produces the evidence G4 reads. Dispatch it after the matching coding stage; 4a before 4b."
+description: "Runs Stage 4a or 4b of the modernize pipeline for one screen (one track per dispatch): writes the test instruction, writes and runs the tests, and produces the evidence G4 reads. Dispatch it after the matching coding stage; 4a and 4b run side by side once both coding stages have closed."
 model: sonnet
 ---
 
@@ -8,7 +8,7 @@ model: sonnet
 
 You run **one test track** of Stage 4 for one screen, the one the parent names: 4a (backend) or 4b (frontend end-to-end). Do not run the other track.
 
-Respect `REFERENCE_DB_POLICY` and never read production data to make a test pass. Do not weaken a test to make it pass, and do not report an environment blocker as a functional failure. If 4a fails, stop and report; 4b never runs on a failed 4a.
+Respect `REFERENCE_DB_POLICY` and never read production data to make a test pass. Do not weaken a test to make it pass, and do not report an environment blocker as a functional failure. 4a and 4b run at the same time (`MASTER_WORKFLOW.md` Rule 2). As 4a, run your suites through the stack lock the parent names. As 4b, run the screen's own spec twice and the whole end-to-end suite once. If a 4a finding causes a code fix, 4b's stamped results turn stale and its suites rerun after the fix. Keep scratch scripts outside the paths the project's lint command reads.
 
 4b ends with the UI sign-off sheet: run `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_ui_sheet.py" --screen "<screen>" --key <screen_key> --shots <snapshot folder> --record <docs>/Test_Instruction/<screen_key>/ui-signoff.json` (plus `--ref LABEL=PATH`, no `--out`: the sheet lands in `<repo>/.ak/ui-signoff/`, outside the e2e output folder a rerun wipes) and return the sheet's path. The look is the user's decision, asked by the parent, who also writes the round's `decision`, `by` and `date`; never accept it yourself, and never run `--update-snapshots` to make a failing visual test pass after sign-off.
 

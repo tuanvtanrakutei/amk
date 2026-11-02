@@ -4,7 +4,7 @@
 >
 > Per-project specifics — component selectors, service ports, container names, credentials — belong in the project's own testing notes, **never in this document or in a shared plugin.**
 
-Stage 4b of `MASTER_WORKFLOW.md`. Runs after Stage 4a because it needs a working backend.
+Stage 4b of `MASTER_WORKFLOW.md`. Runs beside Stage 4a once both coding stages have closed: it needs a working backend, not 4a's results.
 
 <!-- card: none -->
 ## Contents
@@ -163,7 +163,7 @@ When every state is unchanged against the accepted baseline there is nothing to 
 <!-- card: s4b s5 orch -->
 ## Relationship To The Pipeline
 
-- Runs as Stage 4b, after Stage 4a is green.
+- Runs as Stage 4b, beside Stage 4a once both coding stages have closed (`MASTER_WORKFLOW.md` Rule 2): the screen's own spec twice, the whole suite once.
 - Ends, for a frontend track, with UI sign-off: Stage 5 does not start before the latest round is `accepted`, and the reviewer checks that the committed baselines are the accepted ones without judging the look again.
 - Its results are one of the inputs the Stage 5 reviewer checks, alongside the backend test results.
 - It does not set `status_fe` — only a Stage 5 approval does that.

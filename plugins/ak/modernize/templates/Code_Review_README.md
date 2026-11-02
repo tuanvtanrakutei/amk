@@ -232,7 +232,10 @@ across iterations, so its earlier disposition can be looked up in the history fi
 ## 5. Verification Reproduced
 
 Commands the reviewer ran independently, and their outcomes. If a result differs from the coding
-record, that difference is itself a finding.
+record, that difference is itself a finding. Run both lint commands and the scope check every time. A
+test suite whose stamped results `screen_record.py --check --only test` calls current is cited from
+those results, not rerun: write "current at <commit>" instead of a fresh outcome. Run it again only
+when it is stale, or when a finding depends on it.
 
 ```bash
 {{LINT_CMD}}

@@ -5,6 +5,23 @@
 > This card has 2 parts: `plan.md`, `plan.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from LEGACY_EVIDENCE.md -->
+> Source: LEGACY_EVIDENCE.md § 1. Variant Matrix
+
+## 1. Variant Matrix
+
+This project's variant is `{{LEGACY_VARIANT}}`. Resolve it and treat **only that row** as
+governing for this project — the other rows exist so a misconfiguration is checkable, not
+because more than one variant applies at once.
+
+| Variant | Front end | Data | Query layer | Table-level logic |
+|---|---|---|---|---|
+| `adp` | Forms, reports, macros, VBA in `.adp` | SQL Server | **Views + stored procedures + functions** in SQL Server | SQL Server constraints, triggers |
+| `mdb` | Forms, reports, macros, VBA in `.mdb` | Jet tables in the **same** `.mdb` | **QueryDefs** (saved queries) | Field validation rules, relationships with RI |
+| `accdb` | Forms, reports, macros, VBA in `.accdb` | ACE tables in the **same** `.accdb` | QueryDefs | Field validation rules, relationships, **data macros**, calculated fields |
+| `split-mdb` | Forms, reports, macros, VBA, QueryDefs + **linked tables** | Jet tables in a separate `.mdb` | QueryDefs in the front-end file | Validation and relationships live in the **data** file |
+| `split-accdb` | Same as `split-mdb` | ACE tables in a separate `.accdb` | QueryDefs in the front-end file | Validation, relationships, **data macros** in the data file |
+
+<!-- from LEGACY_EVIDENCE.md -->
 > Source: LEGACY_EVIDENCE.md § Identifying A Split Design
 
 ### Identifying A Split Design

@@ -12,7 +12,7 @@ Read upstream artifacts in one batch and say which are missing; review what exis
 
 On the frontend track, start only once the latest UI sign-off round is `accepted`; check that the committed screenshot baselines are the accepted ones, and do not judge the look again. `Code_Review/{screen}.md` holds the current review; earlier iterations go to `Code_Review/{screen}.history.md`, which you read only to look up a finding by its number.
 
-Run `screen_record.py --check --only coding` and `--only test` before reading the facts from their blocks; a stale or missing block is a finding for the stage that writes it, not something you rewrite.
+Run `screen_record.py --check --only coding` and `--only test` before reading the facts from their blocks; a stale or missing block is a finding for the stage that writes it, not something you rewrite. When `--only test` says the results are current, the stamp shows the code has not changed since the suites ran. Read those results instead of rerunning the test and end-to-end suites. Still run both lint commands and the scope check. Rerun a suite only when it is stale, or when a finding depends on a case the results do not show.
 
 ## Standing rules
 

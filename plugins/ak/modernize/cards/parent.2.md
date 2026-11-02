@@ -5,6 +5,24 @@
 > This card has 2 parts: `parent.md`, `parent.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from MASTER_WORKFLOW.md -->
+> Source: MASTER_WORKFLOW.md § Abort And Cleanup
+
+## Abort And Cleanup
+
+When a run aborts mid-stage, clean up before telling the user it stopped.
+
+| Aborted in | Cleanup |
+|---|---|
+| Stage 2 | Delete a half-written artifact created in this run; restore from version control if it pre-existed. Write to the registry or issue log only if the cause is system-level |
+| Stage 3a or 3b, Greenfield | List changed and untracked files under the target root. Delete files created in this run; restore files that were edited. Delete or restore the coding record. Report exactly what was reverted |
+| Stage 3a or 3b, Backfill | Code changes should not exist. If they do, revert them and log a process issue recording the violation |
+| Stage 3a or 3b, Refresh | Restore the coding record from version control |
+| Stage 4a or 4b | Restore or delete a half-written test artifact and any partially written API-collection or E2E output. Do not undo fixtures inside the disposable test database. Read-only reference probes need no cleanup |
+| Stage 5 | Restore or delete the review artifact |
+
+After cleanup, confirm the working tree matches its pre-run state, report what was reverted, deleted, and left in place, and apply the abort update gate. If a clean state cannot be reached, escalate with the exact commands the user needs to run.
+
+<!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Folder Map
 
 ## Folder Map
@@ -374,7 +392,7 @@ When every state is unchanged against the accepted baseline there is nothing to 
 
 ## Relationship To The Pipeline
 
-- Runs as Stage 4b, after Stage 4a is green.
+- Runs as Stage 4b, beside Stage 4a once both coding stages have closed (`MASTER_WORKFLOW.md` Rule 2): the screen's own spec twice, the whole suite once.
 - Ends, for a frontend track, with UI sign-off: Stage 5 does not start before the latest round is `accepted`, and the reviewer checks that the committed baselines are the accepted ones without judging the look again.
 - Its results are one of the inputs the Stage 5 reviewer checks, alongside the backend test results.
 - It does not set `status_fe` — only a Stage 5 approval does that.

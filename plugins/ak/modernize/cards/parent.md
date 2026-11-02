@@ -227,9 +227,15 @@ Writes are never batched. Any call depending on a prior result runs sequentially
 
 ### Rule 2 — Do not parallelize across stages within one screen
 
-Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the contract Stage 2 froze. Stage 4a needs Stage 3a's code. Stage 4b needs a running backend, therefore Stage 4a first. Stage 5 needs test evidence. None of these pairs may overlap.
+Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the contract Stage 2 froze. Stage 4a needs Stage 3a's code. Stage 4b needs Stage 3b's code and a running backend. Stage 5 needs test evidence. None of these pairs may overlap.
 
 **Exception:** 3a and 3b may run concurrently **only** when the Stage 2 backend contract is explicitly marked frozen in the screen plan. The frontend then codes against the documented contract, not against a running server. If the backend implementation later deviates from the frozen contract, that deviation is a Stage 5 blocker, not a frontend defect.
+
+**4a and 4b run concurrently** once both coding stages have closed and the stack serves the new code. 4b needs a running backend, not 4a's results. Run strictly in sequence, the two test stages took 27 of a 77-minute screen run. Two rules keep the overlap safe:
+- 4a's suites take the stack lock (`stack_lock.py`), because they use the shared test database.
+- A fix that 4a's findings cause changes code that 4b ran against. `--stamp` then marks 4b's results stale, and 4b's suites rerun after the fix.
+
+**The legacy half of parity starts at G2.** The legacy cases are chosen from the plan and run through the legacy engine, so they need no new code. A tester dispatched for that half alone runs beside 3a and 3b and saves each legacy output. 4a then produces the new half and compares.
 
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Rule 3 — Parallelize across screens only when modules differ
@@ -363,14 +369,20 @@ Stage 4a — Backend test:
   suites ran against, then `screen_record.py --write --only test` writes the results and evidence blocks
   from the result files. A fix made after the run turns the results block stale and the recommendation
   into `test rerun required`: rerun the suites, then `--stamp` again.
+- Keep scratch scripts (a replay, a probe, a set check) outside the paths {{LINT_CMD}} reads, or lint
+  them. One left inside a linted folder turned the next lint run red and became a review's only
+  should-fix.
 - Parity differences: the tester returns each with a proposal, never an approval. Ask the owner once
   (numbered, every difference of the screen); record each approval with the owner's name and date
   (the case's `approvedDifference` in cases.json, then rerun parity, G4 and `--only test`), and write
   a `wont_fix` `traceability` row per accepted difference (update gate 5).
 
 Stage 4b — Frontend test:
-- Requires the backend running and Stage 4a green.
-- Run {{FE_E2E_TEST_CMD}} (and {{FE_UNIT_TEST_CMD}} if defined).
+- Requires Stage 3b closed and the backend running; it runs beside 4a (Rule 2).
+- Run the screen's own spec twice: a case that passes once and fails once is flaky, and is fixed, not
+  repeated. Then run the whole {{FE_E2E_TEST_CMD}} suite once, for regressions in the other screens.
+  The whole suite run more often found nothing on measured runs and cost minutes each time. Also run
+  {{FE_UNIT_TEST_CMD}} if defined.
 - Compare rendered output against legacy output samples for report and export screens.
 - Screenshot every visible state inside the e2e container (FRONTEND_TESTING.md Visual Baseline),
   then build the sheet and the round's record, and return the sheet's path:
@@ -404,6 +416,13 @@ Stage 5 — Review:
 - Code_Review/{screen}.md holds the current review; earlier iterations go to {screen}.history.md.
 - Run `screen_record.py --check` with `--only coding`, then `--only test`, before reading the facts
   from the blocks: a stale or missing block is a finding for the stage that writes it.
+- **Reuse stamped evidence.** When `--check --only test` says the results are current, the stamp shows
+  that no code under `BACKEND_ROOT` or `FRONTEND_ROOT` changed since the suites ran. In that case, read
+  the results and do not rerun {{TEST_CMD}} or {{FE_E2E_TEST_CMD}}. Still run {{LINT_CMD}},
+  {{FE_LINT_CMD}} and the scope check: they take seconds and read the code itself. Rerun a suite only
+  when its results are stale, or when a finding of yours depends on a case the results do not show.
+  On a measured run, the reviewer reran every suite, the end-to-end one twice, and found nothing the
+  stamped results did not already say.
 - Before rerunning the e2e suite after an idle period (a pause, a limit, a long review), run
   `dev_stack.py refresh`: the first cases fail on the dev server's cold compile, not on the code.
 - Confirm every open traceability row for this screen; also run the independent coverage
@@ -546,7 +565,7 @@ Step D — Review and accept:
 | Lint fails on untouched files in Backfill | Log a tooling issue; do not block; reviewer decides |
 | Stage 3a or 3b lint red on touched files | Fix in that stage; do not advance |
 | Stage 4a tests red | Fix in 3a, re-run 4a |
-| Stage 4b requires a backend that is not running | Stop 4b, report the blocker; 4a green is a prerequisite |
+| Stage 4b requires a backend that is not running | Stop 4b, report the blocker; a backend serving Stage 3a's code is a prerequisite |
 | Stage 4b E2E flaky | Re-run once; if still failing, record as a blocker with the exact command rather than weakening the assertion |
 | A visual comparison fails after UI sign-off | A finding with Playwright's diff image. Never `--update-snapshots` to make it pass; a wanted change of look needs a new sign-off round |
 | The user asks for a UI change after Stage 5 approval | Reopen UI sign-off (3b, 4b, a round); then one diff-only review iteration |
@@ -581,21 +600,3 @@ A Stage 5 blocker sends the pipeline back to a coding stage. Iterations must sta
 - **Diff-only review.** From the second iteration on, the reviewer scopes the review to the files listed in the latest coding-record iteration. Checklist items already passing carry forward, marked as carried. A new blocker may only be filed if the latest changes introduced it or it was genuinely missed earlier — the reviewer states which.
 - **Bounded.** Maximum three review iterations per run, counting Stage 5 iterations driven by review findings. If blockers remain, halt and escalate. An iteration that changes nothing is not a new iteration.
 - **UI rounds are not review iterations.** A request about the look goes through UI sign-off: all of it in one batch to 3b, then 4b and a new sheet. Rounds are the user's loop and have no limit. Sent through review instead, each such request costs a full review iteration and spends the bound on taste.
-
-<!-- from MASTER_WORKFLOW.md -->
-> Source: MASTER_WORKFLOW.md § Abort And Cleanup
-
-## Abort And Cleanup
-
-When a run aborts mid-stage, clean up before telling the user it stopped.
-
-| Aborted in | Cleanup |
-|---|---|
-| Stage 2 | Delete a half-written artifact created in this run; restore from version control if it pre-existed. Write to the registry or issue log only if the cause is system-level |
-| Stage 3a or 3b, Greenfield | List changed and untracked files under the target root. Delete files created in this run; restore files that were edited. Delete or restore the coding record. Report exactly what was reverted |
-| Stage 3a or 3b, Backfill | Code changes should not exist. If they do, revert them and log a process issue recording the violation |
-| Stage 3a or 3b, Refresh | Restore the coding record from version control |
-| Stage 4a or 4b | Restore or delete a half-written test artifact and any partially written API-collection or E2E output. Do not undo fixtures inside the disposable test database. Read-only reference probes need no cleanup |
-| Stage 5 | Restore or delete the review artifact |
-
-After cleanup, confirm the working tree matches its pre-run state, report what was reverted, deleted, and left in place, and apply the abort update gate. If a clean state cannot be reached, escalate with the exact commands the user needs to run.

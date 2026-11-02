@@ -515,9 +515,15 @@ Writes are never batched. Any call depending on a prior result runs sequentially
 
 ### Rule 2 — Do not parallelize across stages within one screen
 
-Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the contract Stage 2 froze. Stage 4a needs Stage 3a's code. Stage 4b needs a running backend, therefore Stage 4a first. Stage 5 needs test evidence. None of these pairs may overlap.
+Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the contract Stage 2 froze. Stage 4a needs Stage 3a's code. Stage 4b needs Stage 3b's code and a running backend. Stage 5 needs test evidence. None of these pairs may overlap.
 
 **Exception:** 3a and 3b may run concurrently **only** when the Stage 2 backend contract is explicitly marked frozen in the screen plan. The frontend then codes against the documented contract, not against a running server. If the backend implementation later deviates from the frozen contract, that deviation is a Stage 5 blocker, not a frontend defect.
+
+**4a and 4b run concurrently** once both coding stages have closed and the stack serves the new code. 4b needs a running backend, not 4a's results. Run strictly in sequence, the two test stages took 27 of a 77-minute screen run. Two rules keep the overlap safe:
+- 4a's suites take the stack lock (`stack_lock.py`), because they use the shared test database.
+- A fix that 4a's findings cause changes code that 4b ran against. `--stamp` then marks 4b's results stale, and 4b's suites rerun after the fix.
+
+**The legacy half of parity starts at G2.** The legacy cases are chosen from the plan and run through the legacy engine, so they need no new code. A tester dispatched for that half alone runs beside 3a and 3b and saves each legacy output. 4a then produces the new half and compares.
 
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Traceback Gates
@@ -571,7 +577,7 @@ Full specification — classification examples per gate, anchor format, the `exa
 | Lint fails on untouched files in Backfill | Log a tooling issue; do not block; reviewer decides |
 | Stage 3a or 3b lint red on touched files | Fix in that stage; do not advance |
 | Stage 4a tests red | Fix in 3a, re-run 4a |
-| Stage 4b requires a backend that is not running | Stop 4b, report the blocker; 4a green is a prerequisite |
+| Stage 4b requires a backend that is not running | Stop 4b, report the blocker; a backend serving Stage 3a's code is a prerequisite |
 | Stage 4b E2E flaky | Re-run once; if still failing, record as a blocker with the exact command rather than weakening the assertion |
 | A visual comparison fails after UI sign-off | A finding with Playwright's diff image. Never `--update-snapshots` to make it pass; a wanted change of look needs a new sign-off round |
 | The user asks for a UI change after Stage 5 approval | Reopen UI sign-off (3b, 4b, a round); then one diff-only review iteration |
@@ -823,26 +829,3 @@ tax: Decimal = (amount * Decimal("0.10")).quantize(Decimal("0.01"))
 - When `USE_TZ` is false, all datetimes are naive local time. Do not expect `timezone.now()` to return an aware value; be consistent about which "now" the code uses.
 - Serialize datetimes as ISO 8601 and dates as `YYYY-MM-DD` unless a legacy file contract requires another format, in which case that format belongs to the export layer only, not to the API.
 - Legacy `Date()` and `Now()` were server-local. Preserve that meaning rather than introducing UTC into a system whose users and reports are all in one timezone.
-
-<!-- from CONVENTIONS.md -->
-> Source: CONVENTIONS.md § 3. Type Hints
-
-## 3. Type Hints
-
-Required for:
-
-- Every public function and method signature, parameters and return type.
-- Every dataclass, `TypedDict`, and service-layer data transfer object.
-- Exception classes whose `__init__` accepts a structured payload.
-
-Optional for local variables with an obvious type, and for test functions.
-
-Conventions:
-
-- Put `from __future__ import annotations` at the top of new modules so forward references need no quoting.
-- Prefer built-in generics — `list[int]`, `dict[str, Any]`.
-- Pick one optional style per module, `X | None` or `Optional[X]`, and hold to it. New code prefers `X | None`.
-- Annotate `QuerySet[Model]` where it clarifies a service boundary.
-- Do not reach for `Any` to silence a type error. Use it only at a genuine boundary such as raw request data.
-
-Type checking may not run in CI. Treat hints as documentation the reviewer reads; inconsistencies are flagged, not blocking.

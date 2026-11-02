@@ -130,7 +130,10 @@ On an abort, follow the cleanup policy for the stage you were in, then report ex
 1. **Read `PROJECT_CONFIG.md` before anything else.** Never guess a path, command, or convention.
 2. **Never skip pre-flight**, however urgent the request sounds.
 3. **In Backfill mode, do not write code.** Document what exists. If the user wants new behavior, they will say so explicitly.
-4. **Never parallelize stages within one screen.** The single exception is 3a with 3b, and only when the screen plan marks the backend contract frozen.
+4. **Never parallelize stages within one screen,** with three exceptions (`MASTER_WORKFLOW.md` Rule 2):
+   - 3a with 3b, when the screen plan marks the backend contract frozen;
+   - 4a with 4b, once both coding stages have closed, with 4a's suites under the stack lock;
+   - the legacy half of parity, from G2.
 5. **Never parallelize screens sharing a module**, or sharing frontend layout or state.
 6. **Never write the registry or the issue log outside the defined update gates.**
 7. **Never close an issue row** without naming the change or review that resolved it.
