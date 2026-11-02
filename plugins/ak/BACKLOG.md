@@ -12,6 +12,86 @@ that it should now work.
 
 ## Open
 
+### A134 - validate-docs reported the plugin's own manuals and the extraction's documents as dangling
+
+**Found 2026-11-02 checking a live project's docs against 2.30.0.** Run as its skill shows, the check
+reported 37 findings, and only one was real. The rest came from three causes.
+
+- **The plugin's manuals.** Since A96 a project reads `MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md` and the
+  coding manuals from the installed plugin and keeps no copy, so every citation of them was dangling
+  unless `--plugin-dir` was passed. Given as the plugin root rather than its `modernize` folder, the
+  templates were not found and every config key was reported dead (76 LOW). Now `--plugin-dir` defaults
+  to the plugin the script belongs to, and accepts either folder.
+- **The extraction's documents.** A citation such as `output/<id>_ScreenCatalogue.md` resolved only
+  through `--ak` or the `AK_RUN_DIR` environment variable. A project whose repository no longer keeps
+  `output/` (A127) got one finding per citation. Without either, the project's own `AK_RUN_DIR` row is
+  read now, resolved from the repository root as the config's other paths are.
+- **A thin README lost the project's title.** `template_sync --thin` took the template's heading, so the
+  docs README came back as `# {{PROJECT_NAME}} Documentation`. A thin copy now keeps the project's own
+  title, and takes the template's only when the project has none.
+
+`--source-dir` is the repository root; the help text now says so. Passed as the extraction folder, it
+moved every relative config path one folder up.
+
+Not done: a resolved issue row citing a plugin script, such as `screen_parity.py`, is still reported as a
+stale anchor (LOW) when `--source-dir` is given, because anchors are looked for under the source tree only.
+
+### A133 - one folder per screen: decide on a measured run first, then migrate with both layouts readable
+
+**Proposed 2026-11-02; not started.** Every screen's artifacts are spread over six stage folders
+(`Screen_plans/`, `Coding_Records/`, `Test_Instruction/`, `Code_Review/`, `Final_Acceptance/`,
+`Bug_Reports/`), plus the UI sign-off under `.ak/ui-signoff/`. Each one is named by the screen. An agent
+working on one screen opens six folders to find its own files, and a person reviewing one screen does too.
+
+**Decide first.** A132 already cut the cost of a screen run sharply, partly by removing second reads. Before
+building this, read the next screen run's log for how many tool calls and tokens went to locating a
+screen's own files. If that share is small, close this entry as not worth a layout change; the change
+touches every per-screen path the kit knows.
+
+**Target layout** (a proposal, to be settled before code):
+
+```
+{DOCS_DIR}/screens/{screen}/
+  plan.md            (was Screen_plans/{screen}.md)
+  coding.md          (Coding_Records/{screen}.md)
+  test.md            (Test_Instruction/{screen}.md)
+  review.md          (Code_Review/{screen}.md; review.history.md beside it)
+  acceptance.md      (Final_Acceptance/{screen}.md)
+  bugs.md            (Bug_Reports/{screen}.md)
+  ui-signoff.json    (the record only; the sheet stays under .ak/, outside the docs)
+{DOCS_DIR}/screens/README.md   one thin README for all stages, replacing the six stage READMEs
+```
+
+The indexes the six stage READMEs keep ("Current Screen Plans" and so on) become columns of
+`Screens_Registry.md` or a generated table. Open: whether an index survives at all once the registry links
+to each screen's folder.
+
+**Both layouts readable during the change.** One resolver, say `screen_paths.artifact(docs, screen,
+kind)`, looks for the new path first and then the old one. Every script that names a per-screen path uses
+it, and writes go to the layout the project already uses. Known readers: `screen_record.py`,
+`screen_ui_sheet.py`, `review_queue.py`, `plan_batch.py`, `collect_batch.py`, `template_sync.py`,
+`validate_docs.py` (`ARTIFACT_FOLDERS`), `validate_phase_conformance.py`, the `SessionStart` and `Stop`
+hooks, the stage cards and their manuals and templates, and the group-agent prompt. A project switches by
+migrating, never by a config flag, so there is no mixed state to support beyond "not migrated yet".
+
+**Migration script.** `migrate_screen_layout.py --docs <docs> [--apply]`:
+
+- Dry run by default.
+- Moves with `git mv` when the docs are tracked, and a plain move when they are not (a local docs folder).
+- Rewrites relative links between a screen's own documents, and links into them from the registry and the
+  issue log.
+- Idempotent.
+- Refuses to run while any screen has uncommitted changes under the docs, or is mid-stage (registry
+  status `implemented` or `partial` with an open stage), so a running pipeline is never moved under itself.
+
+**Rollout.** Migrate a small project first: few screens, docs not tracked. Then a large live project,
+whose kit runtime follows `main`: because both layouts stay readable, releasing the kit does not break it,
+and the migration waits for a quiet point between screens. Remove old-layout reading one minor release
+after the last known project has migrated.
+
+**Tests.** Resolver precedence; a migration of a fixture with every artifact kind, links included; the
+refusal cases; and each reader run against both layouts.
+
 ### A132 - the first screen run on 2.29.0: what made each agent re-derive, guess or read a script
 
 **Found 2026-10-28 running a live project's second list screen through the whole 2.29.0 pipeline**, with

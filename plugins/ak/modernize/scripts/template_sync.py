@@ -197,9 +197,14 @@ def index_sections(text: str, fallback: str) -> str:
 
 
 def build_thin(name: str, template: str, project: str) -> str:
+    # The project's own title: the template's carries `{{PROJECT_NAME}}`, which a thin copy
+    # then left unsubstituted for validate_docs to report.
+    title = template_h1(norm(project))
+    if title == "# README" or "{{" in title:
+        title = template_h1(norm(template))
     parts = [
         f"<!-- ak:template {name} -->\n",
-        template_h1(norm(template)) + "\n\n",
+        title + "\n\n",
         THIN_BODY.format(name=name) + "\n",
         OVERRIDES + "\n\n",
         "None.\n",
