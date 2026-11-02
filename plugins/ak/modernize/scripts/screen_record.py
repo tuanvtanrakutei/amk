@@ -1035,7 +1035,7 @@ CODING_JSON = "coding.json"
 
 
 def coding_json_path(docs: Path, screen: str, key: str) -> Path:
-    return sp.artifact(docs, screen, key, "evidence") / CODING_JSON
+    return sp.artifact(docs, screen, key, "coding-facts") or sp.artifact(docs, screen, key, "evidence") / CODING_JSON
 
 
 def coding_json_read(path: Path) -> dict[str, Any] | None:

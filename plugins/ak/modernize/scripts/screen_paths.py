@@ -49,6 +49,8 @@ KINDS: dict[str, tuple[str | None, str | None]] = {
     "owner-answer": ("owner-review.json", None),
     "assets": ("assets", None),
     "coding-record": (None, "Coding_Records/{screen}.md"),
+    # The coding facts (status, files, decisions) the coding record's blocks held, as data.
+    "coding-facts": ("evidence/coding.json", None),
     "bug-report": (None, "Bug_Reports/{screen}.md"),
 }
 # The UI state hashes: `ui-states.json` in the new evidence folder, `ui-signoff.json` in the old one.
