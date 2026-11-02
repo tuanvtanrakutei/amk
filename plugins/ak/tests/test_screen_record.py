@@ -854,7 +854,8 @@ def test_the_script_is_stdlib_only_and_never_writes_into_the_results_or_the_regi
     write(docs)
     assert {p: p.read_bytes() for p in watched} == before
     imports = set(re.findall(r"^(?:from|import) (\w+)", SCRIPT.read_text(encoding="utf-8"), re.M))
-    assert imports <= set(sys.stdlib_module_names) | {"__future__"}
+    siblings = {p.stem for p in SCRIPT.parent.glob("*.py")}   # a sibling script is part of the plugin, not a dependency
+    assert imports <= set(sys.stdlib_module_names) | {"__future__"} | siblings
 
 
 # ---------------------------------------------------------------- the UI sign-off record and the committed baselines
@@ -1089,3 +1090,68 @@ def test_a_refreshed_plan_passes_and_a_track_not_finished_is_not_judged(tmp_path
     reg.write_text(reg.read_text(encoding="utf-8").replace("implemented", "partial"), encoding="utf-8", newline=NL)
     code, summary, *_ = run(docs)
     assert summary["plan_rows_still_planned"] == 0
+
+
+# ---------------------------------------------------------------- the new layout: screens/<screen_key>/ (A140)
+
+def make_new(tmp_path: Path, review: bool = True) -> Path:
+    """A project whose screen has its own folder: tests.md, evidence/ with the results, code-review.md."""
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "Screens_Registry.md").write_text(REGISTRY % (SCREEN, KEY, "implemented", "implemented"), encoding="utf-8", newline="\n")
+    folder = docs / "screens" / KEY
+    folder.mkdir(parents=True)
+    (folder / "tests.md").write_text(TEST.format(screen=SCREEN), encoding="utf-8", newline="\n")
+    if review:
+        (folder / "code-review.md").write_text(REVIEW.format(screen=SCREEN, verdict="approved", rows=""), encoding="utf-8", newline="\n")
+    results(folder / "evidence", backend=passing(3), frontend=passing(2, "e"))
+    return docs
+
+
+def test_new_layout_test_blocks_go_into_tests_md_and_results_come_from_evidence(tmp_path):
+    docs = make_new(tmp_path)
+    code, summary, _, err = write(docs, "--only", "test")
+    assert code == 0, err
+    text = (docs / "screens" / KEY / "tests.md").read_text(encoding="utf-8")
+    assert "| backend | 3 | 3 | 0 |" in block(text, "results")
+    assert summary["results_dir"] == f"screens/{KEY}/evidence"
+    assert not (docs / "Test_Instruction").exists()
+    assert run(docs, "--only", "test")[0] == 0
+
+
+def test_new_layout_coding_facts_are_json_in_evidence_and_check_compares_them(tmp_path):
+    docs = make_new(tmp_path)
+    path = docs / "screens" / KEY / "evidence" / "coding.json"
+    code, summary, _, _ = run(docs, "--only", "coding")
+    assert code == 1 and not path.exists()
+    assert {o["file"] for o in summary["blocks"]} == {f"screens/{KEY}/evidence/coding.json"}
+    assert set(states(summary, "status") + states(summary, "files") + states(summary, "decisions")) == {"missing"}
+    assert write(docs, "--only", "coding", "--base", "HEAD")[0] == 0
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["status"] == {"backend": "implemented", "frontend": "implemented", "plugin": data["status"]["plugin"]}
+    assert set(data) == {"status", "files", "decisions"}
+    assert not (docs / "Coding_Records").exists()
+    before = path.read_bytes()
+    assert write(docs, "--only", "coding", "--base", "HEAD")[0] == 0 and path.read_bytes() == before
+    assert run(docs, "--only", "coding", "--base", "HEAD")[0] == 0
+    data["status"]["backend"] = "partial"   # a hand edit, or a track that moved on
+    path.write_text(json.dumps(data), encoding="utf-8", newline="\n")
+    code, summary, _, _ = run(docs, "--only", "coding", "--base", "HEAD")
+    assert code == 1 and states(summary, "status") == ["stale"]
+
+
+def test_new_layout_acceptance_page_is_owner_review_md_and_needs_the_review(tmp_path):
+    docs = make_new(tmp_path, review=False)
+    code, _, _, _ = write(docs, "--only", "accept")
+    assert code == 0 and not (docs / "screens" / KEY / "owner-review.md").exists()
+    (docs / "screens" / KEY / "code-review.md").write_text(REVIEW.format(screen=SCREEN, verdict="approved", rows=""), encoding="utf-8", newline="\n")
+    assert write(docs, "--only", "accept")[0] == 0
+    page_text = (docs / "screens" / KEY / "owner-review.md").read_text(encoding="utf-8")
+    assert "**User decision**: pending" in page_text and f"screens/{KEY}/code-review.md" in block(page_text, "acceptance")
+
+
+def test_new_layout_ui_record_is_ui_states_json(tmp_path):
+    docs = make_new(tmp_path)
+    dump(docs / "screens" / KEY / "evidence" / "ui-states.json", [{"round": "1", "decision": "rejected", "by": "A Person"}])
+    _, summary, _, _ = run(docs, "--only", "accept")
+    assert summary["ui_round"]["round"] == "1" and summary["ui_round"]["decision"] == "rejected"
