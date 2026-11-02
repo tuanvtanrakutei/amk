@@ -12,6 +12,32 @@ that it should now work.
 
 ## Open
 
+### A135 - a screen's API path was its inventory row id, while its frontend route was its English name
+
+**Found 2026-11-02 on a live project's third list screen.** The registry carries two derived columns for one
+screen, and bootstrap fills them from different sources. `fe_route` was written from the screen catalogue's
+English name (`/<base>/food-daily-store-inquiry`); `url_segment` was copied from `screen_key`, which for a
+Japanese object name is its Phase 2 row id (`screen-F003`). So the backend path of a screen read
+`/api/v1/<system>/<module>/screen-F003` and its page read `/food-daily-store-inquiry`. The id means nothing
+to a client developer, and about 70 places in 17 files of one project hold it.
+
+Not done: nothing is changed in the kit yet. Planned for 2.30.1:
+
+- `scan_phase2_inventory.py` reads the screen catalogue's `English (proposed)` column, joined on the Phase 2
+  id, and proposes `url_segment` as that name in kebab case. `fe_route` uses the same value, so the two
+  never differ. `screen_key` keeps its present rule: it is the join key of the per-screen folders and does
+  not change.
+- With no catalogue, or an object that has no English name, the proposal stays `screen_key` and is flagged
+  `url_segment_not_english`, so a person sees it at the one accept bootstrap asks for.
+- The registry template and the bootstrap skill say `url_segment` is the English name, and that it is set
+  once: a client may already call it.
+- `validate_docs` reports a `url_segment` that still matches `screen-<id>` as LOW, with the suggested value.
+
+A project that is already running renames by itself, in one change of its own after its open merge requests
+land, never inside a screen's merge request. The change is a text replacement over the backend routes,
+tests, frontend API functions, end-to-end specs, the API collection and the records that cite the path, plus
+the registry's `url_segment` column. No document or folder is renamed.
+
 ### A134 - validate-docs reported the plugin's own manuals and the extraction's documents as dangling
 
 **Found 2026-11-02 checking a live project's docs against 2.30.0.** Run as its skill shows, the check
