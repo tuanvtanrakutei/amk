@@ -13,7 +13,8 @@ copy that could drift from the first, and gate G1 measured the copy. This script
 scope instead, and gates G1 and G2 are read off it:
 
   G1  the screen has traceability rows, and every evidence item they cite is in `Evidence.json`
-  G2  (with --plan) every business rule in scope is cited in the screen plan's mapping section,
+  G2  (with --plan) the plan is not an unchecked twin draft (`plan_from_twin.py` marks one with a
+      first line `<!-- ak:twin-draft`, which the planner removes once the plan is checked), every business rule in scope is cited in the screen plan's mapping section,
       and every open decision that names the screen is cited in its gap matrix
 
 A rule or a risk belongs to a screen in one of two ways, both exact:
@@ -64,6 +65,7 @@ DECISION_ID = re.compile(r"(?<![A-Za-z0-9_-])(?:Q[0-9]{1,3}|UK-[A-Z][0-9]{2})(?!
 HEADING = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
 MAPPING_HEADING = re.compile(r"legacy[- ]to[- ]new\s+mapping", re.IGNORECASE)
 GAP_HEADING = re.compile(r"gap\s+matrix", re.IGNORECASE)
+TWIN_DRAFT = "<!-- ak:twin-draft"  # first line of a plan `plan_from_twin.py` drafted and nobody has checked yet
 
 
 def optional(where: Path, pattern: str, what: str) -> Path | None:
@@ -232,7 +234,9 @@ def check_plan(plan: Path, scope: dict[str, Any], decisions: dict[str, Any]) -> 
     # visible in the plan as an `open` row; one a decided policy settled, and one nobody names, does not.
     owed = [i["id"] for i in decisions["proceeding_on_default"] + decisions["blocking_by_workflow"]
             if DECISION_ID.fullmatch(i["id"])]
+    first = next((line for line in text.splitlines() if line.strip()), "")
     return {
+        "twin_draft": first.lstrip().startswith(TWIN_DRAFT),
         "mapping_section": mapping is not None, "gap_section": gap is not None,
         "rules_uncovered": [r["id"] for r in scope["rules"] if r["id"] not in in_mapping],
         "decisions_uncited": [d for d in owed if d not in in_gap],
@@ -250,6 +254,9 @@ def findings_of(scope: dict[str, Any], decisions: dict[str, Any], plan: dict[str
     for item in decisions["blocking_directly"]:
         found.append({"gate": "pre-flight", "text": f"{item['id']} has no default and names this screen: {item['title']}"})
     if plan is not None:
+        if plan["twin_draft"]:
+            found.append({"gate": "G2", "severity": "HIGH", "text": "the plan was drafted from a twin and not yet checked: "
+                          "check every line against this screen's evidence, then remove the `ak:twin-draft` first line"})
         if not plan["mapping_section"]:
             found.append({"gate": "G2", "text": "the plan has no Legacy-To-New Mapping section"})
         if not plan["gap_section"]:
@@ -360,7 +367,7 @@ def render(report: dict[str, Any]) -> str:
     out.append("")
     if report["findings"]:
         out.append(f"## Findings ({len(report['findings'])})")
-        out += [f"- {f['gate']}: {f['text']}" for f in report["findings"]]
+        out += [f"- {f['gate']}{' ' + f['severity'] if 'severity' in f else ''}: {f['text']}" for f in report["findings"]]
     else:
         out.append("No findings.")
     return "\n".join(out) + "\n"

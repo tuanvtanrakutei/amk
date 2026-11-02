@@ -221,7 +221,7 @@ def plan_file(tmp_path: Path, text: str = PLAN) -> Path:
 def test_a_plan_that_maps_every_rule_and_cites_every_open_decision_passes(tmp_path: Path) -> None:
     code, data = report(workspace(tmp_path), SCREEN, "--plan", plan_file(tmp_path))
     assert code == 0 and data["findings"] == []
-    assert data["plan"] == {"mapping_section": True, "gap_section": True, "rules_uncovered": [], "decisions_uncited": []}
+    assert data["plan"] == {"twin_draft": False, "mapping_section": True, "gap_section": True, "rules_uncovered": [], "decisions_uncited": []}
 
 
 def test_a_rule_cited_only_in_prose_is_not_mapped(tmp_path: Path) -> None:
@@ -425,3 +425,28 @@ def test_queue_names_the_extraction_folder_too_and_a_relative_one_resolves_from_
     done = subprocess.run([sys.executable, str(SCRIPT), "--ak", "output", "--screen", SCREEN], cwd=repo / "sub",
                           capture_output=True, text=True, encoding="utf-8")
     assert done.stdout.startswith("Scope of"), done.stderr
+
+
+# --- an unchecked twin draft ---------------------------------------------------------------------
+
+DRAFT_MARKER = "<!-- ak:twin-draft from=screen-F009 -->\n"
+
+
+def test_g2_fails_on_a_twin_draft_and_passes_once_the_marker_is_removed(tmp_path: Path) -> None:
+    ws = workspace(tmp_path)
+    code, data = report(ws, SCREEN, "--plan", plan_file(tmp_path, DRAFT_MARKER + PLAN))
+    assert code == 1 and data["plan"]["twin_draft"] is True
+    drafts = [f for f in data["findings"] if "twin" in f["text"]]
+    assert len(drafts) == 1 and drafts[0]["gate"] == "G2" and drafts[0]["severity"] == "HIGH"
+    code, data = report(ws, SCREEN, "--plan", plan_file(tmp_path))
+    assert code == 0 and data["plan"]["twin_draft"] is False and data["findings"] == []
+
+
+def test_the_marker_counts_as_first_line_after_blank_lines_and_a_bom_only(tmp_path: Path) -> None:
+    ws = workspace(tmp_path)
+    assert report(ws, SCREEN, "--plan", plan_file(tmp_path, "\n\n" + DRAFT_MARKER + PLAN))[0] == 1
+    path = tmp_path / "bom.md"
+    path.write_bytes(b"\xef\xbb\xbf" + (DRAFT_MARKER + PLAN).encode("utf-8"))
+    assert report(ws, SCREEN, "--plan", path)[0] == 1
+    # quoted further down, the text is just text
+    assert report(ws, SCREEN, "--plan", plan_file(tmp_path, PLAN + "\n" + DRAFT_MARKER))[0] == 0
