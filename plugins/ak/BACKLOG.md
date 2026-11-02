@@ -27,18 +27,36 @@ contradiction instead.
 
 Proposal:
 
-- When a stage measures or proves a legacy fact that contradicts or extends an extraction document,
-  register, or decision, the stage writes an errata row to the workspace's errata register. The row holds
-  the extraction id, what was believed, what was measured, the evidence (the case file, the capture), and
-  the screen.
-- Pre-flight of a later screen reads the errata, so a planner never plans from a superseded fact.
-- `owner-review` lists open errata. Rewriting a phase document is the extraction's own step: an agent
-  updates the phase, and a person reviews the diff.
-- The screen plan's legacy baseline cites extraction ids for what the extraction already holds, and writes
-  out only what is new, each new fact with its errata id.
+Decided with the user 2026-11-02:
 
-Open question: where the errata register lives when the workspace is not writable from the project
-(a shared drive, another machine). The errata home was already an open extraction question.
+- **Record.** When a stage measures or proves a legacy fact that contradicts or extends an extraction
+  document, register, or decision, it writes an errata row to `errata.json` in the project's docs folder.
+  The row holds the extraction id, what was believed, what was measured, the evidence (the case file, the
+  capture), the screen, and a state: `proposed`, `accepted`, `rejected`, `applied`. The project can always
+  write to its own docs folder. The workspace may sit on a shared drive or another machine, so it is not
+  written here.
+- **Review, after a screen is implemented and has evidence.** The owner review (A137) gains a section: what
+  this screen corrected in the extraction. Each errata row is one line in plain words, with an
+  agree/disagree cell. The owner is still asked once per screen.
+- **Apply.**
+  - An accepted row is applied to the workspace: its registers first (decisions, evidence, runtime
+    fidelity, questions), then the phase documents regenerated from them (`$ak facts`), then
+    `$ak conformance`.
+  - The row becomes `applied` with the date.
+  - Where the workspace cannot be written, the row stays `accepted`, and the next `sync_extraction` applies
+    it.
+  - Rewriting a phase's prose is the extraction's own step: an agent updates it, and a person reviews the
+    diff.
+- **Only the legacy.** What is synced back is what the run measured or proved about the legacy system.
+  Design decisions for the new system stay in the docs folder's decision register (A138): the extraction
+  describes the legacy.
+- **Read before planning.** Pre-flight of a later screen warns on any `accepted` row not yet applied, so a
+  planner never plans from a superseded fact. `owner-review` lists the rows still `proposed`.
+- **Cite, do not restate.** The screen plan's legacy baseline cites extraction ids for what the extraction
+  already holds, and writes out only what is new, each new fact with its errata id.
+
+The result: the extraction becomes a verified as-is specification, kept current screen by screen, rather
+than a snapshot of what was believed before any screen was built.
 
 ### A138 - the tables a script parses are markdown, and every parse is a guess at their shape
 
@@ -107,7 +125,9 @@ question asked in the middle of other work gets a fast answer, not a considered 
 
 **Design** (to settle while building):
 
-- **Source:** `Owner_Review/{screen}.review.json`. It holds:
+- **Source:** `Owner_Review/{screen_key}.review.json`. The name is the screen key, not the screen's legacy
+  name: the key is stable, already names the screen's evidence folder and sign-off record, and is ASCII,
+  so image links never break. Existing artifacts keep their names. It holds:
   - every default applied: the question, the default, what happens if it is wrong, the cost of changing it
     later (the stages that rerun), and the evidence ids;
   - every difference from the legacy: its kind and its cause in one plain sentence, for an order difference
@@ -118,7 +138,7 @@ question asked in the middle of other work gets a fast answer, not a considered 
 
   A decision is cited by its id from the decision register (A138) and its text is shown from there. It is
   never copied into the review, so the review and the register cannot drift.
-- **View:** `Owner_Review/{screen}.md`, generated from the source and regenerated without losing answers.
+- **View:** `Owner_Review/{screen_key}.md`, generated from the source and regenerated without losing answers.
   Sections:
   0. What the screen does: who uses it, when in the work, what it shows, where its data comes from, what it
      prints. The text is generated from the Phase 4 workflow rows that name the screen: the workflow, its
@@ -135,6 +155,8 @@ question asked in the middle of other work gets a fast answer, not a considered 
   4. The differences from the legacy, in plain words with their cause.
   5. Tests and open issues, one line each.
   6. The final answer: accept, or a list of changes.
+  7. What this screen corrected in the extraction: the screen's errata rows (A139), one line each, with an
+     agree/disagree cell.
 - **Pictures** are links, not base64. The new screen's pictures are the committed e2e baselines. The legacy
   screenshot is copied into `Owner_Review/assets/{screen_key}/`, because the extraction's `input/` sits
   outside the repository on most projects.
@@ -266,7 +288,12 @@ stale anchor (LOW) when `--source-dir` is given, because anchors are looked for 
 
 ### A133 - one folder per screen: decide on a measured run first, then migrate with both layouts readable
 
-**Proposed 2026-11-02; not started.** Every screen's artifacts are spread over six stage folders
+**Not now (decided with the user 2026-11-02).** The measured run this entry waited for (A136) logged 46
+gaps, and none was an agent locating a screen's own files. The cost was elsewhere: stale documents after
+a fix, and owner questions. Reopen it if a later run's log shows that cost. Naming new per-screen files by
+screen key is taken up by A137 without moving the existing ones.
+
+**Proposed 2026-11-02.** Every screen's artifacts are spread over six stage folders
 (`Screen_plans/`, `Coding_Records/`, `Test_Instruction/`, `Code_Review/`, `Final_Acceptance/`,
 `Bug_Reports/`), plus the UI sign-off under `.ak/ui-signoff/`. Each one is named by the screen. An agent
 working on one screen opens six folders to find its own files, and a person reviewing one screen does too.
