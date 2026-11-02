@@ -21,19 +21,25 @@ Japanese object name is its Phase 2 row id (`screen-F003`). So the backend path 
 `/api/v1/<system>/<module>/screen-F003` and its page read `/food-daily-store-inquiry`. The id means nothing
 to a client developer, and about 70 places in 17 files of one project hold it.
 
-Not done: nothing is changed in the kit yet. Planned for 2.30.1:
+Changed:
 
-- `scan_phase2_inventory.py` reads the screen catalogue's `English (proposed)` column, joined on the Phase 2
-  id, and proposes `url_segment` as that name in kebab case. `fe_route` uses the same value, so the two
-  never differ. `screen_key` keeps its present rule: it is the join key of the per-screen folders and does
-  not change.
-- With no catalogue, or an object that has no English name, the proposal stays `screen_key` and is flagged
-  `url_segment_not_english`, so a person sees it at the one accept bootstrap asks for.
-- The registry template and the bootstrap skill say `url_segment` is the English name, and that it is set
-  once: a client may already call it.
-- `validate_docs` reports a `url_segment` that still matches `screen-<id>` as LOW, with the suggested value.
+- `scan_phase2_inventory.py` reads the screen catalogue's `English (proposed)` column (through
+  `workspace_inventory.english_names`, joined on the Phase 2 id) and proposes `url_segment` as that name,
+  written in the project's `screen_key` case. `fe_route` uses the same value, so the two never differ.
+  `screen_key` keeps its rule: it is the join key of the per-screen folders. Run on the live project's
+  workspace, it proposes `food-daily-store-inquiry` for the screen whose `url_segment` was `screen-F003`.
+- A name that is not a lower-case identifier is ignored, and a second screen with the same name falls back
+  to `screen_key` with the flag `url_segment_english_name_duplicated`. A Japanese object with no English
+  name keeps `screen_key` and is flagged `url_segment_not_english`, so the one accept bootstrap asks for
+  shows it. A workspace without a catalogue behaves as before.
+- The registry template and the bootstrap skill say `url_segment` is the English name, set once because a
+  client may already call it.
+- `validate_docs` reports a `url_segment` shaped like `screen-<row id>` as LOW
+  (`registry-url-segment-row-id`).
 
-A project that is already running renames by itself, in one change of its own after its open merge requests
+Not done: no existing project's registry or code is renamed by the kit.
+
+A project that is already running renames its paths itself, in one change of its own after its open merge requests
 land, never inside a screen's merge request. The change is a text replacement over the backend routes,
 tests, frontend API functions, end-to-end specs, the API collection and the records that cite the path, plus
 the registry's `url_segment` column. No document or folder is renamed.

@@ -158,3 +158,83 @@ def test_a_synced_copy_takes_the_phase2_gate_from_its_lock(tmp_path):
 
     lock.write_text("{not json", encoding="utf-8")
     assert workspace_inventory.conformance_gate(root, phase2)[0] == "UNKNOWN"
+
+
+CATALOGUE_HEADER = ("| No. | Phase 2 | Object (production name) | Caption | English (proposed) | Database |\n"
+                    "|---:|---|---|---|---|---|\n")
+
+
+def write_catalogue(ws: Path, rows: list[tuple[str, str, str]]) -> None:
+    body = "".join(f"| {i} | **{ident}** | `{name}` | `{name}` | `{english}` | A99 |\n"
+                   for i, (ident, name, english) in enumerate(rows, 1))
+    (ws / "output" / "A99_ScreenCatalogue.md").write_text(
+        "# Catalogue\n\n" + CATALOGUE_HEADER + body + "\n## Next\n", encoding="utf-8")
+
+
+def proposal_of(tmp_path: Path, conforming_ws: Path, monkeypatch, case: str = "kebab-case") -> dict:
+    out = tmp_path / "p.json"
+    monkeypatch.setattr(sys, "argv", ["scan", "--ak-run-dir", str(conforming_ws), "--screen-key-case", case,
+                                      "--out", str(out)])
+    assert scanner.main() == 0
+    return {r["screen"]: r for r in json.loads(out.read_text(encoding="utf-8"))["rows"]}
+
+
+def test_the_catalogues_english_name_is_the_api_path_and_the_route(tmp_path, monkeypatch, conforming):
+    ws = make_workspace(tmp_path)
+    write_catalogue(ws, [("F-001", "Menu", "main_menu"), ("F-002", "Orders", "order_entry")])
+
+    rows = proposal_of(tmp_path, ws, monkeypatch)
+
+    assert rows["Menu"]["url_segment"] == "main-menu"
+    assert rows["Orders"]["url_segment"] == "order-entry"
+    assert rows["Orders"]["fe_route"] == "/order-entry"
+    assert rows["Orders"]["screen_key"] == "orders"
+    assert rows["Stores"]["url_segment"] == "stores"
+
+
+def test_the_english_name_follows_the_screen_key_case(tmp_path, monkeypatch, conforming):
+    ws = make_workspace(tmp_path)
+    write_catalogue(ws, [("F-002", "Orders", "order_entry")])
+
+    rows = proposal_of(tmp_path, ws, monkeypatch, case="snake_case")
+
+    assert rows["Orders"]["url_segment"] == "order_entry"
+
+
+def test_a_name_that_is_not_an_identifier_never_becomes_a_url(tmp_path, monkeypatch, conforming):
+    ws = make_workspace(tmp_path)
+    write_catalogue(ws, [("F-002", "Orders", "Order entry!")])
+
+    rows = proposal_of(tmp_path, ws, monkeypatch)
+
+    assert rows["Orders"]["url_segment"] == "orders"
+
+
+def test_two_screens_with_one_english_name_keep_the_first(tmp_path, monkeypatch, conforming):
+    ws = make_workspace(tmp_path)
+    write_catalogue(ws, [("F-002", "Orders", "order_list"), ("F-006", "Stores", "order_list")])
+
+    rows = proposal_of(tmp_path, ws, monkeypatch)
+
+    assert rows["Orders"]["url_segment"] == "order-list"
+    assert rows["Stores"]["url_segment"] == "stores"
+    assert "url_segment_english_name_duplicated" in rows["Stores"]["flags"]
+
+
+def test_a_japanese_object_without_an_english_name_is_flagged(tmp_path):
+    records = [{"id": "F-003", "object": "食材", "type": "form"},
+               {"id": "F-004", "object": "青果", "type": "form", "english": "produce_list"}]
+
+    rows = scanner.records_to_proposal(records, "kebab-case", [], "/a99")
+
+    assert rows[0]["url_segment"] == "screen-F003"
+    assert "url_segment_not_english" in rows[0]["flags"]
+    assert rows[1]["url_segment"] == "produce-list"
+    assert rows[1]["fe_route"] == "/a99/produce-list"
+    assert "url_segment_not_english" not in rows[1]["flags"]
+
+
+def test_a_workspace_without_a_catalogue_keeps_the_screen_key(tmp_path, monkeypatch, conforming):
+    rows = proposal_of(tmp_path, make_workspace(tmp_path), monkeypatch)
+
+    assert rows["Orders"]["url_segment"] == "orders"

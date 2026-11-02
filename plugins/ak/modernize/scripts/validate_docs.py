@@ -70,6 +70,8 @@ ARTIFACT_FOLDERS = [
     "Bug_Reports",
 ]
 SEVERITY_ORDER = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
+# `screen-F003`, `screen_F003`: what bootstrap writes for a screen whose object name is not ASCII and which has no English name.
+ROW_ID_SEGMENT = re.compile(r"screen[-_][A-Za-z]{0,2}\d+")
 # Tokens appearing in method documents as illustrations, not as config lookups.
 DOC_EXAMPLE_TOKENS = {"PLACEHOLDER", "KEY", "SCREEN", "FIELD", "VALUE", "FILL"}
 # Per-row example tokens inside templates, e.g. {{SCREEN_1_KEY}}, {{SCREEN_2_URL}}.
@@ -440,6 +442,7 @@ def check_registry(f: Findings, docs_dir: str, registry_path: str) -> None:
     i_screen, i_key = col("screen"), col("screen_key")
     i_be, i_fe = col("status_be"), col("status_fe")
     i_prefix = col("rule_prefix")
+    i_segment = col("url_segment")
     if i_be is None or i_fe is None:
         f.add("HIGH", "registry-unparseable", where_base,
               "expected both status_be and status_fe columns; header is %s" % header)
@@ -468,6 +471,13 @@ def check_registry(f: Findings, docs_dir: str, registry_path: str) -> None:
                           "screen_key %r also appears at line %d" % (key, keys[key]))
                 else:
                     keys[key] = line_no
+        if i_segment is not None and len(cells) > i_segment:
+            segment = cells[i_segment].strip("*` ")
+            if ROW_ID_SEGMENT.fullmatch(segment):
+                f.add("LOW", "registry-url-segment-row-id", "%s:%d" % (where_base, line_no),
+                      "url_segment %r is the screen's inventory row id, not a name: a client calling the "
+                      "backend reads nothing from it. Use the screen's English name from the screen "
+                      "catalogue, the word its fe_route already carries" % segment)
         if i_prefix is not None and len(cells) > i_prefix:
             prefix = cells[i_prefix].strip("*` ")
             if prefix and prefix not in ("-", "—") and "{{" not in prefix:

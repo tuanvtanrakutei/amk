@@ -451,3 +451,29 @@ def test_extraction_documents_resolve_through_the_configs_run_dir(tmp_path: Path
     validate_docs.main(["--docs-dir", str(docs), "--report", str(report)])
 
     assert "X01_ScreenCatalogue.md" not in report.read_text(encoding="utf-8")
+
+
+def _registry_with_segment(tmp_path: Path, segment: str) -> tuple[validate_docs.Findings, Path]:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    registry = docs / "Screens_Registry.md"
+    registry.write_text(
+        "| # | screen | screen_key | url_segment | module | module_prefix | fe_route | status_be | status_fe |\n"
+        "|---|---|---|---|---|---|---|---|---|\n"
+        "| 1 | `食材` | `screen-F003` | `%s` | `order` | `order/` | `/a99/food-list` | `not_started` | `not_started` |\n"
+        % segment, encoding="utf-8")
+    findings = validate_docs.Findings()
+    validate_docs.check_registry(findings, str(docs), str(registry))
+    return findings, registry
+
+
+def test_a_row_id_as_url_segment_is_reported_low(tmp_path: Path) -> None:
+    findings, _ = _registry_with_segment(tmp_path, "screen-F003")
+
+    assert [(r[0], r[1]) for r in findings.rows] == [("LOW", "registry-url-segment-row-id")]
+
+
+def test_an_english_url_segment_is_not_reported(tmp_path: Path) -> None:
+    findings, _ = _registry_with_segment(tmp_path, "food-list")
+
+    assert findings.rows == []
