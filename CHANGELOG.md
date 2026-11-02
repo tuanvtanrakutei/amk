@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.30.1] - 2026-11-02
+
+Backlog entries A134, A135 and A136: **what checking a live project against 2.30.0 and the second screen run on it found.** The run kept the review cost of the run before it (one review iteration, a review file under 20 KB). Read against the code, part of its 46-gap log was real, and part was agents passing a flag a script does not take.
+
+### Changed
+
+- **Test evidence that knows when the code moved.** The tester runs `screen_record.py --stamp` right after the suites: it records the commit at HEAD and the content hash of every uncommitted file outside the docs folder and `.ak`. The results block then says whether the code under `BACKEND_ROOT` and `FRONTEND_ROOT` has changed since the run, and the screen's recommendation becomes `test rerun required`. A project with no stamp sees no change.
+- **A plan that still reads as if nothing were built fails the check.** `screen_record.py --check` exits 1 while a mapping row of the screen plan is `planned` and the code is written. The manual makes refreshing the plan a step after 4a, 4b and every fix round.
+- **A screen's API path is its English name.** Bootstrap read `url_segment` from `screen_key`, which for a Japanese object name is its Phase 2 row id (`screen-F003`), while `fe_route` used the English name from the screen catalogue. The seeder now reads the catalogue's `English (proposed)` column and uses it for both, in the `screen_key` case; a duplicate or missing name falls back and is flagged. `validate_docs` reports a row-id `url_segment` as LOW.
+- `screen_canary.py --spec FILE` takes the break from a UTF-8 JSON file (Japanese text on a Windows command line is mangled), and a repeated `screen_verify.py --canary` keeps every file.
+- Manual and template notes: resume a stage agent a usage limit stopped rather than start over, `dev_stack refresh` before the reviewer's e2e rerun, keep line endings, run `repo_hygiene.py` at pre-flight so `.ak/` is ignored, changelog rows under two concurrent coders, grep the config keys instead of skimming, create the test instruction from its template.
+
+### Fixed
+
+- **`validate_docs` reported the plugin's own manuals and the extraction's documents as dangling** (37 findings on a live project, one real). `--plugin-dir` now defaults to the plugin the script belongs to and accepts the plugin root or its `modernize` folder; without `--ak` or `AK_RUN_DIR` it reads the project's own `AK_RUN_DIR` row; `--source-dir` is documented as the repository root.
+- `template_sync --thin` left `# {{PROJECT_NAME}} Documentation` as the docs README's title. A thin copy keeps the project's own title.
+- `screen_record.py --write` and `--check` without `--base` replaced or mis-judged the files block; they now read the base the block was written with.
+- Dependency bumps already on `main`: `pymupdf` 2.x and `pypdf` 6.21.1 or later.
+
+### Proposed, not built
+
+A133 (one folder per screen), A137 (one owner review per screen after Stage 5) and A138 (JSON for the three tables a script parses) are written in `BACKLOG.md`.
+
 ## [2.30.0] - 2026-10-29
 
 One pull request (#160), one backlog entry (A132): **the gaps the first real screen run on 2.29.0 found.** A live project's second list screen went through every stage with per-stage agents in one review iteration and one UI sign-off round, where the previous screen took eleven review iterations; the run logged 53 gaps with what each cost. This release closes the costly groups.
