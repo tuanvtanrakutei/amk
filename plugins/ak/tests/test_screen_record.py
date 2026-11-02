@@ -753,6 +753,30 @@ def test_the_files_block_groups_changes_since_base_by_top_folder(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+def test_a_rerun_without_base_keeps_the_base_the_block_was_written_with(tmp_path):
+    repo = tmp_path / "repo"
+    shutil.move(str(make(sub(tmp_path, "scratch"))), str(repo))
+    git(repo, "init", "-q", "-b", "main")
+    (repo / "backend").mkdir(exist_ok=True)
+    (repo / "backend" / "keep.py").write_text("one\n", encoding="utf-8", newline="\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "base")
+    git(repo, "checkout", "-qb", "work")
+    (repo / "backend" / "new_service.py").write_text("x\n", encoding="utf-8", newline="\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "work")
+    write(repo, "--base", "main")
+    write(repo, "--base", "main")   # the record is itself an untracked file of the tree: the second pass lists it
+    before = read(repo, "Coding_Records")
+
+    assert run(repo, "--only", "coding")[0] == 0
+    write(repo, "--only", "coding")
+
+    assert read(repo, "Coding_Records") == before
+    assert "git diff main...HEAD and the working tree" in block(read(repo, "Coding_Records"), "files")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 def test_an_unknown_base_is_not_measured_not_an_error(tmp_path):
     repo = tmp_path / "docs"
     shutil.move(str(make(sub(tmp_path, "s"))), str(repo))

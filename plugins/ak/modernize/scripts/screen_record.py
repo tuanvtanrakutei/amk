@@ -494,6 +494,27 @@ def read_ui_table(docs: Path, screen: str) -> dict[str, Any] | None:
 
 # ---------------------------------------------------------------- the facts
 
+RECORDED_BASE = re.compile(r"git diff (\S+)\.\.\.HEAD and the working tree")
+
+
+def recorded_base(docs: Path, screen: str) -> str:
+    """The revision the coding record's files block was last written against, or "".
+
+    A run with no --base used to turn that block into `not measured: no --base`, so a --check made
+    without the flag reported a block written with it as stale, and a coder rerunning --write
+    erased the measurement the parent had made.
+    """
+    path = docs / "Coding_Records" / f"{screen}.md"
+    if not path.is_file():
+        return ""
+    try:
+        found = RECORDED_BASE.search(read_text(path))
+    except Problem:
+        return ""
+    return found.group(1) if found else ""
+
+
+
 def gather(args: argparse.Namespace, need: set[str]) -> dict[str, Any]:
     docs = args.docs
     if not docs.is_dir():
@@ -505,9 +526,10 @@ def gather(args: argparse.Namespace, need: set[str]) -> dict[str, Any]:
                              "where": show(folder, docs) if folder else f"Test_Instruction/{key}/ or Test_Instruction/check/ (neither exists)",
                              "results": read_results(folder, key), "plugin": plugin_version(),
                              "files": None, "decisions": None, "review": None, "ui": None}
-    facts["base"] = args.base or ""
+    base = args.base or (recorded_base(docs, facts["screen"]) if "coding" in need else "")
+    facts["base"] = base
     if "coding" in need:
-        facts["files"] = changed_files(docs, args.repo, args.base)
+        facts["files"] = changed_files(docs, args.repo, base)
     if need & {"coding", "accept"}:
         facts["decisions"] = read_decisions(args.ak, facts["screen"])
     if "accept" in need:

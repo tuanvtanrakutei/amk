@@ -12,6 +12,50 @@ that it should now work.
 
 ## Open
 
+### A136 - the second screen run on 2.30.0: what the log found, and what turned out not to be a kit defect
+
+**Found 2026-11-02, the third list screen of a live project (the food twin of a verified one).** The run kept
+the review cost of the run before it: one review iteration and a review file under 20 KB. It cost more in
+tokens and time, mostly from decisions the owner made (own copies of the twin's code, a deeper parity and
+print check) and from one fix round found at 4b. The log lists 46 gaps. Read against the code, the
+first ones sorted as follows.
+
+Changed:
+
+- `screen_record.py --check` and `--write` without `--base` read the base the files block was last
+  written with (its header names it). Before, a coder rerunning `--write --only coding` replaced the
+  measurement with `not measured: no --base`, and a `--check` without the flag called the block stale
+  (log gap 40).
+
+Not a kit defect, checked against the code:
+
+- `screen_scope.py --docs` (log gap 3): the script takes no docs folder, only `--ak` and `--plan`, and the
+  card names both. The skill's "every script that takes the docs folder accepts `--docs`" is true. The
+  same held for `dev_stack.py`, which takes `--repo`. An agent passed `--docs` out of habit.
+- `screen_rule_ids.py` finding no register (gap 4): on the released code it takes `--ak` and reads
+  `AK_RUN_DIR` from the environment or from the `PROJECT_CONFIG.md` beside the registry. Not reproduced.
+- The files block counting the sign-off sheets (gap 41) and `.ak/` not ignored (gap 37) are one cause: the
+  folder was not ignored. `repo_hygiene.py` reports it; the stage pre-flight does not run it.
+
+Not done (highest cost first):
+
+1. **A stale document after a fix** (gaps 38, 39, 42, 43): nothing asks for a plan and test-instruction
+   refresh after 4a or 4b changes a decision, the UI sign-off status is hand-written prose that `--check`
+   cannot see, 4a evidence goes stale when a later fix touches the code it ran against, and a round built
+   and never asked cannot be marked superseded. This alone produced both should-fix findings of the run.
+2. **A sign-off the owner may not have seen** (new): the question carries the sheet's path, but the answer
+   does not record that the sheet was viewed. The question should embed the pictures, or the record should
+   say which sheet the owner opened.
+3. **A parity proposal with no cause** (gap 26): the owner asked why before deciding, and the parent spent
+   two extra rounds. A proposal needs its cause in one plain sentence, and for an order difference, "same
+   rows, other order".
+4. **Owner decisions missing from the acceptance page** (gap 45): it reads only the decision queue.
+5. Small script gaps: 20 (a new record needs seeded marker pairs), 22 (`screen_canary --spec FILE`, Japanese
+   text breaks on a Windows command line), 24 (a repeated `--canary` replaces the first).
+6. Card notes: 46 (resume a stage agent a usage limit stopped, rather than start over), 44 (`dev_stack
+   refresh` before the e2e rerun), 36 (keep line endings), 37 (check `.ak/` is ignored at pre-flight), 35
+   (row numbers under two concurrent writers), 10 (grep the config keys, do not skim the file).
+
 ### A135 - a screen's API path was its inventory row id, while its frontend route was its English name
 
 **Found 2026-11-02 on a live project's third list screen.** The registry carries two derived columns for one
