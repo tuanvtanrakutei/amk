@@ -324,6 +324,13 @@ Stage 1 — Scope (computed, nothing is written):
   TRACEBACK_GATES.md and handled like any other gate finding.
 
 Stage 2 — Screen plan:
+- A twin of a verified screen (the same screen over another table) starts from its twin's plan:
+  `plan_from_twin.py --docs <docs> --twin <verified screen> --screen <screen> --map OLD=NEW ...`
+  drafts the plan with the registry identifiers and the mapped table and field names replaced. It lists
+  every line still specific to the twin: its inventory id, and its decisions, which are cited only if
+  they apply. The planner checks the draft against this screen's evidence, corrects it, and removes the
+  `ak:twin-draft` marker. G2 fails while the marker stays. On a measured twin, writing the plan from
+  evidence took 8 minutes of the strongest model for a plan that was mostly the twin's.
 - Follow the agent prompt in Screen_plans/README.md. Read the legacy objects the scope report cites,
   for meaning and not only for structure: a legacy defect is a risk whose disposition is decided, not a
   requirement the plan inherits by transcription.
@@ -587,16 +594,3 @@ Every stage is idempotent. Re-running refreshes the artifact against current evi
 This property is what makes recovery from an interrupted run cheap: re-invoke the pipeline for the same screen and it resumes by observing which artifacts already exist.
 
 A stage agent that a usage or rate limit stopped is resumed, not replaced: send a message to the same agent (`SendMessage` to its id) and it continues from the work it saved. A new dispatch starts the stage over at the full cost of its context. Say in the run log that the limit interrupted the stage and that wall time spans the pause.
-
-<!-- from MASTER_WORKFLOW.md -->
-> Source: MASTER_WORKFLOW.md § Loop Handling
-
-## Loop Handling
-
-A Stage 5 blocker sends the pipeline back to a coding stage. Iterations must stay traceable and must not double reviewer cost each pass.
-
-- **Changelogs.** `Coding_Records/{screen}.md` carries an append-only changelog table near the top, and the review's lives in `Code_Review/{screen}.history.md`: iteration, date, trigger, files touched, lint and test results, blockers filed and resolved. Never delete a prior row.
-- **The review file holds the current state.** `Code_Review/{screen}.md` holds the current review only: the findings still open and those the latest iteration closed. Every superseded findings table moves to `Code_Review/{screen}.history.md`, append-only. A file each iteration appends to and the next reads in full grows with every pass; the reviewer reads the history only to look up a finding's earlier disposition by its number.
-- **Diff-only review.** From the second iteration on, the reviewer scopes the review to the files listed in the latest coding-record iteration. Checklist items already passing carry forward, marked as carried. A new blocker may only be filed if the latest changes introduced it or it was genuinely missed earlier — the reviewer states which.
-- **Bounded.** Maximum three review iterations per run, counting Stage 5 iterations driven by review findings. If blockers remain, halt and escalate. An iteration that changes nothing is not a new iteration.
-- **UI rounds are not review iterations.** A request about the look goes through UI sign-off: all of it in one batch to 3b, then 4b and a new sheet. Rounds are the user's loop and have no limit. Sent through review instead, each such request costs a full review iteration and spends the bound on taste.

@@ -10,6 +10,8 @@ You run **Stages 1 and 2** for one screen: the computed scope (G1) and the scree
 
 Planning is the stage where a wrong reading is cheapest to catch and dearest to miss, which is why it runs on the strongest model. A business-rule ambiguity is a question for the business owner: return it, do not settle it.
 
+When the parent names a verified twin, run `plan_from_twin.py` first (`MASTER_WORKFLOW.md` Stage 2). Then check and correct the draft against this screen's own evidence, line by line, starting with the lines the script reports as still the twin's. Remove the `ak:twin-draft` marker only when that is done.
+
 On a frontend track, fill the plan's §4.7 Look: one row per look question, each with a default, its source and `decided by` pending, and return the questions in your handoff; the parent asks the user them before Stage 3b. A cross-cutting rule or risk that plainly belongs to a screen goes back to the parent as a placement to propose; never run `--place` yourself.
 
 ## Standing rules

@@ -357,6 +357,13 @@ Stage 1 — Scope (computed, nothing is written):
   TRACEBACK_GATES.md and handled like any other gate finding.
 
 Stage 2 — Screen plan:
+- A twin of a verified screen (the same screen over another table) starts from its twin's plan:
+  `plan_from_twin.py --docs <docs> --twin <verified screen> --screen <screen> --map OLD=NEW ...`
+  drafts the plan with the registry identifiers and the mapped table and field names replaced. It lists
+  every line still specific to the twin: its inventory id, and its decisions, which are cited only if
+  they apply. The planner checks the draft against this screen's evidence, corrects it, and removes the
+  `ak:twin-draft` marker. G2 fails while the marker stays. On a measured twin, writing the plan from
+  evidence took 8 minutes of the strongest model for a plan that was mostly the twin's.
 - Follow the agent prompt in Screen_plans/README.md. Read the legacy objects the scope report cites,
   for meaning and not only for structure: a legacy defect is a risk whose disposition is decided, not a
   requirement the plan inherits by transcription.
