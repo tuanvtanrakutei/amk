@@ -4,8 +4,9 @@
 The mistake it exists for: a row that loses a column still renders as a table, and a
 malformed registry or issue log survived for weeks until a later stage tripped on it.
 So when a turn changed the registry, the issue log, the dependency log or a screen
-plan, the same checks validate-docs and the plan gate run are run once, on those
-files only, before the turn is allowed to end.
+plan (`Screen_plans/<screen>.md`, or `screens/<key>/contract.md` in the new layout), the
+same checks validate-docs and the plan gate run are run once, on those files only, before
+the turn is allowed to end.
 
 It never edits, formats or creates a file. Machine detects, human decides.
 
@@ -43,9 +44,21 @@ from session_context import find_project, payload, read, registry_rows, table_va
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = PLUGIN_ROOT / "modernize" / "scripts"
+sys.path.append(str(SCRIPTS))   # after the hooks folder: a script must not shadow a hook's module
+import screen_paths as sp  # noqa: E402  (a sibling of the scripts: where a screen's plan lives)
 WATCHED = ("Screens_Registry.md", "Known_Issues.md", "External_Dependencies.md")
 SHOWN = 10
 BUDGET = 9.0
+
+
+def plan_stem(name: str) -> str:
+    """The screen a docs-relative name is the plan of (its file stem, or its key in the new layout); else ""."""
+    parts = name.split("/")
+    if len(parts) == 2 and parts[0] == "Screen_plans" and parts[1].endswith(".md") and parts[1] != "README.md":
+        return parts[1][:-3]
+    if len(parts) == 3 and parts[0] == sp.SCREENS and parts[2] == sp.KINDS["contract"][0]:
+        return parts[1]
+    return ""
 
 
 def changed_files(docs: str, deadline: float) -> tuple[list[str], str]:
@@ -76,12 +89,10 @@ def changed_files(docs: str, deadline: float) -> tuple[list[str], str]:
         if "D" in status:
             continue
         rel = os.path.relpath(os.path.join(root, name), docs).replace(os.sep, "/")
-        if rel.startswith("..") or rel.count("/") > 1 or (rel.count("/") == 1 and not rel.startswith("Screen_plans/")):
+        if rel.startswith("..") or rel.count("/") > 2:
             continue
-        tail = rel
-        if tail in WATCHED or (tail.startswith("Screen_plans/") and tail.endswith(".md")
-                               and tail != "Screen_plans/README.md"):
-            found.append(tail)
+        if rel in WATCHED or plan_stem(rel):
+            found.append(rel)
     return sorted(set(found)), root
 
 
@@ -121,17 +132,20 @@ def plan_findings(docs: str, root: str, plans: list[str], deadline: float) -> li
     rows = registry_rows(registry)
     out: list[tuple[str, str, str, str]] = []
     for plan in plans:
-        stem = Path(plan).stem
+        stem = plan_stem(plan)
         row = next((r for r in rows if stem in (r.get("screen_key", ""), r.get("screen", ""))), None) or \
             next((r for r in rows if stem.casefold() in (r.get("screen_key", "").casefold(),
                                                           r.get("screen", "").casefold())), None)
         left = min(8.0, deadline - time.monotonic())
         if row is None or left <= 1:
             continue
+        path = sp.artifact(docs, row["screen"], row.get("screen_key", ""), "contract")
+        if path is None or not path.is_file():
+            path = Path(docs) / plan
         try:
             done = subprocess.run(
                 [sys.executable, str(SCRIPTS / "screen_scope.py"), "--ak", ak, "--screen", row["screen"],
-                 "--plan", os.path.join(docs, plan), "--json"],
+                 "--plan", str(path), "--json"],
                 capture_output=True, timeout=left, encoding="utf-8", errors="replace")
             report = json.loads(done.stdout)
         except Exception:
@@ -176,7 +190,7 @@ def main() -> int:
             findings += document_findings(docs, changed)
         except Exception:
             pass
-    plans = [n for n in changed if n.startswith("Screen_plans/")]
+    plans = [n for n in changed if plan_stem(n)]
     if plans:
         try:
             findings += plan_findings(docs, root, plans, deadline)

@@ -283,3 +283,32 @@ def test_a_project_beside_a_parent_folder_is_not_this_sessions_project(tmp_path)
     here.mkdir(parents=True)
     out = run(CONTEXT, {"cwd": str(here)}, here)
     assert (out.returncode, out.stdout) == (0, "")
+
+
+# ----------------------------------------------------- the plan in the new layout (A140)
+
+def test_stop_counts_a_plan_in_the_screens_folder(project):
+    repo, docs = project
+    plan = docs / "screens" / "alpha" / "contract.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# Plan\n", encoding="utf-8", newline="\n")
+    append(docs / "Known_Issues.md", BROKEN_ROW + "\n")
+    first = blocked(run(GATE, {"cwd": str(repo)}, repo))["reason"].split("\n")[0]
+    assert "screens/alpha/contract.md" in first and "Known_Issues.md" in first
+    other = docs / "screens" / "alpha" / "tests.md"      # only the plan is watched
+    other.write_text("# Tests\n", encoding="utf-8", newline="\n")
+    assert "tests.md" not in blocked(run(GATE, {"cwd": str(repo)}, repo))["reason"].split("\n")[0]
+
+
+def test_stop_runs_the_plan_gate_on_a_draft_in_the_screens_folder(tmp_path):
+    out = tmp_path / "output"
+    out.mkdir()
+    (out / "A99_Identifiers.json").write_text(json.dumps({"entries": []}), encoding="utf-8")
+    (out / "A99_TraceabilityMatrix.csv").write_text(
+        "workflow_id,step,screen,evidence_ids\nWF-001,1,Alpha,EV-1\n", encoding="utf-8")
+    repo, docs = build(tmp_path, run_dir=str(out))
+    plan = docs / "screens" / "alpha" / "contract.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("<!-- ak:twin-draft from=beta -->\n# Plan\n", encoding="utf-8", newline="\n")
+    reason = blocked(run(GATE, {"cwd": str(repo)}, repo))["reason"]
+    assert "plan-gate-G2 screens/alpha/contract.md: " in reason and "drafted from a twin" in reason
