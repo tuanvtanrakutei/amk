@@ -1,0 +1,400 @@
+#!/usr/bin/env python3
+"""The owner's one page per screen, after Stage 5: written from the sources, answered in place (A137).
+
+    python3 owner_review.py write --docs DIR --screen SCREEN [--ak DIR] [--repo DIR] [--legacy PNG ...] [--force]
+    python3 owner_review.py read  --docs DIR --screen SCREEN --by NAME [--date YYYY-MM-DD]
+    python3 owner_review.py check --docs DIR --screen SCREEN [--ak DIR] [--repo DIR]
+
+The owner was asked six question sets while one screen was built. One of them, the UI sign-off, was
+answered `accepted` without the sheet being opened. On a later screen, the owner took the default of
+every question that had one. So the owner now decides once, after Stage 5, from one page that starts
+with what the screen is for. Every other question became a default that a stage applied and recorded.
+
+The page (`screens/<key>/owner-review.md`, or `Final_Acceptance/<screen>.md` for a screen still in the
+stage-folder layout) holds only what other sources hold. It never restates them:
+
+  0. What the screen does: the Phase 4 workflow sections that name the screen's inventory id, with the
+     workflow's own diagram, steps and rules. The screen catalogue's purpose column is not read; it is
+     often `_needs DOCUMENT_`.
+  1. The recommendation `screen_record.py` computes.
+  2. The decisions of the screen, from the decision register (`decisions/register.json`).
+  3. The look: each state's picture beside the legacy one.
+  4. The differences from the legacy: the register's entries of kind `difference`.
+  5. The facts: the acceptance block `screen_record.py` writes (review, tests, G4, UI round).
+  6. What the screen corrected in the extraction: its rows in `errata.json`.
+  7. The owner's answers: one line per item, in a fenced block between `ak:answers` markers.
+
+`write` keeps any answer already typed in the block. It refuses to overwrite a page whose final answer
+has been read back, unless `--force`. `owner-review.json` beside the page (the screen's `owner-answer`)
+records the sha256 of the page as written, without its answer block.
+
+`read` refuses when the page changed after it was written. The owner may have answered a different
+page from the one the sources describe, which is the failure this script exists to prevent. Otherwise it
+applies the answers:
+  - a decision answered `ok` is accepted, and one answered `change: <text>` is changed, through
+    `adr.py answer`;
+  - an errata row answered `agree` or `disagree` becomes `accepted` or `rejected`;
+  - `FINAL: accept` or `FINAL: changes: <text>` goes into `owner-review.json`, with who and when.
+A blank answer is left as it is, and a missing FINAL is exit 1.
+
+`check` exits 1 when the page is missing, or when writing it again would change its body.
+
+Exit status: 0 done; 1 refused or stale; 2 an input that cannot be used.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import screen_paths as sp  # noqa: E402
+import screen_record as sr  # noqa: E402
+
+ANSWERS_OPEN = "<!-- ak:answers -->"
+ANSWERS_CLOSE = "<!-- /ak:answers -->"
+ANSWER_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_.-]*):[ \t]*(.*)$")
+WF_HEAD = re.compile(r"^###\s+(WF-\d+)\s+[—-]+\s+(.*)$")
+WAITING = {"default", "proposed"}
+
+
+class Refused(Exception):
+    pass
+
+
+def sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def split_answers(text: str) -> tuple[str, str]:
+    """(the page without its answer block, the block's inner text)."""
+    if ANSWERS_OPEN not in text:
+        return text, ""
+    head, rest = text.split(ANSWERS_OPEN, 1)
+    inner, _, tail = rest.partition(ANSWERS_CLOSE)
+    return head + tail, inner
+
+
+def parse_answers(inner: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for line in inner.splitlines():
+        m = ANSWER_RE.match(line.strip())
+        if m:
+            out[m.group(1)] = m.group(2).strip()
+    return out
+
+
+# ------------------------------------------------------------------ sources
+
+
+def load_register(docs: Path, key: str) -> list[dict[str, Any]]:
+    try:
+        import adr  # noqa: PLC0415
+    except ImportError:
+        return []
+    fn = getattr(adr, "register_for_screen", None)
+    return list(fn(docs, key)) if fn else []
+
+
+def load_errata(docs: Path, key: str) -> list[dict[str, Any]]:
+    path = docs / "errata.json"
+    if not path.is_file():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows = data.get("errata", []) if isinstance(data, dict) else data
+    return [r for r in rows if isinstance(r, dict) and key in (r.get("screens") or [r.get("screen")])]
+
+
+def run_dir(docs: Path) -> Path | None:
+    """The extraction folder: `AK_RUN_DIR` from the environment, else the project's config row."""
+    import screen_decisions as sd  # noqa: PLC0415
+    found = sd.run_dir_from_environment()
+    if found is None:
+        config = docs / "PROJECT_CONFIG.md"
+        if config.is_file():
+            m = re.search(r"^\|\s*`AK_RUN_DIR`\s*\|\s*`?([^|`]*)`?\s*\|", config.read_text(encoding="utf-8"), re.M)
+            value = m.group(1).strip() if m else ""
+            if value and not value.lower().startswith("n/a") and "{{" not in value:
+                found = Path(value) if Path(value).is_absolute() else docs.resolve().parent / value
+    return found if found is not None and found.is_dir() else None
+
+
+def inventory_id(ak: Path | None, screen: str) -> str:
+    """The screen's Phase 2 id (F-nnn), from the extraction's identifier register."""
+    if ak is None or not ak.is_dir():
+        return ""
+    import workspace_inventory as wi  # noqa: PLC0415
+    phase2 = wi.phase2_document(ak)
+    if phase2 is None:
+        return ""
+    for ident, name, kind in wi.identifiers(ak, wi.app_id_of(phase2)):
+        if name == screen and kind != "report":
+            return ident
+    return ""
+
+
+def workflows(ak: Path | None, ident: str) -> list[str]:
+    """The Phase 4 workflow sections that name the screen's id, as written there."""
+    if ak is None or not ident:
+        return []
+    found = sorted((ak / "output").glob("*_Phase4_*.md"))
+    if not found:
+        return []
+    lines = found[0].read_text(encoding="utf-8").splitlines()
+    sections: list[list[str]] = []
+    current: list[str] | None = None
+    for line in lines:
+        if WF_HEAD.match(line):
+            current = [line]
+            sections.append(current)
+        elif line.startswith("### ") or line.startswith("## "):
+            current = None
+        elif current is not None:
+            current.append(line)
+    pattern = re.compile(r"(?<![\w-])" + re.escape(ident) + r"(?![\w-]|\d)")
+    return ["\n".join(s).rstrip() for s in sections if any(pattern.search(x) for x in s[1:])]
+
+
+# ------------------------------------------------------------------ page
+
+
+def rel_link(target: Path, page: Path) -> str:
+    try:
+        return os.path.relpath(target, page.parent).replace(os.sep, "/")
+    except ValueError:  # another drive: a relative link cannot reach it
+        return target.resolve().as_uri()
+
+
+def look_lines(docs: Path, key: str, evidence: Path | None, repo: Path, page: Path, assets: list[Path]) -> list[str]:
+    out = []
+    for a in assets:
+        out.append(f"Legacy: ![legacy]({rel_link(a, page)})")
+    record = sp.ui_states(evidence)
+    if record is None or not record.is_file():
+        return out + ["", "not measured: no UI state record in the evidence folder"]
+    rounds = json.loads(record.read_text(encoding="utf-8"))
+    if not isinstance(rounds, list) or not rounds:
+        return out + ["", "not measured: the UI state record holds no round"]
+    last = rounds[-1]
+    shots = repo / str(last.get("shots", ""))
+    out += ["", f"Round {last.get('round', '-')}: {len(last.get('files', {}))} states, pictures from the committed baselines.", ""]
+    for state, file in sorted((last.get("files") or {}).items()):
+        out.append(f"- **{state}**: ![{state}]({rel_link(shots / file, page)})")
+    return out
+
+
+def decision_rows(entries: list[dict[str, Any]]) -> list[str]:
+    if not entries:
+        return ["None recorded in the decision register."]
+    rows = [[e.get("id", ""), e.get("question", ""), e.get("answer", ""), e.get("state", ""),
+             e.get("if_wrong") or "-", e.get("cost_to_change") or "-"] for e in entries]
+    return sr.table(["Id", "Question", "Answer applied", "State", "If wrong", "Cost to change"], rows)
+
+
+def build(docs: Path, screen: str, ak: Path | None, repo: Path | None, legacy: list[Path]) -> tuple[Path, str, list[str]]:
+    """(the page path, the page body without answers, the answer ids in order)."""
+    row = sr.registry_row(docs, screen)
+    key = row["screen_key"]
+    page = sp.artifact(docs, screen, key, "owner-review")
+    evidence = sp.artifact(docs, screen, key, "evidence")
+    repo = sr.repo_root(docs, repo)
+    asset_dir = sp.artifact(docs, screen, key, "assets")
+    assets = sorted(asset_dir.glob("*.png")) if asset_dir and asset_dir.is_dir() else []
+    assets += [p for p in legacy if p not in assets]
+    facts = sr.gather(argparse.Namespace(docs=docs, screen=screen, results=None, repo=repo, base=None, ak=ak), {"test", "accept"})
+    value, why = sr.recommend(facts)
+    register = load_register(docs, key)
+    differences = [e for e in register if e.get("kind") == "difference"]
+    errata = load_errata(docs, key)
+    ident = inventory_id(ak, screen)
+    flows = workflows(ak, ident)
+
+    body = [f"# {screen}: owner review", "",
+            "> Audience: person. Generated by owner_review.py from the sources named in each section; do not edit",
+            "> it, except for your answers in section 7. Answer once, after reading sections 0 to 6.", "",
+            "## 0. What the screen does", ""]
+    if flows:
+        body += [f"Phase 4 workflows that open this screen ({ident}):", ""]
+        for flow in flows:
+            body += ["#" + flow.split("\n", 1)[0], *flow.split("\n")[1:], ""]
+    else:
+        body += [f"Not stated: Phase 4 names no workflow for {ident or 'this screen'}. Say in section 7 what the screen is for, or accept the screen without it.", ""]
+    body += ["## 1. Recommendation", "", f"**{value}**: {why}", "",
+             "## 2. Decisions of this screen", "", "From `decisions/register.json`. A `default` was applied by a stage and waits for your answer.", "",
+             *decision_rows(register), "",
+             "## 3. The look", "", *look_lines(docs, key, evidence, repo, page, assets), "",
+             "## 4. Differences from the legacy", ""]
+    body += decision_rows(differences) if differences else ["None recorded."]
+    acceptance = [l for l in sr.block_acceptance(facts) if not l.startswith("- **Recommendation**")]
+    body += ["", "## 5. Facts", "", *acceptance, "", "## 6. What this screen corrected in the extraction", ""]
+    if errata:
+        body += sr.table(["Id", "Extraction id", "Believed", "Measured", "Evidence", "State"],
+                         [[e.get("id", ""), e.get("extraction_id", ""), e.get("believed", ""), e.get("measured", ""),
+                           ", ".join(e.get("evidence") or []), e.get("state", "")] for e in errata])
+    else:
+        body += ["None recorded."]
+    ids = [e["id"] for e in register if e.get("state") in WAITING and e.get("id")]
+    ids += [e["id"] for e in errata if e.get("state") == "proposed" and e.get("id")]
+    body += ["", "## 7. Your answers", "",
+             "A decision: `ok`, or `change: <what instead>`. A correction: `agree` or `disagree`.",
+             "FINAL: `accept`, or `changes: <the list>`. Leave a line blank to answer it later.", ""]
+    return page, "\n".join(body) + "\n", ids + ["FINAL"]
+
+
+def answers_block(ids: list[str], kept: dict[str, str]) -> str:
+    lines = [f"{i}: {kept.get(i, '')}".rstrip() for i in ids]
+    return ANSWERS_OPEN + "\n```text\n" + "\n".join(lines) + "\n```\n" + ANSWERS_CLOSE + "\n"
+
+
+def answer_record(docs: Path, screen: str, key: str) -> Path:
+    path = sp.artifact(docs, screen, key, "owner-answer")
+    if path is None:  # the stage-folder layout has no answer file: keep it beside the page
+        page = sp.artifact(docs, screen, key, "owner-review")
+        path = page.with_suffix(".review.json")
+    return path
+
+
+def read_record(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def write_record(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2, sort_keys=True)
+        f.write("\n")
+
+
+# ------------------------------------------------------------------ commands
+
+
+def cmd_write(args: argparse.Namespace) -> int:
+    docs = Path(args.docs)
+    page, body, ids = build(docs, args.screen, args.ak, args.repo, [Path(p) for p in args.legacy or []])
+    key = sr.registry_row(docs, args.screen)["screen_key"]
+    record_path = answer_record(docs, args.screen, key)
+    record = read_record(record_path)
+    if record.get("final") and not args.force:
+        raise Refused(f"{page.name} has a final answer already read back ({record['final']}); --force to write it again")
+    kept = parse_answers(split_answers(page.read_text(encoding="utf-8"))[1]) if page.is_file() else {}
+    for legacy in args.legacy or []:
+        dest_dir = sp.artifact(docs, args.screen, key, "assets")
+        if dest_dir is not None:
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            (dest_dir / Path(legacy).name).write_bytes(Path(legacy).read_bytes())
+    page.parent.mkdir(parents=True, exist_ok=True)
+    with open(page, "w", encoding="utf-8", newline="\n") as f:
+        f.write(body + answers_block(ids, kept))
+    record.update({"page_sha256": sha(body), "written": dt.date.today().isoformat(), "screen": args.screen})
+    write_record(record_path, record)
+    print(f"wrote {page}")
+    return 0
+
+
+def run_adr(docs: Path, ident: str, value: str, by: str, date: str) -> None:
+    cmd = [sys.executable, str(HERE / "adr.py"), "answer", "--docs", str(docs), "--id", ident, "--by", by, "--date", date]
+    if value.lower() == "ok":
+        cmd.append("--accept")
+    elif value.lower().startswith("change:"):
+        cmd += ["--change", value.split(":", 1)[1].strip()]
+    else:
+        raise Refused(f"{ident}: answer `ok` or `change: <text>`, not {value!r}")
+    done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    if done.returncode != 0:
+        raise Refused(f"{ident}: adr.py answer refused: {(done.stderr or done.stdout).strip()}")
+
+
+def cmd_read(args: argparse.Namespace) -> int:
+    docs = Path(args.docs)
+    key = sr.registry_row(docs, args.screen)["screen_key"]
+    page = sp.artifact(docs, args.screen, key, "owner-review")
+    if page is None or not page.is_file():
+        raise Refused(f"no owner review page for {args.screen}; write it first")
+    body, inner = split_answers(page.read_text(encoding="utf-8"))
+    record_path = answer_record(docs, args.screen, key)
+    record = read_record(record_path)
+    if record.get("page_sha256") != sha(body):
+        raise Refused("the page changed after it was written: the answers may be to another page. Write it again and answer that")
+    answers = {k: v for k, v in parse_answers(inner).items() if v}
+    final = answers.pop("FINAL", "")
+    if not final:
+        raise Refused("FINAL is not answered")
+    if not (final.lower() == "accept" or final.lower().startswith("changes:")):
+        raise Refused(f"FINAL: `accept` or `changes: <list>`, not {final!r}")
+    date = args.date or dt.date.today().isoformat()
+    errata_path = docs / "errata.json"
+    errata = json.loads(errata_path.read_text(encoding="utf-8")) if errata_path.is_file() else None
+    rows = (errata.get("errata", []) if isinstance(errata, dict) else errata) if errata is not None else []
+    by_id = {r.get("id"): r for r in rows if isinstance(r, dict)}
+    applied = []
+    for ident, value in answers.items():
+        if ident in by_id:
+            if value.lower() not in ("agree", "disagree"):
+                raise Refused(f"{ident}: answer `agree` or `disagree`, not {value!r}")
+            by_id[ident].update({"state": "accepted" if value.lower() == "agree" else "rejected", "decided_by": args.by, "date": date})
+        else:
+            run_adr(docs, ident, value, args.by, date)
+        applied.append(ident)
+    if errata is not None and any(i in by_id for i in applied):
+        write_record(errata_path, errata)
+    record.update({"final": final, "by": args.by, "date": date, "answered": sorted(applied)})
+    write_record(record_path, record)
+    print(f"read {len(applied)} answers and FINAL: {final}")
+    return 0
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    docs = Path(args.docs)
+    page, body, _ids = build(docs, args.screen, args.ak, args.repo, [])
+    if not page.is_file():
+        print(f"missing: {page}")
+        return 1
+    current, _ = split_answers(page.read_text(encoding="utf-8"))
+    if current != body:
+        print(f"stale: {page} no longer matches its sources; write it again")
+        return 1
+    print(f"current: {page}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="The owner's one page per screen, after Stage 5.")
+    sub = ap.add_subparsers(dest="command", required=True)
+    for name in ("write", "read", "check"):
+        p = sub.add_parser(name)
+        p.add_argument("--docs", "--docs-dir", dest="docs", required=True)
+        p.add_argument("--screen", required=True, help="the screen's registry name")
+        if name != "read":
+            p.add_argument("--ak", "--queue", dest="ak", type=Path, help="the extraction folder (default AK_RUN_DIR)")
+            p.add_argument("--repo", type=Path, help="the project repository (default: found from --docs)")
+        if name == "write":
+            p.add_argument("--legacy", nargs="*", help="legacy screenshots to copy into the screen's assets")
+            p.add_argument("--force", action="store_true")
+        if name == "read":
+            p.add_argument("--by", required=True, help="the owner's name")
+            p.add_argument("--date", help="YYYY-MM-DD, default today")
+    args = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    if getattr(args, "ak", None) is None and args.command != "read":
+        args.ak = run_dir(Path(args.docs))
+    try:
+        return {"write": cmd_write, "read": cmd_read, "check": cmd_check}[args.command](args)
+    except Refused as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    except (sr.Problem, FileNotFoundError, json.JSONDecodeError, ValueError) as exc:
+        print(f"cannot run: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
