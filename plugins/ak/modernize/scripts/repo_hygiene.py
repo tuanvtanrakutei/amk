@@ -21,8 +21,9 @@ Findings (severity, kind):
                               records digests.
   MEDIUM  stray-file          tracked zero-byte files (an empty source module such as `__init__.py` is not one), files named nul/con/prn/aux (Windows device
                               names), `*.bak`, `*.orig`, `*.rej`, `*~`, Thumbs.db, .DS_Store.
-  LOW     fixture-in-docs     more than 20 tracked files under one `Test_Instruction/<folder>/`, or
-                              tracked `inputs/` or `cases*.json` there: test inputs belong beside
+  LOW     fixture-in-docs     more than 20 tracked files under one `Test_Instruction/<folder>/` (new
+                              layout: one `screens/<key>/evidence/`), or tracked `inputs/` or
+                              `cases*.json` there: test inputs belong beside
                               the tests that read them. The results `screen_record.py` reads
                               (`*.junit.xml`, `g4.json`, `rule-tests.json`, `canary-*.json`,
                               `parity.json`, with or without a `<key>.` prefix) are not findings.
@@ -34,7 +35,7 @@ Findings (severity, kind):
 pages, kept by design: they are listed as `generated, kept: an owner page` and are never findings.
 
 --docs is the project's docs folder (relative to --repo or absolute); when given, `Test_Instruction`
-is looked for under it only, otherwise anywhere in the repository.
+and `screens` are looked for under it only, otherwise anywhere in the repository.
 
 Exit status: 0 no finding above LOW, 1 a HIGH or MEDIUM finding, 2 not a git repository.
 Stdlib only. Never writes to the repository.
@@ -48,6 +49,9 @@ import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import screen_paths as sp  # noqa: E402  (a sibling script: the evidence folder's name in the new layout)
 
 SEVERITY = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
 LARGE_BYTES = 5 * 1024 * 1024
@@ -140,15 +144,21 @@ def collect(repo: Path, docs: str | None) -> tuple[list[dict[str, Any]], list[st
     groups: dict[str, list[str]] = {}
     for f in files:
         parts = PurePosixPath(f).parts
-        if "Test_Instruction" not in parts:
+        if "Test_Instruction" in parts:   # old layout: Test_Instruction/<key>/<file>
+            i = parts.index("Test_Instruction")
+            depth = i + 2
+        elif sp.SCREENS in parts:         # new layout: screens/<key>/evidence/<file>
+            i = parts.index(sp.SCREENS)
+            depth = i + 3
+            if parts[i + 2:i + 3] != (sp.KINDS["evidence"][0],):
+                continue
+        else:
             continue
-        i = parts.index("Test_Instruction")
         if root and "/".join(parts[:i]) != root:
             continue
-        rest = parts[i + 1:]
-        if len(rest) < 2 or RESULT_RE.search(rest[-1]):
+        if len(parts) <= depth or RESULT_RE.search(parts[-1]):
             continue
-        groups.setdefault("/".join(parts[:i + 2]), []).append(f)
+        groups.setdefault("/".join(parts[:depth]), []).append(f)
     for folder, fs in sorted(groups.items()):
         inputs = [f for f in fs if "inputs" in PurePosixPath(f).parts or re.match(r"cases.*\.json$", PurePosixPath(f).name)]
         if len(fs) > FIXTURE_LIMIT or inputs:
