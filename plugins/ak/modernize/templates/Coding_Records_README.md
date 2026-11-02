@@ -103,7 +103,8 @@ One paragraph: what was built in this iteration and what is intentionally out of
 
 ## 1.1 Changelog
 
-Append-only. Never delete a prior row.
+Append-only. Never delete a prior row. When 3a and 3b run at the same time, each coder labels its row
+with its track (`be`, `fe`) and the parent numbers the rows once both have returned.
 
 | Iteration | Date | Track | Trigger | Files touched | Lint | Tests | Notes |
 |---|---|---|---|---|---|---|---|

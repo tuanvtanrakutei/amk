@@ -106,8 +106,13 @@ Workflow — frontend (4b):
 
 Close — either track, after G4 and after any later rerun:
    python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "{screen}"
+     --stamp
+   python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "{screen}"
      --only test --write
-   It writes the results, rules, g4, canaries and parity blocks from the result files.
+   `--stamp` records the commit and the uncommitted files the suites just ran against, so a fix made later
+   shows the results as stale instead of leaving them looking current. `--write` writes the results,
+   rules, g4, canaries and parity blocks from the result files. Create the test instruction from this
+   template: it holds the marker pairs `--write` fills, and the script creates no block that has no pair.
 
 Rules:
 - You are testing, not fixing. If the code deviates from the plan, record it as a finding with root
@@ -606,6 +611,8 @@ Every stage is idempotent. Re-running refreshes the artifact against current evi
 
 This property is what makes recovery from an interrupted run cheap: re-invoke the pipeline for the same screen and it resumes by observing which artifacts already exist.
 
+A stage agent that a usage or rate limit stopped is resumed, not replaced: send a message to the same agent (`SendMessage` to its id) and it continues from the work it saved. A new dispatch starts the stage over at the full cost of its context. Say in the run log that the limit interrupted the stage and that wall time spans the pause.
+
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Abort And Cleanup
 
@@ -794,18 +801,3 @@ In a multi-screen batch, subagents never prompt directly — they report to the 
 Record in the stage report: `examine completed for finding #N — {one line on what was added}`.
 
 If three rounds of `examine` do not resolve the finding, escalate; only `defer` and `cancel` remain.
-
-<!-- from TRACEBACK_GATES.md -->
-> Source: TRACEBACK_GATES.md § Mode-Aware Behavior
-
-## Mode-Aware Behavior
-
-`MASTER_WORKFLOW.md` resolves three modes. Gates behave differently under each.
-
-| Mode | Gate behavior |
-|---|---|
-| **Greenfield** | Full check, normal threshold. Most HIGH findings appear here because no prior pass examined the evidence |
-| **Backfill** | Full check, HIGH threshold calibrated higher. The relevant G3 sub-check is usually a no-op because the code already exists — G3 reporting zero findings for that track is expected, not suspicious. G1 and G2 produce the value in this mode by catching documentation gaps against shipped code |
-| **Refresh** | Fast-pass on the diff since the artifact's freshness header date: evidence files modified after it, rules added since, endpoints and components added since. If the freshness header is missing, fall back to a full check |
-
-G3 respects each track's own mode. With `be_mode: Backfill, fe_mode: Greenfield`, the API sub-check fast-passes while the UI sub-check runs a full check.

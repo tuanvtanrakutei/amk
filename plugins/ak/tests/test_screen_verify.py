@@ -259,3 +259,15 @@ def test_fail_on_high_still_fails_a_high_finding(tmp_path):
 def test_help_says_what_exit_one_means():
     out = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True, encoding="utf-8").stdout
     assert "including LOW" in out and "--fail-on" in out
+
+
+def test_a_repeated_canary_flag_keeps_every_file(tmp_path):
+    good = put(tmp_path, "CANARY_A.json", GOOD_CANARY)
+    survived = put(tmp_path, "CANARY_B.json", {"verdict": "SURVIVED", "why": "x", "break": {"file": "m.py", "line": 5}})
+    rules = put(tmp_path, "RULE_TESTS.json", GOOD_RULES)
+    cmd = [sys.executable, str(SCRIPT), "--screen", "OrderEntry", "--json", "--rule-tests", str(rules),
+           "--canary", str(good), "--canary", str(survived)]
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+
+    findings = json.loads(proc.stdout)["findings"]
+    assert proc.returncode == 1 and severities(findings) == ["HIGH"] and "m.py:5" in findings[0]["text"]

@@ -154,6 +154,7 @@ Run once per screen, before Stage 1. These reads are independent — batch them 
 9. **The stack is up.** Run `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" status --repo . --compose {{COMPOSE_FILE}} --health-path {{HEALTH_PATH}}`. Every closing gate below runs `{{LINT_CMD}}` and `{{TEST_CMD}}` in `{{BACKEND_SERVICE}}`, and Stage 4's browser checks need `{{FRONTEND_SERVICE}}` serving.
    - Exit `1` → run the same command with `up`; with `{{DEV_DB}}` = `local-container` that also starts the local database and applies the migrations. Proceed when it exits `0`.
    - Exit `2` → **stop**: docker is not reachable, or the override it would write is not ignored by git. Name the one thing the user has to do.
+   - Run `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/repo_hygiene.py" --repo .`: a finding `ak-not-ignored` stops the screen. `.ak/` holds the sign-off sheets, the batch folders and the locks, and one `git add .` commits them.
    - `status` also requests the frontend's page and what it imports, so the dev server has compiled them before the first browser test; a module that does not compile is reported here, not as a timeout inside a test. When frontend code was edited on the host since the stack started, run the same command with `refresh`, which restarts the frontend and checks again: a dev server on a bind mount can go on serving the code it first compiled.
 
 <!-- from MASTER_WORKFLOW.md -->
@@ -335,6 +336,10 @@ Look questions (frontend track, after G2, before 3b; the parent):
 Stage 3a — Backend coding:
 - Implement under {{BACKEND_ROOT}} following {{BACKEND_RULES_DOC}} and {{CONVENTIONS_DOC}}.
 - Write Coding_Records/{screen}.md section Backend.
+- Keep each file's line endings. A text-mode rewrite on Windows turns an LF file into CRLF, and the
+  formatter then fails every line; edit with the editor tool, or write with `newline="\n"`.
+- Read the config keys you need by name (grep the row); a key you did not see while skimming is not
+  missing until the grep says so.
 - Closing gate: {{LINT_CMD}} passes. After update gate 2, `screen_record.py --write --only coding`
   writes the record's status, files and decisions blocks.
 
@@ -342,6 +347,9 @@ Stage 3b — Frontend coding:
 - Implement under {{FRONTEND_ROOT}} following {{FRONTEND_RULES_DOC}} and {{CONVENTIONS_DOC}},
   and build to the look answers in the plan's §4.7.
 - Write Coding_Records/{screen}.md section Frontend.
+- Keep each file's line endings (see Stage 3a), and read the config keys you need by name.
+- With 3a and 3b running at the same time, a coder labels its changelog row with its track and the
+  parent numbers the rows when both have returned: two coders numbered theirs `v3`.
 - Closing gate: {{FE_LINT_CMD}} passes, then G3 Implementation Coverage (API + UI). After update
   gate 2, `screen_record.py --write --only coding` again.
 
@@ -351,7 +359,10 @@ Stage 4a — Backend test:
 - Normalize the per-screen artifact folder under {{API_COLLECTION_DIR}} to the registry screen_key
   before writing artifacts, if that directory is in use.
 - Closing gate: tests green, or an explicit blocker with a recorded rerun command. After G4,
-  `screen_record.py --write --only test` writes the results and evidence blocks from the result files.
+  `screen_record.py --stamp` (same `--docs`, `--screen`) records the commit and the uncommitted files the
+  suites ran against, then `screen_record.py --write --only test` writes the results and evidence blocks
+  from the result files. A fix made after the run turns the results block stale and the recommendation
+  into `test rerun required`: rerun the suites, then `--stamp` again.
 - Parity differences: the tester returns each with a proposal, never an approval. Ask the owner once
   (numbered, every difference of the screen); record each approval with the owner's name and date
   (the case's `approvedDifference` in cases.json, then rerun parity, G4 and `--only test`), and write
@@ -368,7 +379,14 @@ Stage 4b — Frontend test:
   (plus `--ref LABEL=PATH`; no `--out`: the sheet lands in `.ak/ui-signoff/`, outside the e2e output
   folder a test rerun wipes).
 - Closing gate: tests green, or an explicit blocker with a recorded rerun command. After G4,
-  `screen_record.py --write --only test` again.
+  `screen_record.py --stamp` and `screen_record.py --write --only test` again.
+
+**The plan is refreshed after 4a and 4b, and after every fix round.** A decision made while testing (an
+accepted parity difference, a print size or a look value the owner chose) and the code that now exists are
+not in the plan until the parent updates it: §5 statuses (`planned` becomes `implemented`,
+`accepted-difference` or `open-decision`), the §6 gap matrix, §8, and the test instruction's prose. Resume
+the planner for it. `screen_record.py --check` exits 1 while a mapping row is still `planned` and the code
+is written, so Stage 5 never starts on a plan that reads as if nothing were built.
 
 UI sign-off (frontend track, after G4):
 - Ask the user once: `accepted`, or a numbered list of changes naming the states. Never answer it.
@@ -386,6 +404,8 @@ Stage 5 — Review:
 - Code_Review/{screen}.md holds the current review; earlier iterations go to {screen}.history.md.
 - Run `screen_record.py --check` with `--only coding`, then `--only test`, before reading the facts
   from the blocks: a stale or missing block is a finding for the stage that writes it.
+- Before rerunning the e2e suite after an idle period (a pause, a limit, a long review), run
+  `dev_stack.py refresh`: the first cases fail on the dev server's cold compile, not on the code.
 - Confirm every open traceability row for this screen; also run the independent coverage
   re-check so a gate omission is caught here.
 - Read Bug_Reports/{screen}.md if it exists. An open High-severity entry is itself a blocker;
@@ -547,6 +567,8 @@ Every stage is idempotent. Re-running refreshes the artifact against current evi
 
 This property is what makes recovery from an interrupted run cheap: re-invoke the pipeline for the same screen and it resumes by observing which artifacts already exist.
 
+A stage agent that a usage or rate limit stopped is resumed, not replaced: send a message to the same agent (`SendMessage` to its id) and it continues from the work it saved. A new dispatch starts the stage over at the full cost of its context. Say in the run log that the limit interrupted the stage and that wall time spans the pause.
+
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Loop Handling
 
@@ -577,63 +599,3 @@ When a run aborts mid-stage, clean up before telling the user it stopped.
 | Stage 5 | Restore or delete the review artifact |
 
 After cleanup, confirm the working tree matches its pre-run state, report what was reverted, deleted, and left in place, and apply the abort update gate. If a clean state cannot be reached, escalate with the exact commands the user needs to run.
-
-<!-- from MASTER_WORKFLOW.md -->
-> Source: MASTER_WORKFLOW.md § Folder Map
-
-## Folder Map
-
-```
-{{DOCS_DIR}}/
-├── PROJECT_CONFIG.md         ← L3: all project-specific values (read first)
-├── MASTER_WORKFLOW.md        ← L1: this file
-├── TRACEBACK_GATES.md        ← L1: coverage gate specification
-├── LEGACY_EVIDENCE.md        ← L2: Access variant evidence taxonomy
-├── Screens_Registry.md       ← screen ↔ key ↔ module ↔ status_be ↔ status_fe
-├── Known_Issues.md           ← cross-screen issue and decision log
-├── Screen_plans/             ← Stage 2 artifacts
-├── Coding_Records/           ← Stage 3a + 3b artifacts
-├── Test_Instruction/         ← Stage 4a + 4b artifacts
-├── Code_Review/              ← Stage 5 artifacts
-├── Final_Acceptance/         ← Stage 6 artifacts
-├── Bug_Reports/              ← single-screen defects, filed at any stage, no gate
-└── (evidence directories and rule documents per PROJECT_CONFIG.md)
-```
-
-<!-- from TRACEBACK_GATES.md -->
-> Source: TRACEBACK_GATES.md § HIGH Confirmation Flow
-
-## HIGH Confirmation Flow
-
-On a HIGH finding the agent prints plain text and waits:
-
-```text
-Gate G{N} finding HIGH for screen {screen}:
-
-  Sub-check: {evidence | rule | api | ui}
-  Item:      {file, rule, endpoint, or control name}
-  Anchor:    {per the anchor format above}
-  Risk:      {one sentence on what may be missed}
-
-Decision required before continuing:
-  examine  → I do the work now, update the upstream artifact, then continue.
-  defer    → I record it as MEDIUM with a reason and continue. The reviewer must confirm.
-  cancel   → Abort. No registry or issue-log write for this gate.
-```
-
-Batch multiple HIGH findings at the same gate into one prompt; the user may answer per item, for example `1=examine, 2=defer`.
-
-In a multi-screen batch, subagents never prompt directly — they report to the parent, which consolidates and prompts once. See `MASTER_WORKFLOW.md` §Multi-Screen Batch.
-
-### The `examine` Sub-Flow
-
-`examine` does **not** restart the stage. It performs a targeted repair:
-
-1. Open the specific item named in the finding.
-2. Update the upstream artifact — the screen plan's evidence section, mapping or control inventory, or the code — using the anchor format.
-3. Re-run only the failing sub-check for that item. New findings surfaced by the repair are filed separately and prompted on the next iteration.
-4. When the item is clear, mark any provisional issue row `resolved` with a close date and continue.
-
-Record in the stage report: `examine completed for finding #N — {one line on what was added}`.
-
-If three rounds of `examine` do not resolve the finding, escalate; only `defer` and `cancel` remain.

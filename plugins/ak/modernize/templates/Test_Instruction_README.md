@@ -98,8 +98,13 @@ Workflow — frontend (4b):
 
 Close — either track, after G4 and after any later rerun:
    python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "{screen}"
+     --stamp
+   python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "{screen}"
      --only test --write
-   It writes the results, rules, g4, canaries and parity blocks from the result files.
+   `--stamp` records the commit and the uncommitted files the suites just ran against, so a fix made later
+   shows the results as stale instead of leaving them looking current. `--write` writes the results,
+   rules, g4, canaries and parity blocks from the result files. Create the test instruction from this
+   template: it holds the marker pairs `--write` fills, and the script creates no block that has no pair.
 
 Rules:
 - You are testing, not fixing. If the code deviates from the plan, record it as a finding with root

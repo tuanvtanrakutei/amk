@@ -4,6 +4,66 @@
 > Stages held: pre, orch. The source named above each block is the authority; open it when this card is not enough.
 > This card has 2 parts: `parent.md`, `parent.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
+<!-- from MASTER_WORKFLOW.md -->
+> Source: MASTER_WORKFLOW.md § Folder Map
+
+## Folder Map
+
+```
+{{DOCS_DIR}}/
+├── PROJECT_CONFIG.md         ← L3: all project-specific values (read first)
+├── MASTER_WORKFLOW.md        ← L1: this file
+├── TRACEBACK_GATES.md        ← L1: coverage gate specification
+├── LEGACY_EVIDENCE.md        ← L2: Access variant evidence taxonomy
+├── Screens_Registry.md       ← screen ↔ key ↔ module ↔ status_be ↔ status_fe
+├── Known_Issues.md           ← cross-screen issue and decision log
+├── Screen_plans/             ← Stage 2 artifacts
+├── Coding_Records/           ← Stage 3a + 3b artifacts
+├── Test_Instruction/         ← Stage 4a + 4b artifacts
+├── Code_Review/              ← Stage 5 artifacts
+├── Final_Acceptance/         ← Stage 6 artifacts
+├── Bug_Reports/              ← single-screen defects, filed at any stage, no gate
+└── (evidence directories and rule documents per PROJECT_CONFIG.md)
+```
+
+<!-- from TRACEBACK_GATES.md -->
+> Source: TRACEBACK_GATES.md § HIGH Confirmation Flow
+
+## HIGH Confirmation Flow
+
+On a HIGH finding the agent prints plain text and waits:
+
+```text
+Gate G{N} finding HIGH for screen {screen}:
+
+  Sub-check: {evidence | rule | api | ui}
+  Item:      {file, rule, endpoint, or control name}
+  Anchor:    {per the anchor format above}
+  Risk:      {one sentence on what may be missed}
+
+Decision required before continuing:
+  examine  → I do the work now, update the upstream artifact, then continue.
+  defer    → I record it as MEDIUM with a reason and continue. The reviewer must confirm.
+  cancel   → Abort. No registry or issue-log write for this gate.
+```
+
+Batch multiple HIGH findings at the same gate into one prompt; the user may answer per item, for example `1=examine, 2=defer`.
+
+In a multi-screen batch, subagents never prompt directly — they report to the parent, which consolidates and prompts once. See `MASTER_WORKFLOW.md` §Multi-Screen Batch.
+
+### The `examine` Sub-Flow
+
+`examine` does **not** restart the stage. It performs a targeted repair:
+
+1. Open the specific item named in the finding.
+2. Update the upstream artifact — the screen plan's evidence section, mapping or control inventory, or the code — using the anchor format.
+3. Re-run only the failing sub-check for that item. New findings surfaced by the repair are filed separately and prompted on the next iteration.
+4. When the item is clear, mark any provisional issue row `resolved` with a close date and continue.
+
+Record in the stage report: `examine completed for finding #N — {one line on what was added}`.
+
+If three rounds of `examine` do not resolve the finding, escalate; only `defer` and `cancel` remain.
+
 <!-- from TRACEBACK_GATES.md -->
 > Source: TRACEBACK_GATES.md § Upgrade And Downgrade At Review
 

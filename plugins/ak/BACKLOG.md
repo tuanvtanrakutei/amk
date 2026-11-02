@@ -136,24 +136,30 @@ Not a kit defect, checked against the code:
 - The files block counting the sign-off sheets (gap 41) and `.ak/` not ignored (gap 37) are one cause: the
   folder was not ignored. `repo_hygiene.py` reports it; the stage pre-flight does not run it.
 
-Not done (highest cost first):
+Also changed (released in 2.30.1):
 
-1. **A stale document after a fix** (gaps 38, 39, 42, 43): nothing asks for a plan and test-instruction
-   refresh after 4a or 4b changes a decision, the UI sign-off status is hand-written prose that `--check`
-   cannot see, 4a evidence goes stale when a later fix touches the code it ran against, and a round built
-   and never asked cannot be marked superseded. This alone produced both should-fix findings of the run.
-2. **A sign-off the owner may not have seen** (new): the question carries the sheet's path, but the answer
-   does not record that the sheet was viewed. The question should embed the pictures, or the record should
-   say which sheet the owner opened.
-3. **A parity proposal with no cause** (gap 26): the owner asked why before deciding, and the parent spent
-   two extra rounds. A proposal needs its cause in one plain sentence, and for an order difference, "same
-   rows, other order".
-4. **Owner decisions missing from the acceptance page** (gap 45): it reads only the decision queue.
-5. Small script gaps: 20 (a new record needs seeded marker pairs), 22 (`screen_canary --spec FILE`, Japanese
-   text breaks on a Windows command line), 24 (a repeated `--canary` replaces the first).
-6. Card notes: 46 (resume a stage agent a usage limit stopped, rather than start over), 44 (`dev_stack
-   refresh` before the e2e rerun), 36 (keep line endings), 37 (check `.ak/` is ignored at pre-flight), 35
-   (row numbers under two concurrent writers), 10 (grep the config keys, do not skim the file).
+- **Test evidence older than the code** (gap 38). The tester runs `screen_record.py --stamp` right after the
+  suites: it records the commit at HEAD and the content hash of every uncommitted file outside the docs folder
+  and `.ak`. The results block then says whether the code under `BACKEND_ROOT` and `FRONTEND_ROOT` has
+  changed since the run, and the recommendation becomes `test rerun required`. With no stamp nothing is
+  said, so existing projects see no change.
+- **A plan that reads as if nothing were built** (gap 43). `screen_record.py --check` exits 1 while a
+  mapping row of the screen plan is still `planned` and the code is written, and the manual makes the
+  plan refresh a step after 4a, 4b and every fix round.
+- `screen_canary.py --spec FILE` takes the break from a UTF-8 JSON file, because Japanese text on a Windows
+  command line is mangled (gap 22). A repeated `screen_verify.py --canary` keeps every file (gap 24).
+- Manual and template notes: resume a stage agent a usage limit stopped (46), `dev_stack refresh` before the
+  reviewer's e2e rerun (44), keep line endings (36), run `repo_hygiene.py` at pre-flight so `.ak/` is
+  ignored (37), changelog rows under two concurrent coders (35), grep the config keys instead of skimming
+  (10), create the test instruction from the template so its marker pairs exist (20).
+
+Not done:
+
+1. **The UI sign-off record** (gaps 39, 42): a round built and never asked cannot be marked superseded, and
+   the sign-off status in the test instruction is hand-written prose. A137 replaces `ui-signoff.json` and
+   that prose, so they are not fixed separately.
+2. **A sign-off the owner may not have seen** (new), **a parity proposal with no cause** (gap 26) and
+   **owner decisions missing from the acceptance page** (gap 45): A137 closes all three.
 
 ### A135 - a screen's API path was its inventory row id, while its frontend route was its English name
 
