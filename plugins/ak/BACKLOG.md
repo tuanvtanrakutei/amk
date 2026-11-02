@@ -12,6 +12,34 @@ that it should now work.
 
 ## Open
 
+### A139 - a screen run measured the legacy differently from the extraction, and the extraction was never told
+
+**Found 2026-11-02 comparing a live project's docs folder with its extraction output; not started.** There
+was almost no copied text between the two: at most 1.6% of a document's eight-word runs. The problem was a
+contradiction instead.
+
+- An extraction decision said two list screens sort by store code, then product code.
+- Their screen plans recorded what Stage 1-4 measured on the legacy runtime. The query has no ORDER BY and
+  no product column. The order is date, code, then name in Shift_JIS order. Jet groups names that differ
+  only in case, width, kana or trailing spaces.
+- That measurement lives only in the docs folder. The extraction's logic phase says nothing about the
+  grouping, and the decision still reads as it did. The next screen's planner reads the extraction first.
+
+Proposal:
+
+- When a stage measures or proves a legacy fact that contradicts or extends an extraction document,
+  register, or decision, the stage writes an errata row to the workspace's errata register. The row holds
+  the extraction id, what was believed, what was measured, the evidence (the case file, the capture), and
+  the screen.
+- Pre-flight of a later screen reads the errata, so a planner never plans from a superseded fact.
+- `owner-review` lists open errata. Rewriting a phase document is the extraction's own step: an agent
+  updates the phase, and a person reviews the diff.
+- The screen plan's legacy baseline cites extraction ids for what the extraction already holds, and writes
+  out only what is new, each new fact with its errata id.
+
+Open question: where the errata register lives when the workspace is not writable from the project
+(a shared drive, another machine). The errata home was already an open extraction question.
+
 ### A138 - the tables a script parses are markdown, and every parse is a guess at their shape
 
 **Proposed 2026-11-02 with the user; not started.** Measured on a live project's docs folder: the test
@@ -30,6 +58,18 @@ Proposal:
   edit. Their structured parts are already `ak:facts` blocks generated from JSON; what saves tokens is
   reading less prose, not changing its format.
 - `PROJECT_CONFIG.md` stays markdown: a person writes it once at bootstrap.
+- **A decision register for the modernization**, `decisions.json` in the docs folder, beside the three
+  tables. The same live project held 13 decisions and 3 look questions made during its screen runs that
+  exist nowhere in the extraction. Each lived in four to eight files of the docs folder: plan, coding
+  record, test instruction, code review, issue log, and a parity case file. One of them, a name-grouping
+  rule decided on one screen, was reused by its twin. Nothing listed them, so the acceptance page read
+  "no decisions".
+
+  The register holds, per id: the question, the answer, who decided and when, the screens it applies to,
+  the evidence ids, and the extraction decision it refines or contradicts, if any. Every other document
+  cites the id and never restates the decision. A decision that shapes more than one screen is also an
+  ADR (A126); the register links it. The extraction's decision queue stays the extraction's: its ids are
+  cited, not copied.
 
 Needs: one reader and writer module per table, every script that parses them moved to it, a migration that
 writes the JSON from an existing project's markdown, and both formats readable for one minor release.
@@ -75,11 +115,18 @@ question asked in the middle of other work gets a fast answer, not a considered 
   - the UI states: file and sha256;
   - the recommendation `screen_record.py` computes;
   - the owner's answers, by whom and when, and the sha256 of the page they answered.
+
+  A decision is cited by its id from the decision register (A138) and its text is shown from there. It is
+  never copied into the review, so the review and the register cannot drift.
 - **View:** `Owner_Review/{screen}.md`, generated from the source and regenerated without losing answers.
   Sections:
   0. What the screen does: who uses it, when in the work, what it shows, where its data comes from, what it
-     prints. The text is generated from the extraction (the Phase 2 purpose, the Phase 4 workflow, the screen
-     catalogue). A Mermaid flow is generated deterministically from the same registers, with no model and no
+     prints. The text is generated from the Phase 4 workflow rows that name the screen: the workflow, its
+     step, the actor, what the step reads and produces. The screen catalogue's business purpose column is
+     not a source: on a live project it read `_needs DOCUMENT_` for every screen, while Phase 4 held the
+     workflow ("check and print the batch"), its sequence and the step that opens each screen. When
+     Phase 4 names no workflow for the screen, the section says so, and that becomes a default the owner
+     answers. A Mermaid flow is generated deterministically from the same rows, with no model and no
      installed skill. A system-wide flow drawn once with an installed diagram skill (A131 offers it) is
      linked from here.
   1. The recommendation, in one line.
