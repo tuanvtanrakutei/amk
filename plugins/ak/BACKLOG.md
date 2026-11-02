@@ -118,8 +118,6 @@ contradiction instead.
 - That measurement lives only in the docs folder. The extraction's logic phase says nothing about the
   grouping, and the decision still reads as it did. The next screen's planner reads the extraction first.
 
-Proposal:
-
 Decided with the user 2026-11-02:
 
 - **Record.** When a stage measures or proves a legacy fact that contradicts or extends an extraction
