@@ -47,7 +47,13 @@ exception:
       only when module itself is `UNASSIGNED`.
 
   url_segment / fe_route
-      Deterministic defaults derived from screen_key, per their own stated
+      The screen's English name when the workspace's screen catalogue has one
+      (its `English (proposed)` column, joined on the Phase 2 id), written in
+      the screen_key case: the same word for the backend path and the frontend
+      route, so a client developer reads a name, not an inventory row id. A
+      second screen with the same name, or no catalogue entry, falls back to
+      screen_key; a non-ASCII object with no English name is flagged
+      `url_segment_not_english`, so the accept step shows it. Per their stated
       definitions in Screens_Registry.md ("path segment after the module
       prefix" / "route under FE_ROUTE_BASE") - not guesses either.
 
@@ -298,6 +304,7 @@ def records_to_proposal(
     fe_route_base: str | None,
 ):
     proposal = []
+    taken: set[str] = set()
     for i, record in enumerate(records, start=1):
         object_name = record.get("object", "").strip().strip("`")
         if not object_name:
@@ -308,6 +315,17 @@ def records_to_proposal(
         else:
             screen_key = fallback_screen_key(record.get("id", ""), i, case)
             flags.append("screen_key_auto_from_row_id_non_ascii_object_name")
+        # The English name of the screen, when the screen catalogue has one: the same word for the
+        # backend path and the frontend route. A row id in a URL says nothing to a client developer.
+        segment = record.get("english", "").replace("_", "-" if case == "kebab-case" else "_")
+        if segment in taken:
+            flags.append("url_segment_english_name_duplicated")
+            segment = ""
+        if not segment:
+            segment = screen_key
+            if "screen_key_auto_from_row_id_non_ascii_object_name" in flags:
+                flags.append("url_segment_not_english")
+        taken.add(segment)
         named = named_module([object_name, record.get("id", "").strip()], modules)
         if named:
             module, module_prefix = named
@@ -315,8 +333,8 @@ def records_to_proposal(
         else:
             module, module_prefix, _ = guess_module(record.get("business_purpose", ""), modules)
             flags.append("module_unassigned_needs_human_input" if module == UNASSIGNED else "module_guessed")
-        url_segment = screen_key
-        fe_route = f"{fe_route_base}/{screen_key}" if fe_route_base else f"/{screen_key}"
+        url_segment = segment
+        fe_route = f"{fe_route_base}/{segment}" if fe_route_base else f"/{segment}"
         if not fe_route_base:
             flags.append("fe_route_base_not_resolved_relative_path_only")
         proposal.append(

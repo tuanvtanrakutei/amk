@@ -308,3 +308,29 @@ def test_root_in_the_command_is_the_scratch_copy_never_the_real_code(tmp_path):
     # pointed at the real code instead, the break is invisible: that is what the placeholder prevents
     code, pack, _ = canary(tmp_path, root, "qty * price", "qty / price", f'"{sys.executable}" run_in.py "{root}"')
     assert pack["verdict"] == "SURVIVED"
+
+
+def test_the_break_can_come_from_a_spec_file_so_japanese_text_survives_the_command_line(tmp_path):
+    nl = chr(10)
+    root = project(tmp_path,
+                   module=nl.join(["def label():", '    return "受注店舗"', ""]),
+                   tests=nl.join(["from mod import label", "", "", "def test_label():", '    assert label() == "受注店舗"', ""]))
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps({"root": str(root), "file": "mod.py", "find": "受注店舗", "replace": "受注店舗X",
+                                "cmd": CMD, "out": str(tmp_path / "CANARY.json")}, ensure_ascii=False), encoding="utf-8")
+
+    proc = subprocess.run([sys.executable, str(SCRIPT), "--spec", str(spec)], capture_output=True, text=True, encoding="utf-8")
+
+    pack = json.loads((tmp_path / "CANARY.json").read_text(encoding="utf-8"))
+    assert proc.returncode == 0 and pack["verdict"] == "CAUGHT" and pack["break"]["line"] == 2
+
+
+def test_a_flag_wins_over_the_spec_and_a_missing_value_is_named(tmp_path):
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps({"root": str(tmp_path), "file": "mod.py"}), encoding="utf-8")
+
+    proc = subprocess.run([sys.executable, str(SCRIPT), "--spec", str(spec), "--cmd", "x"],
+                          capture_output=True, text=True, encoding="utf-8")
+
+    error = proc.stderr.strip().splitlines()[-1]
+    assert proc.returncode == 2 and "--find" in error and "--replace" in error and "--cmd" not in error

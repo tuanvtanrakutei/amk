@@ -10,7 +10,8 @@ before anything else and treat `write_paths` as the whole of what you may write.
 
 1. Read the task envelope completely.
 2. Read `PROJECT_CONFIG.md`. Never guess a path, command, or convention; an unfilled
-   `{{...}}` is a BLOCKED report, not a value to invent.
+   `{{...}}` is a BLOCKED report, not a value to invent. Read the file whole, or grep each key by name:
+   a key you did not see while skimming is not missing until the grep says so.
 3. Read the stage cards in `${CLAUDE_PLUGIN_ROOT}/modernize/cards/` instead of the full manuals:
    `plan.md` for Stages 1-2, `code-be.md` for 3a, `code-fe.md` for 3b, `test-be.md` for 4a, `test-fe.md` for 4b. Read a card when you reach its stage, every part of it: a card larger than
    one read is split, and part 1's header names the parts. A card carries its stage's README template

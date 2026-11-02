@@ -10,7 +10,7 @@ The pipeline reads this file at pre-flight. If a screen is absent, the agent run
 |---|---|---|
 | `screen` | The legacy object name, in `{{SCREEN_NAME_LANG}}` | Filename for every per-screen artifact. **Join key across all documents** |
 | `screen_key` | `{{SCREEN_KEY_CASE}}` slug | Agent-prompt variable; folder name under `{{API_COLLECTION_DIR}}` |
-| `url_segment` | Path segment after the module prefix | Backend route under `{{API_PREFIX}}{module_prefix}/` |
+| `url_segment` | Path segment after the module prefix: the screen's English name from the screen catalogue (the word `fe_route` ends with), never its inventory row id. Set once; a client may call it | Backend route under `{{API_PREFIX}}{module_prefix}/` |
 | `module` | Backend app that owns the screen | Code placement; parallelism partitioning |
 | `module_prefix` | URL prefix the module is mounted at | First path segment after `{{API_PREFIX}}` |
 | `fe_route` | Frontend route under `{{FE_ROUTE_BASE}}` | Frontend placement; deep-link target |

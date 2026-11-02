@@ -4,6 +4,7 @@
     python3 screen_canary.py --root <code folder> --file <path under root> \\
         --find "<exact text>" --replace "<broken text>" --cmd "<test command>" \\
         [--junit <result file under root>] [--link <folder under root> ...] [--timeout 900] [--out CANARY.json] [--keep]
+    python3 screen_canary.py --spec canary.json    (the same values from a UTF-8 JSON file)
 
 A suite that passes proves nothing until it is known to be able to fail. The canary copies the
 code to a scratch folder, runs the tests once untouched, changes one line that matters (a
@@ -240,17 +241,35 @@ def build(args: argparse.Namespace) -> tuple[dict[str, Any], Path | None]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--root", required=True)
-    ap.add_argument("--file", required=True)
-    ap.add_argument("--find", required=True)
-    ap.add_argument("--replace", required=True)
-    ap.add_argument("--cmd", required=True)
+    ap.add_argument("--spec", type=Path, help="a UTF-8 JSON file holding any of root, file, find, replace, cmd, junit, "
+                    "link (a list), timeout and out; a flag given as well wins. The break text goes through a file, "
+                    "because Japanese text on a Windows command line is mangled")
+    ap.add_argument("--root")
+    ap.add_argument("--file")
+    ap.add_argument("--find")
+    ap.add_argument("--replace")
+    ap.add_argument("--cmd")
     ap.add_argument("--junit")
-    ap.add_argument("--link", action="append", default=[], help="a folder under --root to link into the copy instead of copying it")
-    ap.add_argument("--timeout", type=int, default=900)
-    ap.add_argument("--out", default="CANARY.json")
+    ap.add_argument("--link", action="append", default=None, help="a folder under --root to link into the copy instead of copying it")
+    ap.add_argument("--timeout", type=int)
+    ap.add_argument("--out")
     ap.add_argument("--keep", action="store_true")
     args = ap.parse_args(argv)
+    spec: dict = {}
+    if args.spec is not None:
+        try:
+            spec = json.loads(args.spec.read_text(encoding="utf-8-sig"))
+            if not isinstance(spec, dict):
+                raise ValueError("not a JSON object")
+        except (OSError, ValueError) as err:
+            ap.error(f"--spec {args.spec} cannot be read: {err}")
+    for name, default in (("root", None), ("file", None), ("find", None), ("replace", None), ("cmd", None),
+                          ("junit", None), ("link", []), ("timeout", 900), ("out", "CANARY.json")):
+        if getattr(args, name) is None:
+            setattr(args, name, spec.get(name, default))
+    missing = [n for n in ("root", "file", "find", "replace", "cmd") if getattr(args, n) is None]
+    if missing:
+        ap.error("missing " + ", ".join("--" + n for n in missing) + " (as a flag or in --spec)")
     try:
         pack, scratch = build(args)
     except InputError as err:

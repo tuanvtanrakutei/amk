@@ -111,7 +111,8 @@ One paragraph: what was built in this iteration and what is intentionally out of
 
 ## 1.1 Changelog
 
-Append-only. Never delete a prior row.
+Append-only. Never delete a prior row. When 3a and 3b run at the same time, each coder labels its row
+with its track (`be`, `fe`) and the parent numbers the rows once both have returned.
 
 | Iteration | Date | Track | Trigger | Files touched | Lint | Tests | Notes |
 |---|---|---|---|---|---|---|---|
@@ -591,6 +592,8 @@ Every stage is idempotent. Re-running refreshes the artifact against current evi
 
 This property is what makes recovery from an interrupted run cheap: re-invoke the pipeline for the same screen and it resumes by observing which artifacts already exist.
 
+A stage agent that a usage or rate limit stopped is resumed, not replaced: send a message to the same agent (`SendMessage` to its id) and it continues from the work it saved. A new dispatch starts the stage over at the full cost of its context. Say in the run log that the limit interrupted the stage and that wall time spans the pause.
+
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Loop Handling
 
@@ -818,16 +821,3 @@ If three rounds of `examine` do not resolve the finding, escalate; only `defer` 
 | **Refresh** | Fast-pass on the diff since the artifact's freshness header date: evidence files modified after it, rules added since, endpoints and components added since. If the freshness header is missing, fall back to a full check |
 
 G3 respects each track's own mode. With `be_mode: Backfill, fe_mode: Greenfield`, the API sub-check fast-passes while the UI sub-check runs a full check.
-
-<!-- from TRACEBACK_GATES.md -->
-> Source: TRACEBACK_GATES.md § Cross-Gate Visibility
-
-## Cross-Gate Visibility
-
-Every gate writes to `Known_Issues.md` with `type: traceability`. Later gates read those rows during their own pre-check, which the pre-flight issue-log grep already covers.
-
-- G2 reads G1 findings. If G1 deferred an evidence item as MEDIUM, G2 still attempts to map the rules that item might hold — and upgrades to HIGH if a calculation rule turns up inside.
-- G3 reads G1 and G2 findings to build a cumulative picture across both tracks.
-- The reviewer reads all of them; Stage 5 is the canonical confirmation point.
-
-An item missed at G1 therefore resurfaces at G2 as an unmapped-rule risk and at review as an implementation-risk question. It cannot quietly disappear.

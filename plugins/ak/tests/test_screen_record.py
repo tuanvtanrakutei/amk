@@ -753,6 +753,30 @@ def test_the_files_block_groups_changes_since_base_by_top_folder(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+def test_a_rerun_without_base_keeps_the_base_the_block_was_written_with(tmp_path):
+    repo = tmp_path / "repo"
+    shutil.move(str(make(sub(tmp_path, "scratch"))), str(repo))
+    git(repo, "init", "-q", "-b", "main")
+    (repo / "backend").mkdir(exist_ok=True)
+    (repo / "backend" / "keep.py").write_text("one\n", encoding="utf-8", newline="\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "base")
+    git(repo, "checkout", "-qb", "work")
+    (repo / "backend" / "new_service.py").write_text("x\n", encoding="utf-8", newline="\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "work")
+    write(repo, "--base", "main")
+    write(repo, "--base", "main")   # the record is itself an untracked file of the tree: the second pass lists it
+    before = read(repo, "Coding_Records")
+
+    assert run(repo, "--only", "coding")[0] == 0
+    write(repo, "--only", "coding")
+
+    assert read(repo, "Coding_Records") == before
+    assert "git diff main...HEAD and the working tree" in block(read(repo, "Coding_Records"), "files")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 def test_an_unknown_base_is_not_measured_not_an_error(tmp_path):
     repo = tmp_path / "docs"
     shutil.move(str(make(sub(tmp_path, "s"))), str(repo))
@@ -961,3 +985,107 @@ def test_the_baseline_check_is_repeatable_and_check_is_clean_after_write(tmp_pat
     signoff_json(docs, [round_of(SHOTS)])
     assert write(docs, "--repo", str(repo))[0] == 0
     assert run(docs, "--repo", str(repo))[0] == 0
+
+
+NL = chr(10)
+
+
+def _coded_project(tmp_path: Path) -> tuple[Path, Path]:
+    """(docs, repo): a repository holding the docs folder beside backend/ and frontend/, all committed."""
+    repo = sub(tmp_path, "proj")
+    docs = make(repo)
+    (docs / "PROJECT_CONFIG.md").write_text(
+        NL.join(["| `BACKEND_ROOT` | `backend` | x |", "| `FRONTEND_ROOT` | `frontend` | x |", ""]), encoding="utf-8", newline=NL)
+    for rel in ("backend/app.py", "frontend/page.tsx"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text("one", encoding="utf-8")
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "base")
+    return docs, repo
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+def test_a_fix_after_the_tests_ran_makes_the_evidence_stale_for_that_track_only(tmp_path):
+    docs, repo = _coded_project(tmp_path)
+    code, _, out, _ = run(docs, mode="--stamp", json_out=False)
+    assert code == 0 and out.startswith("stamped ")
+
+    write(docs, "--only", "test")
+    assert "no file of the code has changed since" in block(read(docs, "Test_Instruction"), "results")
+
+    (repo / "backend" / "app.py").write_text("two", encoding="utf-8")
+    code, summary, *_ = write(docs, "--only", "test")
+    body = block(read(docs, "Test_Instruction"), "results")
+    assert "- backend: 1 file: `backend/app.py`" in body and "- frontend:" not in body
+    assert summary["evidence"]["state"] == "stale" and list(summary["evidence"]["stale"]) == ["backend"]
+
+    run(docs, mode="--stamp", json_out=False)
+    code, summary, *_ = write(docs, "--only", "test")
+    assert summary["evidence"]["state"] == "current"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+def test_stale_evidence_asks_for_a_test_rerun_before_approval(tmp_path):
+    docs, repo = _coded_project(tmp_path)
+    run(docs, mode="--stamp", json_out=False)
+    (repo / "frontend" / "page.tsx").write_text("two", encoding="utf-8")
+
+    _, summary, *_ = write(docs, "--only", "accept")
+
+    assert summary["recommendation"]["value"] == "test rerun required"
+    assert "frontend" in summary["recommendation"]["rule"]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+def test_changes_in_the_docs_folder_and_ak_are_not_code_under_test(tmp_path):
+    docs, repo = _coded_project(tmp_path)
+    run(docs, mode="--stamp", json_out=False)
+    (docs / "Test_Instruction" / "notes.md").write_text("n", encoding="utf-8")
+    (repo / ".ak").mkdir()
+    (repo / ".ak" / "sheet.html").write_text("n", encoding="utf-8")
+
+    _, summary, *_ = write(docs, "--only", "test")
+
+    assert summary["evidence"]["state"] == "current"
+
+
+def test_a_record_with_no_stamp_is_unchanged(tmp_path):
+    docs = make(tmp_path)
+    _, summary, *_ = write(docs, "--only", "test")
+
+    assert summary["evidence"] is None
+    assert "Evidence:" not in block(read(docs, "Test_Instruction"), "results")
+
+
+def _plan(docs: Path, *statuses: str) -> None:
+    rows = [f"| {n} | BR-X-{n:02d} | legacy | backend | frontend | {s} |" for n, s in enumerate(statuses, 1)]
+    text = NL.join(["# Plan", "", "## 5. Legacy-To-New Mapping", "",
+                    "| # | Rule (BR- id) | Legacy anchor | Backend location | Frontend location | Status |",
+                    "|---|---|---|---|---|---|", *rows, "", "## 6. Gap Matrix", ""])
+    (docs / "Screen_plans").mkdir(exist_ok=True)
+    (docs / "Screen_plans" / f"{SCREEN}.md").write_text(text, encoding="utf-8", newline=NL)
+
+
+def test_a_plan_still_marking_rows_planned_after_the_code_is_written_fails_the_check(tmp_path):
+    docs = make(tmp_path)
+    _plan(docs, "planned", "implemented", "planned")
+    write(docs)
+
+    code, summary, out, _ = run(docs)
+
+    assert code == 1 and summary["plan_rows_still_planned"] == 2
+    assert "2 mapping rows still `planned`" in out or any("2 mapping rows" in n for n in summary["notes"])
+
+
+def test_a_refreshed_plan_passes_and_a_track_not_finished_is_not_judged(tmp_path):
+    docs = make(tmp_path)
+    _plan(docs, "implemented", "accepted-difference", "open-decision")
+    write(docs)
+    assert run(docs)[0] == 0
+
+    _plan(docs, "planned")
+    reg = docs / "Screens_Registry.md"
+    reg.write_text(reg.read_text(encoding="utf-8").replace("implemented", "partial"), encoding="utf-8", newline=NL)
+    code, summary, *_ = run(docs)
+    assert summary["plan_rows_still_planned"] == 0

@@ -159,7 +159,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--screen", required=True)
     ap.add_argument("--parity", type=Path)
     ap.add_argument("--rule-tests", type=Path)
-    ap.add_argument("--canary", type=Path, nargs="*", default=[])
+    ap.add_argument("--canary", type=Path, nargs="*", action="extend", default=[],
+                    help="canary result files; the flag may be repeated")
     ap.add_argument("--canaries-skipped", metavar="REASON", help="no canary was run on purpose: G4 lists the reason at LOW, not MEDIUM")
     ap.add_argument("--output-screen", action="store_true", help="the screen produces a file or a response, so a parity result is required")
     ap.add_argument("--fail-on", choices=(HIGH, MEDIUM, LOW), default=LOW,

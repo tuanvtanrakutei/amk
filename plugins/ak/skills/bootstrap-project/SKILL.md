@@ -141,7 +141,9 @@ Phase 2's content is trustworthy on its own — this step only runs once its gat
 `PUBLISHED`, meaning `ak`'s own five-phase process already QA'd it — so `screen`, `type`,
 `business_purpose`, `entry_path` and `evidence_ids` are taken as given, not re-confirmed.
 `screen_key`, `url_segment` and `fe_route` are mechanical derivations with no real
-ambiguity once computed (see the script's own docstring for exactly how). The **one**
+ambiguity once computed (`url_segment` and `fe_route` carry the screen's English name
+from the screen catalogue; a row flagged `url_segment_not_english` has none, so say
+so in the table the user accepts) (see the script's own docstring for exactly how). The **one**
 thing left to a human is `module`: which new-system Django app a legacy screen belongs to
 is an architecture decision Phase 2 cannot know, and a wrong one costs real rework once
 code lands there. So this step produces one accept, covering the whole table, not one

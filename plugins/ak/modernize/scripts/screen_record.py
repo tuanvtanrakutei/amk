@@ -2,7 +2,14 @@
 """Generate the measured facts of a screen into its records, and check they are not stale.
 
     python3 screen_record.py --docs DIR --screen <screen> [--results DIR] [--repo DIR] [--base REV]
-        [--ak DIR] [--only coding|test|accept] (--write | --check) [--json]
+        [--ak DIR] [--only coding|test|accept] (--stamp | --write | --check) [--json]
+
+`--stamp` is run by the tester right after the suites: it writes `evidence-stamp.json` in the results
+folder, the commit at HEAD and the content hash of every uncommitted file outside the docs folder and
+`.ak`. From then on the results block says whether the code under BACKEND_ROOT and FRONTEND_ROOT has
+changed since the run, the recommendation becomes `test rerun required` when it has, and nothing is said
+when no stamp exists. `--check` also exits 1 while the screen plan still marks a mapping row `planned`
+though the code is written (a decision made at 4a or 4b is not in the plan yet).
 
 A record holds two kinds of content: facts a script measured (a track's status, how many tests ran
 and which failed, which rules a passing test backs, the G4 findings, the canaries, the parity verdict,
@@ -354,6 +361,111 @@ def changed_files(docs: Path, repo: Path | None, base: str | None) -> tuple[dict
     return merged, ""
 
 
+STAMP = "evidence-stamp.json"
+
+
+def repo_root(docs: Path, repo: Path | None) -> Path:
+    if repo is not None:
+        return repo
+    code, out, _ = git(docs, "rev-parse", "--show-toplevel")
+    if code or not out.strip():
+        raise Problem("no git repository at or above --docs (give --repo)")
+    return Path(out.strip())
+
+
+def tree_changes(repo: Path, commit: str, skip: tuple[str, ...]) -> dict[str, str]:
+    """{path: hash of its content now, "-" when it is gone} for every file that differs from `commit`.
+
+    Tracked changes (committed since, staged or not) and untracked files, minus the folders in `skip`.
+    """
+    changed = set(name_status(repo, commit))
+    code, out, _ = git(repo, "ls-files", "-z", "--others", "--exclude-standard")
+    if not code:
+        changed |= {p for p in out.split("\0") if p}
+    found: dict[str, str] = {}
+    for path in sorted(changed):
+        if any(path == s or path.startswith(s + "/") for s in skip):
+            continue
+        if (repo / path).is_file():
+            code, out, _ = git(repo, "hash-object", "--", path)
+            found[path] = out.strip() if not code else "?"
+        else:
+            found[path] = "-"
+    return found
+
+
+def skipped_folders(docs: Path, repo: Path) -> tuple[str, ...]:
+    """The docs folder and `.ak`, as paths from the repository root: neither is code under test."""
+    names = [".ak"]
+    try:
+        names.append(docs.resolve().relative_to(repo.resolve()).as_posix())
+    except ValueError:
+        pass
+    return tuple(n for n in names if n and n != ".")
+
+
+def config_root(docs: Path, key: str) -> str:
+    path = docs / "PROJECT_CONFIG.md"
+    if not path.is_file():
+        return ""
+    found = re.search(r"^\|\s*`%s`\s*\|([^|]*)\|" % re.escape(key), read_text(path), re.M)
+    value = found.group(1).strip().strip("`").strip() if found else ""
+    if not value or value.lower().startswith("n/a") or "{{" in value:
+        return ""
+    value = value.replace("\\", "/")
+    while value.startswith("./"):
+        value = value[2:]
+    return value.strip("/")
+
+
+def write_stamp(args: argparse.Namespace) -> Path:
+    """Record the commit and the uncommitted files the test run just ran against."""
+    docs = args.docs
+    if not docs.is_dir():
+        raise Problem(f"--docs {docs} is not a folder")
+    key = registry_row(docs, norm(args.screen))["screen_key"]
+    folder = results_dir(docs, key, args.results)
+    if folder is None:
+        raise Problem(f"no Test_Instruction/{key}/ or Test_Instruction/check/ to put the stamp in")
+    repo = repo_root(docs, args.repo)
+    code, out, err = git(repo, "rev-parse", "HEAD")
+    if code:
+        raise Problem(f"git rev-parse HEAD failed: {one_line(err)}")
+    commit = out.strip()
+    stamp = {"commit": commit, "changed": tree_changes(repo, commit, skipped_folders(docs, repo))}
+    path = folder / STAMP
+    path.write_bytes((json.dumps(stamp, ensure_ascii=False, indent=1, sort_keys=True) + "\n").encode("utf-8"))
+    return path
+
+
+def read_evidence(docs: Path, folder: Path | None, repo: Path | None, suites: list[str]) -> dict[str, Any] | None:
+    """The state of the test evidence against the code, from the stamp the tester wrote; None with no stamp.
+
+    A test run is evidence of the code at the time it ran. A fix made after it leaves the results
+    in the record looking current, because they match their own files, not the code.
+    """
+    path = folder / STAMP if folder is not None else None
+    if path is None or not path.is_file():
+        return None
+    try:
+        stamp = read_json(path)
+        commit, before = str(stamp["commit"]), dict(stamp.get("changed") or {})
+        root = repo_root(docs, repo)
+        now = tree_changes(root, commit, skipped_folders(docs, root))
+    except (Problem, KeyError, TypeError, ValueError) as err:
+        return {"state": "not measured", "commit": "", "stale": {}, "why": one_line(err)}
+    moved = sorted(p for p in set(now) | set(before) if now.get(p) != before.get(p))
+    roots = {"backend": config_root(docs, "BACKEND_ROOT"), "frontend": config_root(docs, "FRONTEND_ROOT")}
+    stale: dict[str, list[str]] = {}
+    for suite in suites:
+        own = roots.get(suite, "")
+        others = [r for r in roots.values() if r]
+        hit = [p for p in moved if (own and p.startswith(own + "/")) or (not any(p.startswith(r + "/") for r in others))]
+        if hit:
+            stale[suite] = hit
+    return {"state": "stale" if stale else "current", "commit": commit[:7], "stale": stale, "why": ""}
+
+
 def read_decisions(ak: Path | None, screen: str) -> dict[str, Any] | None:
     if ak is None:
         return None
@@ -494,6 +606,27 @@ def read_ui_table(docs: Path, screen: str) -> dict[str, Any] | None:
 
 # ---------------------------------------------------------------- the facts
 
+RECORDED_BASE = re.compile(r"git diff (\S+)\.\.\.HEAD and the working tree")
+
+
+def recorded_base(docs: Path, screen: str) -> str:
+    """The revision the coding record's files block was last written against, or "".
+
+    A run with no --base used to turn that block into `not measured: no --base`, so a --check made
+    without the flag reported a block written with it as stale, and a coder rerunning --write
+    erased the measurement the parent had made.
+    """
+    path = docs / "Coding_Records" / f"{screen}.md"
+    if not path.is_file():
+        return ""
+    try:
+        found = RECORDED_BASE.search(read_text(path))
+    except Problem:
+        return ""
+    return found.group(1) if found else ""
+
+
+
 def gather(args: argparse.Namespace, need: set[str]) -> dict[str, Any]:
     docs = args.docs
     if not docs.is_dir():
@@ -504,10 +637,13 @@ def gather(args: argparse.Namespace, need: set[str]) -> dict[str, Any]:
     facts: dict[str, Any] = {"docs": docs, "screen": norm(args.screen), "key": key, "row": row, "folder": folder,
                              "where": show(folder, docs) if folder else f"Test_Instruction/{key}/ or Test_Instruction/check/ (neither exists)",
                              "results": read_results(folder, key), "plugin": plugin_version(),
-                             "files": None, "decisions": None, "review": None, "ui": None}
-    facts["base"] = args.base or ""
+                             "files": None, "decisions": None, "review": None, "ui": None, "evidence": None}
+    if need & {"test", "accept"}:
+        facts["evidence"] = read_evidence(docs, folder, args.repo, suite_order(facts["results"]["suites"]))
+    base = args.base or (recorded_base(docs, facts["screen"]) if "coding" in need else "")
+    facts["base"] = base
     if "coding" in need:
-        facts["files"] = changed_files(docs, args.repo, args.base)
+        facts["files"] = changed_files(docs, args.repo, base)
     if need & {"coding", "accept"}:
         facts["decisions"] = read_decisions(args.ak, facts["screen"])
     if "accept" in need:
@@ -564,6 +700,9 @@ def recommend(facts: dict[str, Any]) -> tuple[str, str]:
         why.append("committed baselines differ from the accepted ones")
     if why:
         return "fix required", "; ".join(why)
+    evidence = facts["evidence"]
+    if evidence and evidence["state"] == "stale":
+        return "test rerun required", "the code changed after the tests ran: " + ", ".join(evidence["stale"])
     if missing_suites(facts):
         return "test rerun required", "no usable result for " + ", ".join(missing_suites(facts)) + ", a track that is not not_started"
     why = []
@@ -675,7 +814,23 @@ def block_results(f: dict[str, Any]) -> list[str]:
     bad = [f"{n}: {c}" for n in suite_order(suites) for c in suites[n]["bad"]]
     if bad:
         body += ["", "Failed or errored:"] + [f"- {b}" if not b.startswith("(+") else b for b in capped(bad)]
+    body += evidence_lines(f["evidence"])
     return header(inputs) + body
+
+
+def evidence_lines(e: dict[str, Any] | None) -> list[str]:
+    if e is None:
+        return []
+    if e["state"] == "not measured":
+        return ["", f"Evidence: not measured: {e['why']}"]
+    if e["state"] == "current":
+        return ["", f"Evidence: the tests ran at {e['commit']} and no file of the code has changed since."]
+    out = ["", f"Evidence: the tests ran at {e['commit']}. The code changed after they ran, so the results above no longer "
+               "describe it. Rerun the suite, then `--stamp`."]
+    for suite, paths in e["stale"].items():
+        shown = ", ".join(f"`{p}`" for p in paths[:5]) + (f" and {len(paths) - 5} more" if len(paths) > 5 else "")
+        out.append(f"- {suite}: {many(len(paths), 'file')}: {shown}")
+    return out
 
 
 def block_rules(f: dict[str, Any]) -> list[str]:
@@ -918,6 +1073,35 @@ def page(screen: str, body: list[str]) -> str:
     return "\n".join([f"# {screen} — Final Acceptance", "", *block_lines("acceptance", body), "", *PAGE_TAIL]) + "\n"
 
 
+def plan_not_refreshed(docs: Path, screen: str, row: dict[str, str]) -> tuple[int, str]:
+    """(mapping rows still `planned`, a one-line note) once the code they plan has been written.
+
+    A decision made at Stage 4a or 4b (an accepted parity difference, a size the owner chose) is not
+    in the plan unless someone puts it there, and the plan then reads as if nothing were built. The
+    reviewer found it on a measured run, and it cost the run both its should-fix findings.
+    """
+    path = docs / "Screen_plans" / f"{screen}.md"
+    tracks = [row.get("status_be", ""), row.get("status_fe", "")]
+    if not path.is_file() or not any(t in ("implemented", "verified") for t in tracks) \
+            or any(t in ("partial", "blocked") for t in tracks):
+        return 0, ""
+    lines = read_text(path).split("\n")
+    start = next((n for n, line in enumerate(lines) if re.match(r"^##\s+(?:\d+\.\s*)?Legacy-To-New Mapping", line)), None)
+    if start is None:
+        return 0, ""
+    end = next((k for k in range(start + 1, len(lines)) if re.match(r"^## ", lines[k])), len(lines))
+    planned = 0
+    for _, header, rows in find_tables(lines[start + 1:end]):
+        if "status" in header:
+            planned = sum(1 for r in rows if plain(row_dict(header, r).get("status", "")).lower() == "planned")
+            break
+    if not planned:
+        return 0, ""
+    return planned, (f"{show(path, docs)}: {many(planned, 'mapping row')} still `planned`, though the code is written. "
+                     "Refresh the plan (§5 statuses, §6 gap matrix, §8) and the test instruction's prose before review: "
+                     "a decision made at 4a or 4b is not in it yet.")
+
+
 def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     only = {args.only} if args.only else {"coding", "test", "accept"}
     facts = gather(args, only)
@@ -955,8 +1139,12 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             path.write_bytes(text.encode("utf-8"))
         names = {"stale": "rewritten", "missing": "inserted"}
         outcome = [dict(o, state=names.get(o["state"], o["state"])) for o in outcome]
+    plan_rows, plan_note = plan_not_refreshed(docs, screen, facts["row"])
+    if plan_note:
+        notes.append(plan_note)
     summary = summarise(facts, outcome, notes, args)
-    bad = any(o["state"] in ("stale", "missing") for o in outcome)
+    summary["plan_rows_still_planned"] = plan_rows
+    bad = any(o["state"] in ("stale", "missing") for o in outcome) or plan_rows > 0
     return summary, (1 if bad and args.check else 0)
 
 
@@ -980,6 +1168,8 @@ def summarise(facts: dict[str, Any], outcome: list[dict[str, str]], notes: list[
         "ui_round": facts["ui"],
         "recommendation": ({"value": value, "rule": rule} if value else None),
         "unreadable_inputs": r["problems"],
+        "evidence": ({"state": facts["evidence"]["state"], "commit": facts["evidence"]["commit"],
+                      "stale": facts["evidence"]["stale"]} if facts["evidence"] else None),
         "blocks": outcome, "notes": notes,
         "stale": [f"{o['file']}: block {o['block']} {o['state']}" for o in outcome if o["state"] in ("stale", "missing")],
     }
@@ -1009,6 +1199,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ak", "--queue", dest="ak", type=Path, help="the extraction's register folder, for the decision queue")
     ap.add_argument("--only", choices=("coding", "test", "accept"), help="one record only")
     mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--stamp", action="store_true",
+                      help="record the commit and the uncommitted files the test run just ran against, in "
+                      "the results folder; run it right after the suites")
     mode.add_argument("--write", action="store_true", help="rewrite the blocks")
     mode.add_argument("--check", action="store_true", help="write nothing; exit 1 when a block is stale or missing")
     ap.add_argument("--json", action="store_true", help="print the facts and the state of every block as JSON")
@@ -1021,6 +1214,9 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     try:
+        if args.stamp:
+            print(f"stamped {write_stamp(args).as_posix()}")
+            return 0
         summary, code = run(args)
     except Problem as err:
         print(f"error: {err}", file=sys.stderr)

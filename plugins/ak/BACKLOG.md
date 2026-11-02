@@ -12,6 +12,267 @@ that it should now work.
 
 ## Open
 
+### A138 - the tables a script parses are markdown, and every parse is a guess at their shape
+
+**Proposed 2026-11-02 with the user; not started.** Measured on a live project's docs folder: the test
+evidence is already JSON (270 files: results, canaries, parity cases, the sign-off record), and the
+markdown is about 340 KB, nearly all of it read by agents, not people. Three files are tables a script
+parses with regular expressions: `Screens_Registry.md`, `Known_Issues.md` (with its archive) and
+`External_Dependencies.md`. Most of `validate_docs`' checks exist because those parses broke: an issue row
+with nine columns instead of ten, a legend table taken for the registry's header.
+
+Proposal:
+
+- Those three become JSON, the source of truth, with a schema. A markdown view is generated only where a
+  person reads it, as the extraction's registers and `review_queue.json` already work (A128).
+- The documents that hold reasoning stay markdown: screen plans, coding records, test instructions, code
+  reviews. JSON does not save tokens there: it repeats every key, and prose inside a string is harder to
+  edit. Their structured parts are already `ak:facts` blocks generated from JSON; what saves tokens is
+  reading less prose, not changing its format.
+- `PROJECT_CONFIG.md` stays markdown: a person writes it once at bootstrap.
+
+Needs: one reader and writer module per table, every script that parses them moved to it, a migration that
+writes the JSON from an existing project's markdown, and both formats readable for one minor release.
+
+### A137 - the owner was asked six times during one screen, and answered one of them without looking
+
+**Decided with the user 2026-11-02; not started.** On the run A136 describes, the owner was asked six
+question sets while the screen was being built: the look and business questions before 3b, the parity
+differences at 4a (two more rounds to explain the first), a print size at 4b, the UI sign-off, and the
+acceptance. The sign-off was answered `accepted` without the sheet being opened. The acceptance page
+listed no owner decisions, and the project's review queue page had not been regenerated for a week. A
+question asked in the middle of other work gets a fast answer, not a considered one.
+
+**Decided:**
+
+1. **No owner question during a stage.** The owner is involved twice:
+   - **Before a run**, once per kind of screen, through `owner-review`. These are the decisions whose wrong
+     default would rerun 3a to 5, such as the write and validation rules of the first entry screen.
+   - **After Stage 5**, once per screen: the owner review below.
+
+   Every other question becomes an open item. The agent applies a stated default, records it, and goes on.
+   A permission to run an action with an effect (capturing from the legacy runtime, starting the stack) is
+   granted once in `PROJECT_CONFIG.md`, not asked per screen. A blocker with no safe default stops that
+   screen only; the run goes on with the next one, as a group agent already does.
+2. **The UI sign-off and Stage 6 become one owner review, after Stage 5.** Stage 6 is no longer a stage of
+   its own. Stage 5 reviews the code without the look settled. A look change the owner asks for goes back to
+   3b and 4b as one batch, followed by a re-review of the diff only.
+3. **The review lives in the project's docs folder**, one file per screen, beside the screen's other
+   artifacts. Two other places were ruled out. The extraction workspace is outside the repository, and an
+   acceptance belongs with the version of the code it accepted. `.ak/` is ignored scratch.
+4. **One file per screen**, plus a generated index of the screens waiting on the owner.
+5. **The owner answers in the file.** A script reads the answers back.
+6. **Business first.** An owner who is asked a question before knowing what the screen is for cannot answer
+   it. The page opens with what the screen does, and every question is asked in those terms, with an example.
+
+**Design** (to settle while building):
+
+- **Source:** `Owner_Review/{screen}.review.json`. It holds:
+  - every default applied: the question, the default, what happens if it is wrong, the cost of changing it
+    later (the stages that rerun), and the evidence ids;
+  - every difference from the legacy: its kind and its cause in one plain sentence, for an order difference
+    "same rows, other order";
+  - the UI states: file and sha256;
+  - the recommendation `screen_record.py` computes;
+  - the owner's answers, by whom and when, and the sha256 of the page they answered.
+- **View:** `Owner_Review/{screen}.md`, generated from the source and regenerated without losing answers.
+  Sections:
+  0. What the screen does: who uses it, when in the work, what it shows, where its data comes from, what it
+     prints. The text is generated from the extraction (the Phase 2 purpose, the Phase 4 workflow, the screen
+     catalogue). A Mermaid flow is generated deterministically from the same registers, with no model and no
+     installed skill. A system-wide flow drawn once with an installed diagram skill (A131 offers it) is
+     linked from here.
+  1. The recommendation, in one line.
+  2. The defaults applied, one row each, with the owner's answer cell.
+  3. The look: each state's picture beside the legacy screen.
+  4. The differences from the legacy, in plain words with their cause.
+  5. Tests and open issues, one line each.
+  6. The final answer: accept, or a list of changes.
+- **Pictures** are links, not base64. The new screen's pictures are the committed e2e baselines. The legacy
+  screenshot is copied into `Owner_Review/assets/{screen_key}/`, because the extraction's `input/` sits
+  outside the repository on most projects.
+- **It replaces** `Final_Acceptance/{screen}.md`, the sign-off sheets under `.ak/ui-signoff/`, the hashes
+  of `ui-signoff.json` (moved into the review source), and the parent's look, parity and sign-off
+  questions. `Review_Queue.md` lists the screens waiting and links each page.
+- **Under one folder per screen** (A133), the files are `screens/{screen_key}/review.md` and `review.json`,
+  and Stage 5's file is renamed so the two do not collide.
+
+It closes A136's open items 2, 3 and 4.
+
+**Migration:** a screen already accepted keeps its `Final_Acceptance` page, and new screens use the new
+file. Nothing already accepted is reviewed again.
+
+**Tests:**
+
+- The answers survive a regeneration.
+- An answer given on an older view is refused (sha256 mismatch).
+- Every default carries a cost.
+- The recommendation matches `screen_record`.
+- The view renders with relative image links.
+- The index lists exactly the screens waiting.
+
+### A136 - the second screen run on 2.30.0: what the log found, and what turned out not to be a kit defect
+
+**Found 2026-11-02, the third list screen of a live project (the food twin of a verified one).** The run kept
+the review cost of the run before it: one review iteration and a review file under 20 KB. It cost more in
+tokens and time, mostly from decisions the owner made (own copies of the twin's code, a deeper parity and
+print check) and from one fix round found at 4b. The log lists 46 gaps. Read against the code, the
+first ones sorted as follows.
+
+Changed:
+
+- `screen_record.py --check` and `--write` without `--base` read the base the files block was last
+  written with (its header names it). Before, a coder rerunning `--write --only coding` replaced the
+  measurement with `not measured: no --base`, and a `--check` without the flag called the block stale
+  (log gap 40).
+
+Not a kit defect, checked against the code:
+
+- `screen_scope.py --docs` (log gap 3): the script takes no docs folder, only `--ak` and `--plan`, and the
+  card names both. The skill's "every script that takes the docs folder accepts `--docs`" is true. The
+  same held for `dev_stack.py`, which takes `--repo`. An agent passed `--docs` out of habit.
+- `screen_rule_ids.py` finding no register (gap 4): on the released code it takes `--ak` and reads
+  `AK_RUN_DIR` from the environment or from the `PROJECT_CONFIG.md` beside the registry. Not reproduced.
+- The files block counting the sign-off sheets (gap 41) and `.ak/` not ignored (gap 37) are one cause: the
+  folder was not ignored. `repo_hygiene.py` reports it; the stage pre-flight does not run it.
+
+Also changed (released in 2.30.1):
+
+- **Test evidence older than the code** (gap 38). The tester runs `screen_record.py --stamp` right after the
+  suites: it records the commit at HEAD and the content hash of every uncommitted file outside the docs folder
+  and `.ak`. The results block then says whether the code under `BACKEND_ROOT` and `FRONTEND_ROOT` has
+  changed since the run, and the recommendation becomes `test rerun required`. With no stamp nothing is
+  said, so existing projects see no change.
+- **A plan that reads as if nothing were built** (gap 43). `screen_record.py --check` exits 1 while a
+  mapping row of the screen plan is still `planned` and the code is written, and the manual makes the
+  plan refresh a step after 4a, 4b and every fix round.
+- `screen_canary.py --spec FILE` takes the break from a UTF-8 JSON file, because Japanese text on a Windows
+  command line is mangled (gap 22). A repeated `screen_verify.py --canary` keeps every file (gap 24).
+- Manual and template notes: resume a stage agent a usage limit stopped (46), `dev_stack refresh` before the
+  reviewer's e2e rerun (44), keep line endings (36), run `repo_hygiene.py` at pre-flight so `.ak/` is
+  ignored (37), changelog rows under two concurrent coders (35), grep the config keys instead of skimming
+  (10), create the test instruction from the template so its marker pairs exist (20).
+
+Not done:
+
+1. **The UI sign-off record** (gaps 39, 42): a round built and never asked cannot be marked superseded, and
+   the sign-off status in the test instruction is hand-written prose. A137 replaces `ui-signoff.json` and
+   that prose, so they are not fixed separately.
+2. **A sign-off the owner may not have seen** (new), **a parity proposal with no cause** (gap 26) and
+   **owner decisions missing from the acceptance page** (gap 45): A137 closes all three.
+
+### A135 - a screen's API path was its inventory row id, while its frontend route was its English name
+
+**Found 2026-11-02 on a live project's third list screen.** The registry carries two derived columns for one
+screen, and bootstrap fills them from different sources. `fe_route` was written from the screen catalogue's
+English name (`/<base>/food-daily-store-inquiry`); `url_segment` was copied from `screen_key`, which for a
+Japanese object name is its Phase 2 row id (`screen-F003`). So the backend path of a screen read
+`/api/v1/<system>/<module>/screen-F003` and its page read `/food-daily-store-inquiry`. The id means nothing
+to a client developer, and about 70 places in 17 files of one project hold it.
+
+Changed:
+
+- `scan_phase2_inventory.py` reads the screen catalogue's `English (proposed)` column (through
+  `workspace_inventory.english_names`, joined on the Phase 2 id) and proposes `url_segment` as that name,
+  written in the project's `screen_key` case. `fe_route` uses the same value, so the two never differ.
+  `screen_key` keeps its rule: it is the join key of the per-screen folders. Run on the live project's
+  workspace, it proposes `food-daily-store-inquiry` for the screen whose `url_segment` was `screen-F003`.
+- A name that is not a lower-case identifier is ignored, and a second screen with the same name falls back
+  to `screen_key` with the flag `url_segment_english_name_duplicated`. A Japanese object with no English
+  name keeps `screen_key` and is flagged `url_segment_not_english`, so the one accept bootstrap asks for
+  shows it. A workspace without a catalogue behaves as before.
+- The registry template and the bootstrap skill say `url_segment` is the English name, set once because a
+  client may already call it.
+- `validate_docs` reports a `url_segment` shaped like `screen-<row id>` as LOW
+  (`registry-url-segment-row-id`).
+
+Not done: no existing project's registry or code is renamed by the kit.
+
+A project that is already running renames its paths itself, in one change of its own after its open merge requests
+land, never inside a screen's merge request. The change is a text replacement over the backend routes,
+tests, frontend API functions, end-to-end specs, the API collection and the records that cite the path, plus
+the registry's `url_segment` column. No document or folder is renamed.
+
+### A134 - validate-docs reported the plugin's own manuals and the extraction's documents as dangling
+
+**Found 2026-11-02 checking a live project's docs against 2.30.0.** Run as its skill shows, the check
+reported 37 findings, and only one was real. The rest came from three causes.
+
+- **The plugin's manuals.** Since A96 a project reads `MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md` and the
+  coding manuals from the installed plugin and keeps no copy, so every citation of them was dangling
+  unless `--plugin-dir` was passed. Given as the plugin root rather than its `modernize` folder, the
+  templates were not found and every config key was reported dead (76 LOW). Now `--plugin-dir` defaults
+  to the plugin the script belongs to, and accepts either folder.
+- **The extraction's documents.** A citation such as `output/<id>_ScreenCatalogue.md` resolved only
+  through `--ak` or the `AK_RUN_DIR` environment variable. A project whose repository no longer keeps
+  `output/` (A127) got one finding per citation. Without either, the project's own `AK_RUN_DIR` row is
+  read now, resolved from the repository root as the config's other paths are.
+- **A thin README lost the project's title.** `template_sync --thin` took the template's heading, so the
+  docs README came back as `# {{PROJECT_NAME}} Documentation`. A thin copy now keeps the project's own
+  title, and takes the template's only when the project has none.
+
+`--source-dir` is the repository root; the help text now says so. Passed as the extraction folder, it
+moved every relative config path one folder up.
+
+Not done: a resolved issue row citing a plugin script, such as `screen_parity.py`, is still reported as a
+stale anchor (LOW) when `--source-dir` is given, because anchors are looked for under the source tree only.
+
+### A133 - one folder per screen: decide on a measured run first, then migrate with both layouts readable
+
+**Proposed 2026-11-02; not started.** Every screen's artifacts are spread over six stage folders
+(`Screen_plans/`, `Coding_Records/`, `Test_Instruction/`, `Code_Review/`, `Final_Acceptance/`,
+`Bug_Reports/`), plus the UI sign-off under `.ak/ui-signoff/`. Each one is named by the screen. An agent
+working on one screen opens six folders to find its own files, and a person reviewing one screen does too.
+
+**Decide first.** A132 already cut the cost of a screen run sharply, partly by removing second reads. Before
+building this, read the next screen run's log for how many tool calls and tokens went to locating a
+screen's own files. If that share is small, close this entry as not worth a layout change; the change
+touches every per-screen path the kit knows.
+
+**Target layout** (a proposal, to be settled before code):
+
+```
+{DOCS_DIR}/screens/{screen}/
+  plan.md            (was Screen_plans/{screen}.md)
+  coding.md          (Coding_Records/{screen}.md)
+  test.md            (Test_Instruction/{screen}.md)
+  review.md          (Code_Review/{screen}.md; review.history.md beside it)
+  acceptance.md      (Final_Acceptance/{screen}.md)
+  bugs.md            (Bug_Reports/{screen}.md)
+  ui-signoff.json    (the record only; the sheet stays under .ak/, outside the docs)
+{DOCS_DIR}/screens/README.md   one thin README for all stages, replacing the six stage READMEs
+```
+
+The indexes the six stage READMEs keep ("Current Screen Plans" and so on) become columns of
+`Screens_Registry.md` or a generated table. Open: whether an index survives at all once the registry links
+to each screen's folder.
+
+**Both layouts readable during the change.** One resolver, say `screen_paths.artifact(docs, screen,
+kind)`, looks for the new path first and then the old one. Every script that names a per-screen path uses
+it, and writes go to the layout the project already uses. Known readers: `screen_record.py`,
+`screen_ui_sheet.py`, `review_queue.py`, `plan_batch.py`, `collect_batch.py`, `template_sync.py`,
+`validate_docs.py` (`ARTIFACT_FOLDERS`), `validate_phase_conformance.py`, the `SessionStart` and `Stop`
+hooks, the stage cards and their manuals and templates, and the group-agent prompt. A project switches by
+migrating, never by a config flag, so there is no mixed state to support beyond "not migrated yet".
+
+**Migration script.** `migrate_screen_layout.py --docs <docs> [--apply]`:
+
+- Dry run by default.
+- Moves with `git mv` when the docs are tracked, and a plain move when they are not (a local docs folder).
+- Rewrites relative links between a screen's own documents, and links into them from the registry and the
+  issue log.
+- Idempotent.
+- Refuses to run while any screen has uncommitted changes under the docs, or is mid-stage (registry
+  status `implemented` or `partial` with an open stage), so a running pipeline is never moved under itself.
+
+**Rollout.** Migrate a small project first: few screens, docs not tracked. Then a large live project,
+whose kit runtime follows `main`: because both layouts stay readable, releasing the kit does not break it,
+and the migration waits for a quiet point between screens. Remove old-layout reading one minor release
+after the last known project has migrated.
+
+**Tests.** Resolver precedence; a migration of a fixture with every artifact kind, links included; the
+refusal cases; and each reader run against both layouts.
+
 ### A132 - the first screen run on 2.29.0: what made each agent re-derive, guess or read a script
 
 **Found 2026-10-28 running a live project's second list screen through the whole 2.29.0 pipeline**, with

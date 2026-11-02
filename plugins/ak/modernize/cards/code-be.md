@@ -111,7 +111,8 @@ One paragraph: what was built in this iteration and what is intentionally out of
 
 ## 1.1 Changelog
 
-Append-only. Never delete a prior row.
+Append-only. Never delete a prior row. When 3a and 3b run at the same time, each coder labels its row
+with its track (`be`, `fe`) and the parent numbers the rows once both have returned.
 
 | Iteration | Date | Track | Trigger | Files touched | Lint | Tests | Notes |
 |---|---|---|---|---|---|---|---|
@@ -590,6 +591,8 @@ Full specification — classification examples per gate, anchor format, the `exa
 Every stage is idempotent. Re-running refreshes the artifact against current evidence and code; it does not duplicate work. A pre-existing artifact is never the source of truth — current code and current evidence are. Prior reviewer notes and open decisions are preserved on refresh.
 
 This property is what makes recovery from an interrupted run cheap: re-invoke the pipeline for the same screen and it resumes by observing which artifacts already exist.
+
+A stage agent that a usage or rate limit stopped is resumed, not replaced: send a message to the same agent (`SendMessage` to its id) and it continues from the work it saved. A new dispatch starts the stage over at the full cost of its context. Say in the run log that the limit interrupted the stage and that wall time spans the pause.
 
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Loop Handling

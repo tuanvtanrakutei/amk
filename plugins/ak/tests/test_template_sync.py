@@ -177,6 +177,22 @@ def test_docs_readme_numbered_current_status_is_the_index(docs):
     assert "## 4. Doc Map" not in thin
 
 
+def test_thin_docs_readme_keeps_the_projects_title(docs):
+    p = docs / "README.md"
+    text = template("DOCS_README.md").replace("{{fill: count}}", "3").replace("{{PROJECT_NAME}}", "Order Desk", 1)
+    p.write_text(text, encoding="utf-8", newline="\n")
+    assert status(docs, "README.md")["status"] == "copy-current"
+    run("--docs", docs, "--thin")
+    lines = p.read_text(encoding="utf-8").split("\n")
+    assert lines[1] == "# Order Desk Documentation"
+    assert "{{" not in lines[1]
+
+
+def test_thin_title_falls_back_to_the_template_when_the_project_has_none():
+    out = ts.build_thin("Bug_Reports_README.md", template("Bug_Reports_README.md"), "no heading here\n")
+    assert out.split("\n")[1] == ts.template_h1(ts.norm(template("Bug_Reports_README.md")))
+
+
 def test_thin_with_no_index_in_project_takes_the_templates(docs):
     p = docs / "Bug_Reports/README.md"
     run("--docs", docs, "--thin")

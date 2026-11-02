@@ -410,3 +410,70 @@ def test_a_citation_into_the_extraction_folder_is_resolved_there(tmp_path: Path)
     assert "dangling-doc-ref" in kinds()
     assert "dangling-doc-ref" not in kinds("--ak", str(tmp_path / "ws"))
     assert "dangling-doc-ref" not in kinds("--queue", str(tmp_path / "ws"))
+
+
+def _project(tmp_path: Path, run_dir: str = "") -> Path:
+    repo = tmp_path / "repo"
+    docs = repo / "ak-docs"
+    docs.mkdir(parents=True)
+    rows = "| `PROJECT_NAME` | `Order Desk` | |\n"
+    if run_dir:
+        rows += "| `AK_RUN_DIR` | `%s` | |\n" % run_dir
+    (docs / "PROJECT_CONFIG.md").write_text("# Config\n\n" + rows, encoding="utf-8")
+    return docs
+
+
+def test_manuals_read_from_the_plugin_are_not_dangling(tmp_path: Path) -> None:
+    docs = _project(tmp_path)
+    (docs / "CLAUDE.md").write_text("Read `MASTER_WORKFLOW.md` and `TRACEBACK_GATES.md`.\n", encoding="utf-8")
+    report = tmp_path / "report.md"
+
+    validate_docs.main(["--docs-dir", str(docs), "--report", str(report)])
+
+    assert "dangling-doc-ref" not in report.read_text(encoding="utf-8")
+
+
+def test_plugin_root_and_modernize_folder_name_the_same_tree() -> None:
+    modernize = PACKAGE / "modernize"
+    assert validate_docs.modernize_dir("") == str(modernize)
+    assert validate_docs.modernize_dir(str(PACKAGE)) == str(PACKAGE / "modernize")
+    assert validate_docs.modernize_dir(str(modernize)) == str(modernize)
+
+
+def test_extraction_documents_resolve_through_the_configs_run_dir(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("AK_RUN_DIR", raising=False)
+    docs = _project(tmp_path, "..")
+    (tmp_path / "output").mkdir()
+    (tmp_path / "output" / "X01_ScreenCatalogue.md").write_text("catalogue\n", encoding="utf-8")
+    (docs / "plan.md").write_text("From `output/X01_ScreenCatalogue.md`.\n", encoding="utf-8")
+    report = tmp_path / "report.md"
+
+    validate_docs.main(["--docs-dir", str(docs), "--report", str(report)])
+
+    assert "X01_ScreenCatalogue.md" not in report.read_text(encoding="utf-8")
+
+
+def _registry_with_segment(tmp_path: Path, segment: str) -> tuple[validate_docs.Findings, Path]:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    registry = docs / "Screens_Registry.md"
+    registry.write_text(
+        "| # | screen | screen_key | url_segment | module | module_prefix | fe_route | status_be | status_fe |\n"
+        "|---|---|---|---|---|---|---|---|---|\n"
+        "| 1 | `食材` | `screen-F003` | `%s` | `order` | `order/` | `/a99/food-list` | `not_started` | `not_started` |\n"
+        % segment, encoding="utf-8")
+    findings = validate_docs.Findings()
+    validate_docs.check_registry(findings, str(docs), str(registry))
+    return findings, registry
+
+
+def test_a_row_id_as_url_segment_is_reported_low(tmp_path: Path) -> None:
+    findings, _ = _registry_with_segment(tmp_path, "screen-F003")
+
+    assert [(r[0], r[1]) for r in findings.rows] == [("LOW", "registry-url-segment-row-id")]
+
+
+def test_an_english_url_segment_is_not_reported(tmp_path: Path) -> None:
+    findings, _ = _registry_with_segment(tmp_path, "food-list")
+
+    assert findings.rows == []

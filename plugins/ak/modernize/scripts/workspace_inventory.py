@@ -40,6 +40,7 @@ from pathlib import Path
 
 ENTRY_HEADING = re.compile(r"^#{2,6}\s*(?:\d+(?:\.\d+)*\s*)?Entry points\s*$", re.IGNORECASE)
 F_ID = re.compile(r"^F-\d+$")
+ENGLISH_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 REPORT_SUFFIX = " (report)"
 
 
@@ -181,6 +182,39 @@ def out_of_scope(root: Path) -> tuple[set[str], set[str]]:
     return out_of_scope_objects(texts), deferred_objects(texts)
 
 
+def english_names(root: Path, app: str) -> dict[str, str]:
+    """{F- id: English name} from the screen catalogue's `English (proposed)` column.
+
+    The catalogue is a document the kit writes, one row per object, with the Phase 2 id in its
+    `Phase 2` column. A name that is not a lower-case identifier is left out, so a person's
+    free text never becomes a URL.
+    """
+    try:
+        text = (root / "output" / f"{app}_ScreenCatalogue.md").read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    names: dict[str, str] = {}
+    id_at = name_at = -1
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            id_at = name_at = -1
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        lowered = [c.lower() for c in cells]
+        if id_at < 0:
+            if "phase 2" in lowered and any(c.startswith("english") for c in lowered):
+                id_at = lowered.index("phase 2")
+                name_at = next(i for i, c in enumerate(lowered) if c.startswith("english"))
+            continue
+        if len(cells) <= max(id_at, name_at):
+            continue
+        ident = re.search(r"F-\d+", cells[id_at])
+        name = cells[name_at].strip("` ")
+        if ident and ENGLISH_NAME.match(name):
+            names.setdefault(ident.group(0), name)
+    return names
+
+
 def inventory(path: str) -> dict:
     """Records for the registry: `active`, `future` and `excluded`, each a list of dicts."""
     root = Path(path)
@@ -192,6 +226,7 @@ def inventory(path: str) -> dict:
     ids = identifiers(root, app)
     if not ids:
         raise FileNotFoundError(f"no F- identifiers in output/registers/{app}_Identifiers.json")
+    english = english_names(root, app)
     opens, prints, forms, reports, by_module = references(root)
     embedded = embedded_forms(root, app)
     excluded_names, deferred_names = out_of_scope(root)
@@ -222,6 +257,8 @@ def inventory(path: str) -> dict:
     active, future, excluded = [], [], []
     for (kind, name), ident in sorted(id_of.items(), key=lambda kv: int(kv[1].split("-")[1])):
         record = {"id": ident, "object": name, "type": kind}
+        if ident in english:
+            record["english"] = english[ident]
         if name in excluded_names or ident in excluded_names:
             excluded.append({**record, "reason": "out of scope by a recorded decision"})
         elif name in deferred_names or ident in deferred_names:

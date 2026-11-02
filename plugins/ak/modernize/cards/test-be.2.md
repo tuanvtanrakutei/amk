@@ -5,6 +5,21 @@
 > This card has 2 parts: `test-be.md`, `test-be.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from TRACEBACK_GATES.md -->
+> Source: TRACEBACK_GATES.md § Mode-Aware Behavior
+
+## Mode-Aware Behavior
+
+`MASTER_WORKFLOW.md` resolves three modes. Gates behave differently under each.
+
+| Mode | Gate behavior |
+|---|---|
+| **Greenfield** | Full check, normal threshold. Most HIGH findings appear here because no prior pass examined the evidence |
+| **Backfill** | Full check, HIGH threshold calibrated higher. The relevant G3 sub-check is usually a no-op because the code already exists — G3 reporting zero findings for that track is expected, not suspicious. G1 and G2 produce the value in this mode by catching documentation gaps against shipped code |
+| **Refresh** | Fast-pass on the diff since the artifact's freshness header date: evidence files modified after it, rules added since, endpoints and components added since. If the freshness header is missing, fall back to a full check |
+
+G3 respects each track's own mode. With `be_mode: Backfill, fe_mode: Greenfield`, the API sub-check fast-passes while the UI sub-check runs a full check.
+
+<!-- from TRACEBACK_GATES.md -->
 > Source: TRACEBACK_GATES.md § Cross-Gate Visibility
 
 ## Cross-Gate Visibility

@@ -228,8 +228,13 @@ Last, after G4 and after any later rerun:
 
 ```bash
 python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "<screen>" \
+  [--results <results folder>] --stamp
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "<screen>" \
   [--results <results folder>] --only test --write
 ```
+
+`--stamp` records the commit and the uncommitted files the suites just ran against. A fix made after it
+turns the results block stale and the screen's recommendation into `test rerun required`.
 
 It writes the results, rules, g4, canaries and parity blocks of `Test_Instruction/{screen}.md` from
 the result files; a result that is absent is said in its block, never guessed. Never type a count, a

@@ -70,6 +70,8 @@ ARTIFACT_FOLDERS = [
     "Bug_Reports",
 ]
 SEVERITY_ORDER = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
+# `screen-F003`, `screen_F003`: what bootstrap writes for a screen whose object name is not ASCII and which has no English name.
+ROW_ID_SEGMENT = re.compile(r"screen[-_][A-Za-z]{0,2}\d+")
 # Tokens appearing in method documents as illustrations, not as config lookups.
 DOC_EXAMPLE_TOKENS = {"PLACEHOLDER", "KEY", "SCREEN", "FIELD", "VALUE", "FILL"}
 # Per-row example tokens inside templates, e.g. {{SCREEN_1_KEY}}, {{SCREEN_2_URL}}.
@@ -101,6 +103,20 @@ class Findings:
 
 def read(path: str) -> str:
     return io.open(path, encoding="utf-8", errors="replace").read()
+
+
+def modernize_dir(given: str) -> str:
+    """The plugin's `modernize` folder, from `--plugin-dir` or from where this script lives.
+
+    The pipeline manuals are read from the installed plugin, not copied into a project, so a
+    project cites `MASTER_WORKFLOW.md` with no copy of its own: without the plugin's tree every
+    such citation was reported as dangling. The plugin root names the same tree as its
+    `modernize` folder; given as the root, the templates were not found and every key read as dead.
+    """
+    if not given:
+        return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    nested = os.path.join(given, "modernize")
+    return nested if os.path.isfile(os.path.join(nested, "docs", "MASTER_WORKFLOW.md")) else given
 
 
 def normalized_path(path: str) -> str:
@@ -426,6 +442,7 @@ def check_registry(f: Findings, docs_dir: str, registry_path: str) -> None:
     i_screen, i_key = col("screen"), col("screen_key")
     i_be, i_fe = col("status_be"), col("status_fe")
     i_prefix = col("rule_prefix")
+    i_segment = col("url_segment")
     if i_be is None or i_fe is None:
         f.add("HIGH", "registry-unparseable", where_base,
               "expected both status_be and status_fe columns; header is %s" % header)
@@ -454,6 +471,13 @@ def check_registry(f: Findings, docs_dir: str, registry_path: str) -> None:
                           "screen_key %r also appears at line %d" % (key, keys[key]))
                 else:
                     keys[key] = line_no
+        if i_segment is not None and len(cells) > i_segment:
+            segment = cells[i_segment].strip("*` ")
+            if ROW_ID_SEGMENT.fullmatch(segment):
+                f.add("LOW", "registry-url-segment-row-id", "%s:%d" % (where_base, line_no),
+                      "url_segment %r is the screen's inventory row id, not a name: a client calling the "
+                      "backend reads nothing from it. Use the screen's English name from the screen "
+                      "catalogue, the word its fe_route already carries" % segment)
         if i_prefix is not None and len(cells) > i_prefix:
             prefix = cells[i_prefix].strip("*` ")
             if prefix and prefix not in ("-", "—") and "{{" not in prefix:
@@ -584,23 +608,34 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--ak", "--queue", dest="ak", default="",
                     help="the extraction folder (AK_RUN_DIR); a citation of a document that lives there is "
                     "resolved there, not reported as dangling. Default: the AK_RUN_DIR environment variable")
-    ap.add_argument("--plugin-dir", default="", help="plugin root, to learn which config keys are consumed")
-    ap.add_argument("--source-dir", default="", help="source tree, to resolve issue citations and anchors")
+    ap.add_argument("--plugin-dir", default="",
+                    help="the plugin's `modernize` folder or the plugin root, to learn which config keys are "
+                    "consumed and where the pipeline manuals are. Default: the plugin this script belongs to")
+    ap.add_argument("--source-dir", default="",
+                    help="the project repository's root, to resolve issue citations, anchors and the config's "
+                    "relative paths. Default: the folder holding the docs directory")
     ap.add_argument("--report", default="", help="where to write the UTF-8 report (default: stdout only)")
     args = ap.parse_args(argv)
 
     docs = args.docs_dir
-    ak_dir = sd.resolve_run_dir(args.ak) or sd.run_dir_from_environment()
-    ak_root = str(ak_dir) if ak_dir is not None and ak_dir.is_dir() else ""
     if not os.path.isdir(docs):
         sys.stderr.write("cannot run: --docs-dir %s is not a directory\n" % docs)
         return 2
+    config_path = os.path.join(docs, "PROJECT_CONFIG.md")
+    plugin_dir = modernize_dir(args.plugin_dir)
+    ak_dir = sd.resolve_run_dir(args.ak) or sd.run_dir_from_environment()
+    if ak_dir is None and os.path.isfile(config_path):
+        # The project's own AK_RUN_DIR: without it every `output/...` citation of an extraction
+        # document kept outside the repository was reported as dangling.
+        value = config_value(read(config_path), "AK_RUN_DIR")
+        if not _not_applicable(value):
+            ak_dir = Path(_resolve(value, args.source_dir or os.path.dirname(os.path.abspath(docs))))
+    ak_root = str(ak_dir) if ak_dir is not None and ak_dir.is_dir() else ""
 
     f = Findings()
     ignored_paths = {args.report} if args.report else set()
-    config_path = os.path.join(docs, "PROJECT_CONFIG.md")
     if os.path.isfile(config_path):
-        check_config(f, docs, args.plugin_dir, config_path, ignored_paths)
+        check_config(f, docs, plugin_dir, config_path, ignored_paths)
     else:
         f.add("HIGH", "missing-config", "PROJECT_CONFIG.md",
               "not found in the docs directory; every stage reads it")
@@ -609,7 +644,7 @@ def main(argv: list[str]) -> int:
     check_dangling_doc_refs(
         f,
         docs,
-        [args.source_dir, os.path.dirname(os.path.abspath(docs)), args.plugin_dir, ak_root],
+        [args.source_dir, os.path.dirname(os.path.abspath(docs)), plugin_dir, ak_root],
         ignored_paths,
     )
     check_layout(f, docs)

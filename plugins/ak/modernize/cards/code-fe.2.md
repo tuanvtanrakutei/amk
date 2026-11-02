@@ -5,6 +5,19 @@
 > This card has 2 parts: `code-fe.md`, `code-fe.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from TRACEBACK_GATES.md -->
+> Source: TRACEBACK_GATES.md § Cross-Gate Visibility
+
+## Cross-Gate Visibility
+
+Every gate writes to `Known_Issues.md` with `type: traceability`. Later gates read those rows during their own pre-check, which the pre-flight issue-log grep already covers.
+
+- G2 reads G1 findings. If G1 deferred an evidence item as MEDIUM, G2 still attempts to map the rules that item might hold — and upgrades to HIGH if a calculation rule turns up inside.
+- G3 reads G1 and G2 findings to build a cumulative picture across both tracks.
+- The reviewer reads all of them; Stage 5 is the canonical confirmation point.
+
+An item missed at G1 therefore resurfaces at G2 as an unmapped-rule risk and at review as an implementation-risk question. It cannot quietly disappear.
+
+<!-- from TRACEBACK_GATES.md -->
 > Source: TRACEBACK_GATES.md § What Gates Do Not Do
 
 ## What Gates Do Not Do
