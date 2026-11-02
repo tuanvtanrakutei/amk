@@ -3,7 +3,7 @@
 
     python3 screen_rule_tests.py (--ak <dir> --screen <name> | --plan <screen plan> | --rules BR-A,BR-B)
         --junit <result file or folder> [--tests <test source folder or file> ...]
-        [--coverage-map Test_Instruction/<screen>.md] [--waive "BR-X=reason;by=NAME;on=YYYY-MM-DD"] [--out RULE_TESTS.json]
+        [--coverage-map <the screen's test instruction>] [--waive "BR-X=reason;by=NAME;on=YYYY-MM-DD"] [--out RULE_TESTS.json]
 
 A coverage map that says "BR-014 is proved by test X" is a claim. This script reads the claim
 against the runner's own result files and gives each rule one state:
@@ -332,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ak", "--queue", dest="ak", type=Path)
     ap.add_argument("--screen")
     ap.add_argument("--rules")
-    ap.add_argument("--plan", type=Path, help="Screen_plans/<screen>.md: the rules are the ids its mapping rows carry")
+    ap.add_argument("--plan", type=Path, help="the screen's plan (Screen_plans/<screen>.md, or screens/<key>/contract.md): the rules are the ids its mapping rows carry")
     ap.add_argument("--junit", type=Path, nargs="+", required=True)
     ap.add_argument("--tests", type=Path, nargs="+",
                     help="test source folders or files (several allowed, e.g. the backend tests and the end-to-end spec)")

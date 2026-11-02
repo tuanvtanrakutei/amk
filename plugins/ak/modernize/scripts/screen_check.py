@@ -39,6 +39,9 @@ relative to the file:
     }]
   }
 
+These paths are the project's to name: `docs/screens/<key>/contract.md`, `tests.md` and `evidence/` (the
+results folder) in the new layout (`screen_paths.py`).
+
 A suite is a test command run from the suite's `root`. A `preset` fills the rest; any field may be
 given instead or as well:
 

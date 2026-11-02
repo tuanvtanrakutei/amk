@@ -302,6 +302,21 @@ def test_frozen_backend_flag_needs_every_screen_of_the_group(tmp_path):
 # ------------------------------------------------------------------ envelope
 
 
+def test_a_screen_with_old_layout_files_keeps_writing_them(tmp_path):
+    repo, docs = make_project(tmp_path)
+    (docs / "Coding_Records").mkdir()
+    (docs / "Coding_Records" / ("%s.md" % ENTRY)).write_text("# record\n", encoding="utf-8", newline="\n")
+    plan(repo, docs, ",".join([ENTRY, LIST]))
+    writes = envelope(repo, "orders")["write_paths"]
+    base = (repo / "docs").resolve().as_posix()
+    for expected in ("Screen_plans/%s.md" % ENTRY, "Coding_Records/%s.md" % ENTRY, "Test_Instruction/%s.md" % ENTRY,
+                     "Test_Instruction/order-entry/", "Code_Review/%s.md" % ENTRY, "Code_Review/%s.history.md" % ENTRY,
+                     "Final_Acceptance/%s.md" % ENTRY, "Bug_Reports/%s.md" % ENTRY):
+        assert "%s/%s" % (base, expected) in writes
+    assert not any("/screens/order-entry/" in w for w in writes)
+    assert "%s/screens/order-list/contract.md" % base in writes     # the other screen has no file: the new layout
+
+
 def test_envelope_content(tmp_path):
     repo, docs = make_project(tmp_path)
     batch = plan(repo, docs, ",".join([ENTRY, LIST, STOCK]))
@@ -321,11 +336,11 @@ def test_envelope_content(tmp_path):
 
     writes = env["write_paths"]
     for screen, key in ((ENTRY, "order-entry"), (LIST, "order-list")):
-        for expected in ("Screen_plans/%s.md" % screen, "Coding_Records/%s.md" % screen,
-                         "Test_Instruction/%s.md" % screen, "Test_Instruction/%s/" % key,
-                         "Code_Review/%s.md" % screen, "Code_Review/%s.history.md" % screen,
-                         "Final_Acceptance/%s.md" % screen, "Bug_Reports/%s.md" % screen):
-            assert "%s/%s" % (base, expected) in writes
+        # a screen with no file in either layout is a new screen: the new layout (A140)
+        for expected in ("contract.md", "tests.md", "evidence/", "code-review.md", "code-review.history.md",
+                         "owner-review.md", "owner-review.json", "assets/"):
+            assert "%s/screens/%s/%s" % (base, key, expected) in writes
+        assert not any("Screen_plans" in w or "Final_Acceptance" in w for w in writes)
         assert "%s/backend/.api/%s/" % (root, key) in writes
     assert "%s/backend/app/orders/" % root in writes
     assert "%s/frontend/src/pages/orders/" % root in writes and "%s/frontend/src/api/orders/" % root in writes

@@ -5,8 +5,10 @@ Many legacy screens are twins: the same screen over another table. Stage 2 write
 evidence on the strongest model, and for a twin most of that plan is the twin's with the names
 changed. This script makes that copy, mechanically:
 
-  1. reads both screens' rows of `Screens_Registry.md` and the twin's `Screen_plans/<twin>.md`;
-  2. writes `Screen_plans/<screen>.md`, the twin's text with the twin's registry identifiers
+  1. reads both screens' rows of `Screens_Registry.md` and the twin's plan (`Screen_plans/<twin>.md`,
+     or `screens/<twin key>/contract.md` in the new layout);
+  2. writes the screen's plan (`Screen_plans/<screen>.md`, or `screens/<screen key>/contract.md`: the
+     layout is `screen_paths.py`'s to say), the twin's text with the twin's registry identifiers
      (screen name, screen_key, url_segment, fe_route, and module_prefix when it differs) replaced
      by the new screen's, and every `--map OLD=NEW` applied. Exact strings only - no regex, no
      guessing at words. Longer strings go first and the text is read once, so a string that holds
@@ -35,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import screen_paths as sp  # noqa: E402  (a sibling script: where each artifact of a screen lives)
 import screen_record as sr  # noqa: E402
 
 MARKER_PREFIX = "<!-- ak:twin-draft"
@@ -172,8 +175,8 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     twin, new = find_row(rows, args.twin, "twin"), find_row(rows, args.screen, "screen")
     if twin["screen_key"] == new["screen_key"]:
         raise sr.Problem("the twin and the screen are the same screen")
-    source = docs / "Screen_plans" / f"{twin['screen']}.md"
-    target = docs / "Screen_plans" / f"{new['screen']}.md"
+    source = sp.artifact(docs, twin["screen"], twin["screen_key"], "contract")
+    target = sp.artifact(docs, new["screen"], new["screen_key"], "contract")
     if not source.is_file():
         raise sr.Problem(f"the twin's plan {source} does not exist")
     if target.exists() and not args.force:
