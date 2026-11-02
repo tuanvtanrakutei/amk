@@ -12,6 +12,105 @@ that it should now work.
 
 ## Open
 
+### A138 - the tables a script parses are markdown, and every parse is a guess at their shape
+
+**Proposed 2026-11-02 with the user; not started.** Measured on a live project's docs folder: the test
+evidence is already JSON (270 files: results, canaries, parity cases, the sign-off record), and the
+markdown is about 340 KB, nearly all of it read by agents, not people. Three files are tables a script
+parses with regular expressions: `Screens_Registry.md`, `Known_Issues.md` (with its archive) and
+`External_Dependencies.md`. Most of `validate_docs`' checks exist because those parses broke: an issue row
+with nine columns instead of ten, a legend table taken for the registry's header.
+
+Proposal:
+
+- Those three become JSON, the source of truth, with a schema. A markdown view is generated only where a
+  person reads it, as the extraction's registers and `review_queue.json` already work (A128).
+- The documents that hold reasoning stay markdown: screen plans, coding records, test instructions, code
+  reviews. JSON does not save tokens there: it repeats every key, and prose inside a string is harder to
+  edit. Their structured parts are already `ak:facts` blocks generated from JSON; what saves tokens is
+  reading less prose, not changing its format.
+- `PROJECT_CONFIG.md` stays markdown: a person writes it once at bootstrap.
+
+Needs: one reader and writer module per table, every script that parses them moved to it, a migration that
+writes the JSON from an existing project's markdown, and both formats readable for one minor release.
+
+### A137 - the owner was asked six times during one screen, and answered one of them without looking
+
+**Decided with the user 2026-11-02; not started.** On the run A136 describes, the owner was asked six
+question sets while the screen was being built: the look and business questions before 3b, the parity
+differences at 4a (two more rounds to explain the first), a print size at 4b, the UI sign-off, and the
+acceptance. The sign-off was answered `accepted` without the sheet being opened. The acceptance page
+listed no owner decisions, and the project's review queue page had not been regenerated for a week. A
+question asked in the middle of other work gets a fast answer, not a considered one.
+
+**Decided:**
+
+1. **No owner question during a stage.** The owner is involved twice:
+   - **Before a run**, once per kind of screen, through `owner-review`. These are the decisions whose wrong
+     default would rerun 3a to 5, such as the write and validation rules of the first entry screen.
+   - **After Stage 5**, once per screen: the owner review below.
+
+   Every other question becomes an open item. The agent applies a stated default, records it, and goes on.
+   A permission to run an action with an effect (capturing from the legacy runtime, starting the stack) is
+   granted once in `PROJECT_CONFIG.md`, not asked per screen. A blocker with no safe default stops that
+   screen only; the run goes on with the next one, as a group agent already does.
+2. **The UI sign-off and Stage 6 become one owner review, after Stage 5.** Stage 6 is no longer a stage of
+   its own. Stage 5 reviews the code without the look settled. A look change the owner asks for goes back to
+   3b and 4b as one batch, followed by a re-review of the diff only.
+3. **The review lives in the project's docs folder**, one file per screen, beside the screen's other
+   artifacts. Two other places were ruled out. The extraction workspace is outside the repository, and an
+   acceptance belongs with the version of the code it accepted. `.ak/` is ignored scratch.
+4. **One file per screen**, plus a generated index of the screens waiting on the owner.
+5. **The owner answers in the file.** A script reads the answers back.
+6. **Business first.** An owner who is asked a question before knowing what the screen is for cannot answer
+   it. The page opens with what the screen does, and every question is asked in those terms, with an example.
+
+**Design** (to settle while building):
+
+- **Source:** `Owner_Review/{screen}.review.json`. It holds:
+  - every default applied: the question, the default, what happens if it is wrong, the cost of changing it
+    later (the stages that rerun), and the evidence ids;
+  - every difference from the legacy: its kind and its cause in one plain sentence, for an order difference
+    "same rows, other order";
+  - the UI states: file and sha256;
+  - the recommendation `screen_record.py` computes;
+  - the owner's answers, by whom and when, and the sha256 of the page they answered.
+- **View:** `Owner_Review/{screen}.md`, generated from the source and regenerated without losing answers.
+  Sections:
+  0. What the screen does: who uses it, when in the work, what it shows, where its data comes from, what it
+     prints. The text is generated from the extraction (the Phase 2 purpose, the Phase 4 workflow, the screen
+     catalogue). A Mermaid flow is generated deterministically from the same registers, with no model and no
+     installed skill. A system-wide flow drawn once with an installed diagram skill (A131 offers it) is
+     linked from here.
+  1. The recommendation, in one line.
+  2. The defaults applied, one row each, with the owner's answer cell.
+  3. The look: each state's picture beside the legacy screen.
+  4. The differences from the legacy, in plain words with their cause.
+  5. Tests and open issues, one line each.
+  6. The final answer: accept, or a list of changes.
+- **Pictures** are links, not base64. The new screen's pictures are the committed e2e baselines. The legacy
+  screenshot is copied into `Owner_Review/assets/{screen_key}/`, because the extraction's `input/` sits
+  outside the repository on most projects.
+- **It replaces** `Final_Acceptance/{screen}.md`, the sign-off sheets under `.ak/ui-signoff/`, the hashes
+  of `ui-signoff.json` (moved into the review source), and the parent's look, parity and sign-off
+  questions. `Review_Queue.md` lists the screens waiting and links each page.
+- **Under one folder per screen** (A133), the files are `screens/{screen_key}/review.md` and `review.json`,
+  and Stage 5's file is renamed so the two do not collide.
+
+It closes A136's open items 2, 3 and 4.
+
+**Migration:** a screen already accepted keeps its `Final_Acceptance` page, and new screens use the new
+file. Nothing already accepted is reviewed again.
+
+**Tests:**
+
+- The answers survive a regeneration.
+- An answer given on an older view is refused (sha256 mismatch).
+- Every default carries a cost.
+- The recommendation matches `screen_record`.
+- The view renders with relative image links.
+- The index lists exactly the screens waiting.
+
 ### A136 - the second screen run on 2.30.0: what the log found, and what turned out not to be a kit defect
 
 **Found 2026-11-02, the third list screen of a live project (the food twin of a verified one).** The run kept
