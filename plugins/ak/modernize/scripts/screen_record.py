@@ -580,7 +580,9 @@ def check_baselines(docs: Path, repo: Path | None, entry: dict[str, Any]) -> dic
 def read_ui(docs: Path, screen: str, key: str, repo: Path | None) -> dict[str, Any] | None:
     """The latest UI round: from the screen's UI state record when it exists, else the section 4.6 table.
 
-    Adds `baselines`: the committed-baseline check of the latest round when that round is accepted."""
+    Adds `source` (`ui-states` or `ui-signoff`) and `baselines`: the committed-baseline check of the latest round.
+    A round in `ui-states.json` is checked whatever its decision: the tester writes it without one, and the owner
+    decides the look in the owner review. A round in `ui-signoff.json` is checked only when it is accepted."""
     path = ui_path(docs, screen, key)
     if not path.is_file():
         ui = read_ui_table(docs, screen, key)
@@ -594,8 +596,8 @@ def read_ui(docs: Path, screen: str, key: str, repo: Path | None) -> dict[str, A
         return None
     last = data[-1]
     ui: dict[str, Any] = {"round": plain(str(last.get("round", ""))), "decision": plain(str(last.get("decision", ""))),
-                          "by": plain(str(last.get("by", "")))}
-    if ui["decision"].lower() == "accepted":
+                          "by": plain(str(last.get("by", ""))), "source": "ui-states" if path.name == "ui-states.json" else "ui-signoff"}
+    if ui["source"] == "ui-states" or ui["decision"].lower() == "accepted":
         ui["baselines"] = check_baselines(docs, repo, last)
     else:
         ui["baselines"] = {"state": "not measured", "checked": 0, "differ": [], "why": f"round {ui['round'] or '-'} is not accepted"}
@@ -713,6 +715,14 @@ def review_name(f: dict[str, Any]) -> str:
     return show(sp.artifact(f["docs"], f["screen"], f["key"], "code-review"), f["docs"])
 
 
+def parity_pending(facts: dict[str, Any]) -> int:
+    """How many parity cases differ and wait for the owner (`differs-proposed`), from parity.json."""
+    p = facts["results"]["parity"]
+    counts = p["data"].get("counts") if p and isinstance(p["data"].get("counts"), dict) else {}
+    value = counts.get("differs-proposed", 0)
+    return value if isinstance(value, int) and value > 0 else 0
+
+
 def recommend(facts: dict[str, Any]) -> tuple[str, str]:
     review = facts["review"]
     if review is None:
@@ -731,8 +741,11 @@ def recommend(facts: dict[str, Any]) -> tuple[str, str]:
     if re.match(r"(changes requested|blocked)", verdict):
         why.append(f"the review verdict is `{review['verdict']}`")
     ui = facts["ui"]
-    if ui and ui["decision"].lower() == "accepted" and ui.get("baselines", {}).get("state") == "mismatch":
-        why.append("committed baselines differ from the accepted ones")
+    if ui and ui.get("baselines", {}).get("state") == "mismatch":
+        if ui.get("source") == "ui-states":
+            why.append("committed baselines differ from the latest round's")
+        elif ui["decision"].lower() == "accepted":
+            why.append("committed baselines differ from the accepted ones")
     if why:
         return "fix required", "; ".join(why)
     evidence = facts["evidence"]
@@ -745,7 +758,8 @@ def recommend(facts: dict[str, Any]) -> tuple[str, str]:
     if isinstance(decisions, dict) and decisions.get("blocking"):
         why.append(many(len(decisions["blocking"]), "blocking decision"))
     ui = facts["ui"]
-    if started(facts["row"].get("status_fe", "")) and (ui is None or ui["decision"].lower() != "accepted"):
+    decided_later = bool(ui) and ui.get("source") == "ui-states"   # the owner review decides the look
+    if started(facts["row"].get("status_fe", "")) and not decided_later and (ui is None or ui["decision"].lower() != "accepted"):
         why.append("the latest UI round is not accepted" if ui else "no UI round is signed off")
     if why:
         return "business decision required", "; ".join(why)
@@ -757,11 +771,15 @@ def recommend(facts: dict[str, Any]) -> tuple[str, str]:
         why.append(many(other, "open finding of another severity", "open findings of another severity"))
     if g4["MEDIUM"] or g4["LOW"]:
         why.append(f"{g4['MEDIUM']} MEDIUM and {g4['LOW']} LOW G4 findings")
+    pending = parity_pending(facts)
+    if pending:
+        why.append(many(pending, "parity difference waits", "parity differences wait") + " for the owner review")
     if isinstance(decisions, dict) and decisions.get("defaults"):
         why.append(many(len(decisions["defaults"]), "default the screen proceeds on", "defaults the screen proceeds on"))
+    look = ["the look is decided in the owner review"] if decided_later else []
     if why:
-        return "approve with follow-ups", "; ".join(why)
-    return "approve", "no open finding, no G4 finding, no default, every suite passed"
+        return "approve with follow-ups", "; ".join(why + look)
+    return "approve", "; ".join(["no open finding, no G4 finding, no default, every suite passed"] + look)
 
 
 # ---------------------------------------------------------------- the blocks
@@ -943,14 +961,18 @@ def block_parity(f: dict[str, Any]) -> list[str]:
     d = p["data"]
     counts = d.get("counts") if isinstance(d.get("counts"), dict) else {}
     same, differs, accepted, missing = (counts.get(k, 0) for k in ("same", "differs", "differs-approved", "missing"))
+    waiting = counts.get("differs-proposed", 0) if isinstance(counts.get("differs-proposed", 0), int) else 0
     body = [f"Verdict: {d.get('verdict') or 'none'}.", ""]
-    body += table(["Compared", "Same", "Differ", "Accepted", "Missing"], [[same + differs + accepted, same, differs, accepted, missing]])
+    body += table(["Compared", "Same", "Differ", "Accepted", "Missing"], [[same + differs + accepted + waiting, same, differs, accepted, missing]])
+    if waiting:
+        body += ["", f"Waiting for the owner review: {waiting} (counted in Compared, not in Differ or Accepted)."]
     fresh = d.get("freshInputs")
     if isinstance(fresh, dict) and ("counted" in fresh or "required" in fresh):
         body += ["", f"Fresh inputs: {fresh.get('counted', 0)} counted, {fresh.get('required', 0)} required."]
     for problem in d.get("problems") or []:
         body.append(f"- Problem: {one_line(problem)}")
-    odd = [f"- {c.get('state')}: {c.get('id')}" for c in d.get("cases") or [] if isinstance(c, dict) and c.get("state") not in (None, "same")]
+    odd = [f"- {c.get('state')}: {c.get('id')}" + (f" ({c['proposedDifference']})" if c.get("state") == "differs-proposed" and c.get("proposedDifference") else "")
+           for c in d.get("cases") or [] if isinstance(c, dict) and c.get("state") not in (None, "same")]
     if odd:
         body += [""] + capped(odd)
     return header(p["file"]) + body
@@ -991,14 +1013,17 @@ def block_acceptance(f: dict[str, Any]) -> list[str]:
     counts = g4_counts(f)
     body += ["", ("G4 findings: " + severity_line(counts) + ".") if counts is not None else f"G4: not measured: no g4.json in {f['where']}"]
     ui = f["ui"]
+    later = bool(ui) and ui.get("source") == "ui-states" and not ui["decision"]
+    which = "latest" if later else "accepted"
     body += ["", "### UI sign-off", "",
-             f"Round {ui['round'] or '-'}: {ui['decision'] or 'pending'} (by {ui['by'] or '-'})." if ui else "no round"]
+             (f"Round {ui['round'] or '-'}: recorded by the tester; the look is decided in the owner review." if later
+              else f"Round {ui['round'] or '-'}: {ui['decision'] or 'pending'} (by {ui['by'] or '-'}).") if ui else "no round"]
     if ui:
         base = ui.get("baselines") or {"state": "not measured", "why": "not read"}
         if base["state"] == "match":
-            body += ["", f"Committed baselines: the {many(base['checked'], 'state')} of the accepted round match what git HEAD holds."]
+            body += ["", f"Committed baselines: the {many(base['checked'], 'state')} of the {which} round match what git HEAD holds."]
         elif base["state"] == "mismatch":
-            body += ["", "Committed baselines differ from the accepted ones:", ""] + [f"- {d}" for d in base["differ"]]
+            body += ["", "Committed baselines differ from the latest round's:" if later else "Committed baselines differ from the accepted ones:", ""] + [f"- {d}" for d in base["differ"]]
         else:
             body += ["", f"Committed baselines: not measured: {base['why']}"]
     else:

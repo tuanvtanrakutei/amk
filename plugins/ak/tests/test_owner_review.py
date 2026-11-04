@@ -211,6 +211,74 @@ def test_a_screen_in_the_stage_layout_gets_its_page_there(tmp_path):
     assert (docs / "Final_Acceptance" / f"{SCREEN}.review.json").is_file()
 
 
+def proposing_cases(docs: Path) -> Path:
+    """A parity case file of the screen's evidence folder: two cases propose D-ROWS, one proposes another, one is plain."""
+    evidence = docs / "screens" / KEY / "evidence"
+    path = evidence / "parity" / "cases.json"
+    path.parent.mkdir()
+    cases = [{"id": "P01", "legacy": "a.old", "new": "a.new", "proposedDifference": "D-ROWS"},
+             {"id": "P02", "legacy": "b.old", "new": "b.new", "proposedDifference": "D-ROWS"},
+             {"id": "P03", "legacy": "c.old", "new": "c.new", "proposedDifference": "D-OTHER"},
+             {"id": "P04", "legacy": "d.old", "new": "d.new"}]
+    path.write_text(json.dumps({"cases": cases}, indent=2) + "\n", encoding="utf-8", newline="\n")
+    # the parity result repeats the proposal, and is not a case file
+    (evidence / "parity.json").write_text(json.dumps({"verdict": "PARITY PENDING", "cases": [
+        {"id": "P01", "state": "differs-proposed", "proposedDifference": "D-ROWS"}]}), encoding="utf-8")
+    return path
+
+
+def read_back(docs: Path, capsys) -> str:
+    assert orv.main(["read", "--docs", str(docs), "--screen", SCREEN, "--by", "Pat Owner", "--date", "2026-11-02"]) == 0
+    return capsys.readouterr().out
+
+
+def test_accepting_a_difference_sets_approved_difference_on_the_cases_that_proposed_it(tmp_path, capsys):
+    docs, ak = project(tmp_path)
+    record(docs, "D-ROWS", kind="difference")
+    cases = proposing_cases(docs)
+    write(docs, ak)
+    answer(docs, **{"D-ROWS": "ok", "FINAL": "accept"})
+    capsys.readouterr()
+
+    out = read_back(docs, capsys)
+    text = cases.read_text(encoding="utf-8")
+    by_id = {c["id"]: c for c in json.loads(text)["cases"]}
+    assert by_id["P01"]["approvedDifference"] == "D-ROWS: accepted by Pat Owner, 2026-11-02"
+    assert by_id["P02"]["approvedDifference"] == by_id["P01"]["approvedDifference"]
+    assert "approvedDifference" not in by_id["P03"] and "approvedDifference" not in by_id["P04"]
+    assert by_id["P03"]["proposedDifference"] == "D-OTHER"
+    assert text.endswith("}\n") and '\n  "cases": [' in text and "\r" not in text   # 2-space JSON, LF
+    assert str(cases) in out and "run parity and G4 again" in out
+    assert "approvedDifference" not in (docs / "screens" / KEY / "evidence" / "parity.json").read_text(encoding="utf-8")
+
+
+def test_changing_a_difference_leaves_the_cases_and_says_the_code_must_change(tmp_path, capsys):
+    docs, ak = project(tmp_path)
+    record(docs, "D-ROWS", kind="difference")
+    cases = proposing_cases(docs)
+    before = cases.read_bytes()
+    write(docs, ak)
+    answer(docs, **{"D-ROWS": "change: sort by code", "FINAL": "accept"})
+    capsys.readouterr()
+
+    out = read_back(docs, capsys)
+    assert cases.read_bytes() == before
+    assert "the code must change" in out and "approvedDifference" not in out.replace("approvedDifference set", "")
+
+
+def test_a_decision_that_is_not_a_difference_touches_no_case_file(tmp_path, capsys):
+    docs, ak = project(tmp_path)
+    record(docs, "D-ROWS")      # kind default
+    cases = proposing_cases(docs)
+    before = cases.read_bytes()
+    write(docs, ak)
+    answer(docs, **{"D-ROWS": "ok", "FINAL": "accept"})
+    capsys.readouterr()
+
+    read_back(docs, capsys)
+    assert cases.read_bytes() == before
+
+
 def test_the_command_line_runs(tmp_path):
     docs, ak = project(tmp_path)
     done = subprocess.run([sys.executable, str(SCRIPTS / "owner_review.py"), "write", "--docs", str(docs), "--screen", SCREEN,

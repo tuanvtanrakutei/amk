@@ -1155,3 +1155,92 @@ def test_new_layout_ui_record_is_ui_states_json(tmp_path):
     dump(docs / "screens" / KEY / "evidence" / "ui-states.json", [{"round": "1", "decision": "rejected", "by": "A Person"}])
     _, summary, _, _ = run(docs, "--only", "accept")
     assert summary["ui_round"]["round"] == "1" and summary["ui_round"]["decision"] == "rejected"
+
+
+def ui_states_round(files: dict[str, bytes], **extra) -> dict:
+    """A round as 4b writes it into ui-states.json: states and files, no decision."""
+    one = round_of(files, **extra)
+    for key in ("decision", "by", "date"):
+        one.pop(key, None)
+    return one
+
+
+def test_a_ui_states_round_needs_no_decision_and_the_reason_says_the_owner_review_decides(tmp_path):
+    docs = make_new(tmp_path)
+    repo = shot_repo(tmp_path, SHOTS)
+    dump(docs / "screens" / KEY / "evidence" / "ui-states.json", [ui_states_round(SHOTS)])
+    _, summary, _, err = run(docs, "--only", "accept", "--repo", str(repo))
+    assert summary["recommendation"]["value"].startswith("approve"), err
+    assert "the look is decided in the owner review" in summary["recommendation"]["rule"]
+    assert summary["ui_round"]["decision"] == "" and summary["ui_round"]["source"] == "ui-states"
+    assert summary["ui_round"]["baselines"]["state"] == "match" and summary["ui_round"]["baselines"]["checked"] == 2
+
+
+def test_a_ui_states_round_is_checked_against_head_whatever_its_decision(tmp_path):
+    docs = make_new(tmp_path)
+    repo = shot_repo(tmp_path, {**SHOTS, "empty-chromium-linux.png": b"\x89PNGchanged-after-the-round"})
+    dump(docs / "screens" / KEY / "evidence" / "ui-states.json", [ui_states_round(SHOTS)])
+    _, summary, _, _ = run(docs, "--only", "accept", "--repo", str(repo))
+    assert summary["ui_round"]["baselines"]["differ"] == ["empty: committed file differs"]
+    assert summary["recommendation"] == {"value": "fix required", "rule": "committed baselines differ from the latest round's"}
+
+
+def test_a_ui_states_round_that_carries_a_rejected_decision_is_still_checked(tmp_path):
+    docs = make_new(tmp_path)
+    repo = shot_repo(tmp_path, {"loaded-chromium-linux.png": SHOTS["loaded-chromium-linux.png"]})
+    dump(docs / "screens" / KEY / "evidence" / "ui-states.json", [round_of(SHOTS, decision="rejected")])
+    _, summary, _, _ = run(docs, "--only", "accept", "--repo", str(repo))
+    assert summary["ui_round"]["baselines"]["differ"] == ["empty: no committed baseline"]
+    assert summary["recommendation"]["value"] == "fix required"
+
+
+def test_the_old_ui_signoff_record_still_needs_an_accepted_round(tmp_path):
+    docs = make(tmp_path)
+    repo = shot_repo(tmp_path, SHOTS)
+    signoff_json(docs, [round_of(SHOTS, decision="")])
+    _, summary, *_ = write(docs, "--repo", str(repo))
+    assert summary["ui_round"]["source"] == "ui-signoff" and summary["ui_round"]["baselines"]["state"] == "not measured"
+    assert summary["recommendation"] == {"value": "business decision required", "rule": "the latest UI round is not accepted"}
+
+
+def test_the_acceptance_block_says_a_ui_states_round_waits_for_the_owner_review(tmp_path):
+    docs = make_new(tmp_path)
+    repo = shot_repo(tmp_path, SHOTS)
+    dump(docs / "screens" / KEY / "evidence" / "ui-states.json", [ui_states_round(SHOTS)])
+    assert run(docs, "--only", "accept", "--repo", str(repo), mode="--write")[0] == 0
+    text = block((docs / "screens" / KEY / "owner-review.md").read_text(encoding="utf-8"), "acceptance")
+    assert "the look is decided in the owner review" in text
+    assert "Committed baselines: the 2 states of the latest round match what git HEAD holds." in text
+
+
+PENDING_PARITY = {"verdict": "PARITY PENDING", "problems": [],
+                  "counts": {"same": 2, "differs": 0, "differs-approved": 0, "differs-proposed": 1, "missing": 0},
+                  "cases": [{"id": "c1", "state": "same"}, {"id": "c2", "state": "same"},
+                            {"id": "c3", "state": "differs-proposed", "proposedDifference": "D-pending-1"}]}
+PENDING_G4 = {"screen": SCREEN, "findings": [
+    {"gate": "G4", "severity": "MEDIUM", "text": "parity case c3 differs and decision D-pending-1 is waiting for the owner review"}],
+    "read": {"parity": True, "ruleTests": True, "canaries": 1}}
+
+
+def test_a_pending_parity_is_a_block_and_not_more_than_a_medium_g4_in_the_recommendation(tmp_path):
+    docs = make(tmp_path, g4=PENDING_G4)
+    dump(docs / "Test_Instruction" / KEY / "parity.json", PENDING_PARITY)
+    sign_off(docs, "accepted")
+    code, summary, _, err = write(docs)
+    assert code == 0, err
+    parity = block(read(docs, "Test_Instruction"), "parity")
+    assert "Verdict: PARITY PENDING" in parity and "| 3 | 2 | 0 | 0 | 0 |" in parity
+    assert "Waiting for the owner review: 1" in parity and "- differs-proposed: c3 (D-pending-1)" in parity
+    assert summary["parity"]["verdict"] == "PARITY PENDING"
+    assert summary["recommendation"]["value"] == "approve with follow-ups"
+    assert "1 MEDIUM and 0 LOW G4 findings" in summary["recommendation"]["rule"]
+    assert "1 parity difference waits for the owner review" in summary["recommendation"]["rule"]
+
+
+def test_a_pending_parity_alone_is_a_follow_up_even_without_a_g4_finding(tmp_path):
+    docs = make(tmp_path, g4={"screen": SCREEN, "findings": [], "read": {"parity": True, "ruleTests": True, "canaries": 1}})
+    dump(docs / "Test_Instruction" / KEY / "parity.json", PENDING_PARITY)
+    sign_off(docs, "accepted")
+    _, summary, *_ = write(docs)
+    assert summary["recommendation"]["value"] == "approve with follow-ups"
+    assert summary["recommendation"]["rule"] == "1 parity difference waits for the owner review"

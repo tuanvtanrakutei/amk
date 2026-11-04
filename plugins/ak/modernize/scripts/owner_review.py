@@ -32,7 +32,10 @@ records the sha256 of the page as written, without its answer block.
 page from the one the sources describe, which is the failure this script exists to prevent. Otherwise it
 applies the answers:
   - a decision answered `ok` is accepted, and one answered `change: <text>` is changed, through
-    `adr.py answer`;
+    `adr.py answer`; an accepted decision of kind `difference` also sets `approvedDifference` on every
+    parity case whose `proposedDifference` is that id (in the case files of the screen's evidence
+    folder), and says that parity and G4 must be run again; a changed one leaves the cases as they
+    are and says that the code must change;
   - an errata row answered `agree` or `disagree` becomes `accepted` or `rejected`;
   - `FINAL: accept` or `FINAL: changes: <text>` goes into `owner-review.json`, with who and when.
 A blank answer is left as it is, and a missing FINAL is exit 1.
@@ -312,6 +315,40 @@ def run_adr(docs: Path, ident: str, value: str, by: str, date: str) -> None:
         raise Refused(f"{ident}: adr.py answer refused: {(done.stderr or done.stdout).strip()}")
 
 
+def case_files(evidence: Path | None, ident: str) -> list[Path]:
+    """The parity case files of the evidence folder with a case that proposes `ident`.
+
+    A case file is a JSON object with a `cases` list and no `verdict`; the parity result, which has both and
+    repeats `proposedDifference`, is not one."""
+    found = []
+    for path in sorted(evidence.rglob("*.json")) if evidence is not None and evidence.is_dir() else []:
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(doc, dict) and "verdict" not in doc and isinstance(doc.get("cases"), list) and any(
+                isinstance(c, dict) and c.get("proposedDifference") == ident for c in doc["cases"]):
+            found.append(path)
+    return found
+
+
+def accept_difference(evidence: Path | None, ident: str, by: str, date: str) -> list[Path]:
+    """Set `approvedDifference` on every case that proposes `ident`; the files changed."""
+    changed = []
+    for path in case_files(evidence, ident):
+        text = path.read_text(encoding="utf-8-sig")
+        doc = json.loads(text)
+        for case in doc["cases"]:
+            if isinstance(case, dict) and case.get("proposedDifference") == ident:
+                case["approvedDifference"] = f"{ident}: accepted by {by}, {date}"
+        indent = re.search(r"^( +)\S", text, re.M)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(doc, f, ensure_ascii=False, indent=len(indent.group(1)) if indent else 2)
+            f.write("\n")
+        changed.append(path)
+    return changed
+
+
 def cmd_read(args: argparse.Namespace) -> int:
     docs = Path(args.docs)
     key = sr.registry_row(docs, args.screen)["screen_key"]
@@ -335,6 +372,9 @@ def cmd_read(args: argparse.Namespace) -> int:
     rows = (errata.get("errata", []) if isinstance(errata, dict) else errata) if errata is not None else []
     by_id = {r.get("id"): r for r in rows if isinstance(r, dict)}
     applied = []
+    kinds = {e.get("id"): e.get("kind") for e in load_register(docs, key)}
+    evidence = sp.artifact(docs, args.screen, key, "evidence")
+    notes: list[str] = []
     for ident, value in answers.items():
         if ident in by_id:
             if value.lower() not in ("agree", "disagree"):
@@ -342,12 +382,21 @@ def cmd_read(args: argparse.Namespace) -> int:
             by_id[ident].update({"state": "accepted" if value.lower() == "agree" else "rejected", "decided_by": args.by, "date": date})
         else:
             run_adr(docs, ident, value, args.by, date)
+            if kinds.get(ident) == "difference":
+                if value.lower() == "ok":
+                    files = accept_difference(evidence, ident, args.by, date)
+                    shown = ", ".join(str(p) for p in files) or "none (no case file proposes it)"
+                    notes.append(f"{ident}: approvedDifference set in {shown}; run parity and G4 again")
+                else:
+                    notes.append(f"{ident}: answered change, the cases are left as they are; the code must change")
         applied.append(ident)
     if errata is not None and any(i in by_id for i in applied):
         write_record(errata_path, errata)
     record.update({"final": final, "by": args.by, "date": date, "answered": sorted(applied)})
     write_record(record_path, record)
     print(f"read {len(applied)} answers and FINAL: {final}")
+    for note in notes:
+        print(note)
     return 0
 
 
