@@ -28,6 +28,9 @@ Rules (each one is a line of `MASTER_WORKFLOW.md`, nothing here is a judgement):
      guessed. Inside a group the screens run by registry `priority`, then registry row order.
   4. `backend_contract_frozen` is true for a group only when every screen of it is in
      `--frozen-backend`.
+  5. A group stops after Stage 4b. `batch.json`'s `after_group` lists what follows, run by the
+     parent: `5` (a fresh reviewer), then `owner_review` (`owner_review.py write` per screen, the
+     owner answers the page, `owner_review.py read --by`, then `errata.py apply`).
 
 Scope. A group's `write_paths` are derived from the registry row and `PROJECT_CONFIG.md` only:
 the docs folders per screen, `BACKEND_ROOT/<module>/`, `FE_PAGE_DIR/<module>/`,
@@ -68,7 +71,9 @@ import screen_paths as sp  # noqa: E402  (a sibling script: where each artifact 
 STAGES = ["1", "2", "3a", "3b", "4a", "4b"]
 STOPS_AFTER = "4b"
 SERIALIZED = ["4a", "4b"]
-AFTER_GROUP = ["ui_sign_off", "5", "6"]
+# What a group does not run: Stage 5 (a fresh reviewer), then the owner review (the parent writes each
+# screen's page, the owner answers it, the parent reads the answer and applies the errata).
+AFTER_GROUP = ["5", "owner_review"]
 PLUGIN = "${CLAUDE_PLUGIN_ROOT}"
 TRACK_MODES = {"not_started": "Greenfield", "implemented": "Backfill", "partial": "Backfill"}
 STATUSES = {"not_started", "implemented", "partial", "verified", "blocked"}
@@ -482,9 +487,14 @@ def instructions() -> list[str]:
         "mode. Never run a formatter or a --fix flag over a whole change list.",
         "Run the commands of stages 4a and 4b through stack_lock.wrap: the wrap list, then the command. The "
         "groups share one backend container and its test database, so two suites must not overlap.",
-        "Stop each screen after stops_after (4b). On a frontend track return the UI sign-off sheet's path as "
-        "sheet_path and the intended rows; do not start Stage 5 or 6. The parent starts a fresh reviewer after "
-        "the user's sign-off.",
+        "Stop each screen after stops_after (4b). On a frontend track return the UI states record's path as "
+        "sheet_path and the intended rows; do not start Stage 5 or the owner review. Nobody asks the owner "
+        "during a group. The parent starts a fresh Stage 5 reviewer, then writes each approved screen's owner "
+        "review page (owner_review.py write); the owner answers the page, then the parent runs owner_review.py "
+        "read --by and errata.py apply.",
+        "Record each decision (adr.py record) and erratum (errata.py record) as a command and return it in the "
+        "handoff's intended_records for the parent to run, in order; never run it yourself. Name only screens of "
+        "this group.",
         "On a HIGH gate finding, stop that screen, record it in the handoff, and continue with the next screen. "
         "Do not prompt the user.",
         "Write one handoff per screen at handoff_path (replace {screen_key}): stages completed, artifacts "

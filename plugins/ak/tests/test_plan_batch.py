@@ -331,7 +331,7 @@ def test_envelope_content(tmp_path):
                                  "priority": 1}
     # Stage 5 is never the coding agent's, and a frontend track stops for the UI sign-off.
     assert env["stages"] == ["1", "2", "3a", "3b", "4a", "4b"] and env["stops_after"] == "4b"
-    assert batch["group_stages"] == env["stages"] and batch["after_group"] == ["ui_sign_off", "5", "6"]
+    assert batch["group_stages"] == env["stages"] and batch["after_group"] == ["5", "owner_review"]
     assert env["cards_dir"] == "${CLAUDE_PLUGIN_ROOT}/modernize/cards"
 
     writes = env["write_paths"]
@@ -572,3 +572,16 @@ def test_template_table_shapes_are_still_what_the_parser_reads():
         if key != "GROUP_EXTRA_WRITE_PATHS":
             assert key in values, key
     assert plan_batch.config_modules(config) == {}                              # {{MODULE_n}} rows are skipped
+
+
+def test_after_group_is_stage_5_then_the_owner_review_in_code_and_json():
+    data = json.loads((PACKAGE / "modernize" / "orchestration" / "parallelism.json").read_text(encoding="utf-8"))
+    assert plan_batch.AFTER_GROUP == ["5", "owner_review"] == data["after_group"]
+    assert "ui_sign_off" not in json.dumps(data) and "6" not in plan_batch.AFTER_GROUP
+
+
+def test_printed_instructions_name_the_owner_review_not_sign_off_or_stage_6():
+    text = " ".join(plan_batch.instructions())
+    for needed in ("owner_review.py write", "owner_review.py read --by", "errata.py apply", "intended_records"):
+        assert needed in text, needed
+    assert "sign-off" not in text and "Stage 5 or 6" not in text
