@@ -1,5 +1,45 @@
 # Changelog
 
+## [2.31.0] - 2026-11-04
+
+Backlog entries A137 to A141: **the owner decides once per screen, each screen has one folder, and a screen run waits less.** Two measured runs on a live project drove it. On the first, the owner was asked six question sets mid-run and answered the UI sign-off without opening it. On the second, the owner took the default of every question that had one. A simple twin list screen took 77 minutes, 55 of them agent time spent strictly in sequence.
+
+### Changed
+
+- **One owner review per screen, after Stage 5 (A137).** No owner question during a stage. A question becomes a decision a stage records as a default, and the work goes on. Stage 6 and the mid-run UI sign-off are gone.
+  - `owner_review.py write` writes one page per screen. It opens with the screen's Phase 4 workflows (their diagram, steps and rules), then the recommendation, the decisions, each state's picture beside the legacy one, the differences from the legacy, the facts, and the corrections to the extraction.
+  - The owner answers in the page. `read` records each answer where it lives, and refuses a page that changed after it was written. `check` reports a stale page.
+  - A parity difference waits as `proposedDifference`: the case is `differs-proposed`, the verdict `PARITY PENDING`, and G4 gives a MEDIUM that names the decision. `read` sets `approvedDifference` when the owner accepts.
+  - `Review_Queue` lists the screens waiting for their owner review.
+- **One folder per screen (A140).** A new screen lives in `screens/<screen_key>/`, its files named for what they do: `contract.md`, `tests.md`, `evidence/`, `code-review.md`, `owner-review.md`, `assets/`.
+  - `screen_paths.py` resolves every artifact in either layout, and every script and hook uses it. A screen verified earlier keeps its stage-folder files.
+  - The coding record is gone: its facts are `evidence/coding.json`. A deviation is a decision, and a deferred item is an issue.
+  - `Bug_Reports`, `Final_Acceptance` and the plan refresh of 2.30.1 are gone. The contract holds no implementation status.
+  - `template_sync.py` picks the README set by layout, and `validate_docs.py` accepts either layout.
+- **One decision register (A138).** `decisions/register.json` sits beside the ADRs. It holds every decision of the modernization: defaults, accepted differences, deviations and design choices. `adr.py record` and `answer` write it, and `index` and `check` read it. An accepted parity difference no longer writes a `wont_fix` issue row.
+- **Errata back to the extraction (A139).** A stage that measures a legacy fact contradicting the extraction runs `errata.py record`. The owner agrees in the owner review.
+  - `errata.py apply` patches the extraction's registers by script, through their own writers with a backup (an added evidence item, a closed question), then rebuilds the generated blocks and runs conformance. No model reads the phase documents.
+  - Pre-flight warns on accepted rows not yet applied.
+- **A screen run waits less (A141).**
+  - 4a and 4b run side by side, 4a's suites under the stack lock, and the legacy half of parity may start at G2.
+  - 4b runs the screen's own spec twice and the whole suite once; the suite ran four times before.
+  - The reviewer reads results the stamp calls current instead of rerunning the suites.
+  - `stage_brief.py` opens every dispatch with the plugin's path (agents' shells lack `CLAUDE_PLUGIN_ROOT`), the registry row, every config value the stage's card uses, and the evidence tier.
+  - `plan_from_twin.py` drafts a twin's contract from its verified twin, and G2 fails while the draft marker stays.
+- `collect_batch.py` lists the decision and errata records a group returns. The steps after a group are Stage 5 and the owner review.
+
+### Fixed
+
+- `validate_docs` no longer reports a resolved issue row that cites a plugin script as a stale anchor.
+
+### Not done
+
+These are written in `BACKLOG.md`:
+- a generated case list for `tests.md`;
+- a script that moves an existing screen into the new layout;
+- the registry, issue log and dependencies as JSON;
+- cutting the stage cards, the largest token cost left: the review card is 60% of the manuals.
+
 ## [2.30.1] - 2026-11-02
 
 Backlog entries A134, A135 and A136: **what checking a live project against 2.30.0 and the second screen run on it found.** The run kept the review cost of the run before it (one review iteration, a review file under 20 KB). Read against the code, part of its 46-gap log was real, and part was agents passing a flag a script does not take.
