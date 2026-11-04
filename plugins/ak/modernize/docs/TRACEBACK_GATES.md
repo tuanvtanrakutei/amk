@@ -30,16 +30,16 @@ Traceback Gates catch **coverage** gaps between stages, while the context is sti
 
 | Gate | Position | What the agent checks |
 |---|---|---|
-| **G1 — Evidence Coverage** | End of Stage 1 | **Computed** by `screen_scope.py`: the screen has traceability rows, and every evidence item they cite is in `Evidence.json`. Stage 1 writes no document, so there is no artifact to anchor; whether the evidence objects *applicable* to the screen were actually opened is the evidence sub-check of G2, where the plan's evidence section cites them |
-| **G2 — Rule Coverage** | End of Stage 2 | **Computed** by `screen_scope.py --plan`: every `BR-` in the screen's scope has a row in the plan's Legacy-To-New Mapping section, and every open decision that names the screen is cited in its Gap Matrix. **Agent sub-check (evidence):** the plan's evidence section cites every evidence object applicable to this screen, per the variant row in `LEGACY_EVIDENCE.md` §1 and the object table in §2. Both the backend contract and the frontend contract exist |
-| **G3 — Implementation Coverage** | End of Stage 3b | **API sub-check:** every endpoint in the screen plan's backend contract has code. **UI sub-check:** every row in the screen plan's control inventory has a target component, and every planned interaction has a handler |
+| **G1 — Evidence Coverage** | End of Stage 1 | **Computed** by `screen_scope.py`: the screen has traceability rows, and every evidence item they cite is in `Evidence.json`. Stage 1 writes no document, so there is no artifact to anchor; whether the evidence objects *applicable* to the screen were actually opened is the evidence sub-check of G2, where the contract's evidence section cites them |
+| **G2 — Rule Coverage** | End of Stage 2 | **Computed** by `screen_scope.py --plan`: every `BR-` in the screen's scope has a row in the Legacy-To-New Mapping section of the screen's contract (`screens/{screen_key}/contract.md`), and every open decision that names the screen is cited in its Gap Matrix. **Agent sub-check (evidence):** the contract's evidence section cites every evidence object applicable to this screen, per the variant row in `LEGACY_EVIDENCE.md` §1 and the object table in §2. Both the backend contract and the frontend contract exist |
+| **G3 — Implementation Coverage** | End of Stage 3b | **API sub-check:** every endpoint in the contract's backend part has code. **UI sub-check:** every row in the contract's control inventory has a target component, and every planned interaction has a handler |
 | **G4 — Verification Evidence** | End of Stage 4 | **Computed** by `screen_verify.py` from the result files of `screen_parity.py` (the new output matches the saved legacy output, including the fresh inputs), `screen_canary.py` (a broken line makes the tests fail) and `screen_rule_tests.py` (every rule in scope is named by a test that ran and passed, in the backend result and in the frontend result when it is given). It reads results and re-runs nothing, so run the three scripts after the last code change; `screen_check.py` runs them in order for every screen a project's screen-check file lists, in a container when the project ships an image, after `screen_context.py` has checked the build context. A missing result is a finding, never a pass |
 
 G3 has two sub-checks because the pipeline now covers both tracks. Report them separately — a screen can be fully covered on API and badly covered on UI, and a single combined number hides that.
 
 G4 reads files that other scripts wrote. Where a rule is not in scope for the screen, the person waives it in `screen_rule_tests.py` with a reason, who accepted it and the date (`--waive "BR-X=reason;by=NAME;on=YYYY-MM-DD"`); the gate lists the waiver at LOW and does not re-judge it. A waiver with no reviewer or no date is MEDIUM: nothing records who accepted it. The coverage map's test names are looked up in the test files (`--coverage-map` with `--tests`); a name no file defines is MEDIUM.
 
-A parity difference is accepted the same way, by a person: the tester writes the difference with a proposal and never an `approvedDifference`; the parent asks the owner and records the approval with the owner's name and date. G4 lists an accepted difference at LOW, and that LOW finding's `traceability` row is filed `wont_fix` (the parent writes it), so the acceptance has a record outside the parity file.
+A parity difference is the owner's to accept, after Stage 5, and is not asked during the stage. The tester records it as a decision of kind `difference` in `decisions/register.json`, its cause in one plain sentence, and writes the case's `approvedDifference` as that decision id and `default; the owner answers at the owner review` (`BACKEND_TESTING.md`, parity). G4 lists it at LOW. The decision is its record, so no `traceability` row is filed for it; the owner's answer on the owner review moves the decision to `accepted` or `changed`, and a `changed` one goes back as a fix.
 
 <!-- /card -->
 <!-- card: s1 s2 s3b s4a s4b s5 -->
@@ -66,10 +66,10 @@ Anchors for judgment. **When in doubt, classify one level higher** — a reviewe
 
 | Gate | HIGH | MEDIUM | LOW |
 |---|---|---|---|
-| **G1** | No traceability row names the screen, so there is nothing to plan it from. The matrix cites an evidence item for the screen's main form or output that `Evidence.json` does not hold | The matrix cites a secondary item that `Evidence.json` does not hold | `Evidence.json` holds an item the screen's rows never cite, and the plan's evidence section does not need it |
+| **G1** | No traceability row names the screen, so there is nothing to plan it from. The matrix cites an evidence item for the screen's main form or output that `Evidence.json` does not hold | The matrix cites a secondary item that `Evidence.json` does not hold | `Evidence.json` holds an item the screen's rows never cite, and the contract's evidence section does not need it |
 | **G2 evidence** | The screen's main form or report export was never opened. The primary legacy output sample was never compared. In a split design, the data file was never examined. For `accdb`, data macros on a written table were never inspected | A sub-form, helper module, or secondary output file was not opened. A sub-dialog screenshot was not compared. A QueryDef used by the form was not read | An optional variant of an output sample was not compared when the main one was. A shared utility module is referenced by other screens but not clearly tied to this one |
-| **G2** | A rule describing a calculation, total, lock, or destructive side effect has no mapping row. The frontend contract is missing entirely. The control inventory is absent | A rule describing a non-destructive side effect (refresh, redirect, focus) is unmapped. An accepted difference is not acknowledged in the gap matrix | An open business decision is unmapped because it is still open rather than forgotten. An out-of-slice nice-to-have is unmapped |
-| **G3 API** | A planned endpoint has no route registered. A planned write endpoint (create, update, delete) is entirely absent | An optional endpoint was deferred with no deferral note in the screen plan. A serializer field for a non-critical column is missing | An endpoint appears in narrative prose but not in the contract table, so it is unclear whether it was ever in scope |
+| **G2** | A rule describing a calculation, total, lock, or destructive side effect has no mapping row. The frontend contract is missing entirely. The control inventory is absent | A rule describing a non-destructive side effect (refresh, redirect, focus) is unmapped. A recorded difference is not cited, by its decision id, in the gap matrix | An open business decision is unmapped because it is still open rather than forgotten. An out-of-slice nice-to-have is unmapped |
+| **G3 API** | A planned endpoint has no route registered. A planned write endpoint (create, update, delete) is entirely absent | An optional endpoint was deferred with no issue row naming the deferral. A serializer field for a non-critical column is missing | An endpoint appears in narrative prose but not in the contract table, so it is unclear whether it was ever in scope |
 | **G3 UI** | A control that accepts input or triggers an action has no component. A planned validation is absent on both client and server. The screen's primary action (search, register, print, export) has no handler | A read-only display control is missing. A planned empty or error state is not implemented. Keyboard behavior recorded as preserved is not implemented | A cosmetic control (decorative label, spacer) is missing. A tooltip or help text is absent |
 | **G4** | The parity result says NO PARITY. A rule's test failed. A canary survived: no test depends on a line that matters. The rule-test result is missing. A screen that produces output has no parity result | A rule is NOT RUN, CLAIMED or UNTESTED. A canary was inconclusive or had no baseline, or none was run. The fresh-input minimum was not met. A result file cannot be read | A difference a person accepted, or a waived rule: listed so the reviewer sees the reason |
 
@@ -133,7 +133,7 @@ which the phase documents reference but do not embed, even on a project with `Ev
 **An interview has to be written down to be citable, and that is the point rather than a
 limitation.** `ak`'s rule EC-01 makes `DOCUMENT` and `INTERVIEW` the only classes that can
 carry a claim about meaning, usage or intent - no volume of schema, code or definition text
-substitutes - so these are the anchors the most consequential claims in a screen plan rest
+substitutes - so these are the anchors the most consequential claims in a screen's contract rest
 on. An answer that exists only in somebody's memory has no anchor, cannot be checked at G2,
 and reads identically to a guess. Record it in `{{EVIDENCE_INTERVIEW_DIR}}` with the person
 and the date, then cite the file.
@@ -167,7 +167,7 @@ In a multi-screen batch, subagents never prompt directly — they report to the 
 `examine` does **not** restart the stage. It performs a targeted repair:
 
 1. Open the specific item named in the finding.
-2. Update the upstream artifact — the screen plan's evidence section, mapping or control inventory, or the code — using the anchor format.
+2. Update the upstream artifact — the contract's evidence section, mapping or control inventory, or the code — using the anchor format.
 3. Re-run only the failing sub-check for that item. New findings surfaced by the repair are filed separately and prompted on the next iteration.
 4. When the item is clear, mark any provisional issue row `resolved` with a close date and continue.
 
@@ -232,10 +232,10 @@ Each gate appends a short report to the stage summary:
 
 ```text
 Stage 3b complete.
-  - Artifact: Coding_Records/{screen}.md §Frontend
+  - Code: the frontend files the screen's evidence folder lists (evidence/coding.json), against the contract §4
   - Gate G3 (Implementation Coverage)
     API: 0 HIGH, 1 MEDIUM, 0 LOW
-      MEDIUM #1: export endpoint deferred, no deferral note in screen plan → issue row added
+      MEDIUM #1: export endpoint deferred, no issue row for the deferral → issue row added
     UI:  1 HIGH, 2 MEDIUM, 0 LOW
       HIGH  #1: "print preview" button has no handler → awaiting decision
       MEDIUM #2: empty-result state not implemented → issue row added
@@ -250,6 +250,6 @@ Stage 3b complete.
 - `MASTER_WORKFLOW.md` — the pipeline these gates sit inside
 - `LEGACY_EVIDENCE.md` — defines what evidence is applicable, which is what the G2 evidence sub-check measures against
 - `Known_Issues.md` — where findings are filed
-- `Screen_plans/README.md` — the backend contract and control inventory that G2 and G3 read
-- `Code_Review/README.md` — where the reviewer confirms findings and re-checks coverage independently
+- the screen's contract (`screens/{screen_key}/contract.md`; method in the plugin's `templates/screen_contract.md`) — the backend contract and control inventory that G2 and G3 read
+- the screen's code review (`screens/{screen_key}/code-review.md`; method in `templates/screen_code_review.md`) — where the reviewer confirms findings and re-checks coverage independently
 <!-- /card -->

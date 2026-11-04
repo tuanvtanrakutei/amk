@@ -99,7 +99,10 @@ structured, per-object table; nothing else about a new project's registry needs 
 5's content. Full mapping, precedence rules, and known limits: `LEGACY_EVIDENCE.md` §6.1–6.4.
 
 Everything else in Phase 1, 3, 4 and 5 remains valuable **reading**, for a human or an
-agent doing Stage 2's screen plan — it is just not parsed by any script. Stage 1 no longer
+agent writing a screen's contract at Stage 2 — it is just not parsed by any script, with one
+exception: `owner_review.py` copies the Phase 4 workflow sections (`### WF-nnn — <name>`) that
+name the screen's inventory id into section 0 of the owner review, "what the screen does". A
+workflow that names no screen id leaves that section empty for its screens. Stage 1 no longer
 writes a business-flow document: what it held is computed from the registers.
 
 <!-- /card -->

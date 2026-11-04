@@ -63,5 +63,5 @@ rendered as a blank area is the state most often missed}}
 ## Checklist Before Finishing A Screen
 
 {{fill: a short, project-specific checklist derived from the sections above — end with a
-line pointing at wherever this project records per-control coverage, e.g. a screen plan's
+line pointing at wherever this project records per-control coverage, e.g. a screen contract's
 control inventory, so a reviewer has one place to check completeness}}

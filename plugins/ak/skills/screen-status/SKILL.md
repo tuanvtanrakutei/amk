@@ -17,8 +17,16 @@ guess one screen from recent conversation context.
 1. `PROJECT_CONFIG.md`, to resolve the docs directory and roots.
 2. The registry row or rows: `screen`, `screen_key`, `module`, `priority`, `status_be`,
    `status_fe`.
-3. Which per-screen artifacts exist on disk, per folder — presence only, not content.
+3. Which artifacts of each screen exist on disk — presence only, not content. A screen's artifacts
+   live in its folder, `screens/{screen_key}/`: the contract, the tests, the evidence folder, the code
+   review and the owner review. Ask the resolver rather than listing folders, because a screen verified
+   earlier may keep its files elsewhere:
+   `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_paths.py" --docs <docs> --screen "<screen>" --key <screen_key> --json`
+   prints every kind with its path and whether it exists.
 4. Open `Known_Issues.md` rows naming the screen or its module.
+5. The screen's entries in `decisions/register.json` still `default` or `proposed` (they wait for the
+   owner review), and the owner's answer in `owner-review.json` beside the owner review: its `final`
+   is `accept`, `changes: ...`, or absent while the owner has not answered.
 
 ## Report
 
@@ -28,10 +36,12 @@ One row per screen:
 |---|---|---|---|---|---|---|
 
 `Next` is the one skill that would move the screen forward, as a command a developer can
-paste: no plan → `/ak:plan-screen <screen>`; plan, no coding record → `/ak:code-screen`;
-coding record, no test instruction → `/ak:test-screen`; tests, no review → `/ak:review-screen`;
-`verified`, no `Final_Acceptance/{screen}.md` → `/ak:modernize-screen <screen>` with
-`accept only`; accepted → none. An open HIGH row names the decision instead of a skill.
+paste: no contract → `/ak:plan-screen <screen>`; contract, track still `not_started` →
+`/ak:code-screen`; `implemented`, no tests → `/ak:test-screen`; tests, no code review →
+`/ak:review-screen`; `verified`, no owner review → `/ak:modernize-screen <screen>` with
+`owner review only`; an owner review with no `final` → the owner, who answers in the page; `final`
+`changes: ...` → `/ak:modernize-screen <screen>`, which sends the changes back as one batch; `final`
+`accept` → none. An open HIGH row names the decision instead of a skill.
 
 Then, for a single screen, add what would block that next stage.
 
@@ -47,8 +57,8 @@ Two distinctions matter more than the words themselves, and a status table hides
 
 - **`implemented` is not `verified`.** The first means code exists; the second means Stage 5
   approved it. A screen sitting at `implemented` has never been reviewed.
-- **An artifact existing is not an artifact being current.** A screen plan written before the
-  code changed is present and stale. Presence is all this skill checks; if the user needs
+- **An artifact existing is not an artifact being current.** An owner review written before the
+  code changed is present and stale (`owner_review.py check` says so). Presence is all this skill checks; if the user needs
   currency, point them at the `review-screen` or `validate-docs` skill.
 
 If a registry row is absent for a screen the user named, say so plainly and stop. Do not

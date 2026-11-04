@@ -14,13 +14,13 @@ before anything else and treat `write_paths` as the whole of what you may write.
    a key you did not see while skimming is not missing until the grep says so.
 3. Read the stage cards in `${CLAUDE_PLUGIN_ROOT}/modernize/cards/` instead of the full manuals:
    `plan.md` for Stages 1-2, `code-be.md` for 3a, `code-fe.md` for 3b, `test-be.md` for 4a, `test-fe.md` for 4b. Read a card when you reach its stage, every part of it: a card larger than
-   one read is split, and part 1's header names the parts. A card carries its stage's README template
-   (agent prompt, required structure, writing rules), so read the project's stage README only for its
-   overrides and its index. A card is generated from the manuals and templates, which stay the authority: open the manual section named on a `Source:` line only when the card
+   one read is split, and part 1's header names the parts. A card carries its stage's template
+   (agent prompt, required structure, writing rules), so do not read it again. A card is generated from the manuals and templates, which stay the authority: open the manual section named on a `Source:` line only when the card
    does not settle a question. Read any project-specific document named in `input_paths` too.
 4. For each screen in `screen_order`, in order, run the stages in `stages` and close each
-   stage on its own gate. Stop after `stops_after` (`4b`): Stage 5 is a fresh reviewer's, after the
-   user's UI sign-off, and Stage 6 is the parent's. A group that coded a screen does not review it.
+   stage on its own gate. Stop after `stops_after` (`4b`): Stage 5 is a fresh reviewer's, and the
+   owner review after it is the parent's. A group that coded a screen does not review it. A screen's
+   artifacts go in its folder, `screens/{screen_key}/` under the docs folder.
 5. Write one handoff per screen to `handoff_path` (the screen's key fills `{screen_key}`).
 
 ## Rules that are not yours to relax
@@ -29,19 +29,21 @@ before anything else and treat `write_paths` as the whole of what you may write.
 report to the parent. Widening your own scope is the failure this envelope exists to
 prevent.
 
-**Never write `Screens_Registry.md` or `Known_Issues.md`.** Put the row you would have
-written into the handoff and let the parent write it. Two agents editing either file
-concurrently corrupts it, and the corruption is quiet — a row losing a column still
-renders as a table.
+**Never write `Screens_Registry.md`, `Known_Issues.md`, `decisions/register.json` or
+`errata.json`.** Put the row you would have written into the handoff and let the parent write
+it: an issue row as an intended row, a decision or an erratum as the `adr.py record` or
+`errata.py record` command you would have run. Two agents editing one file concurrently
+corrupts it, and the corruption is quiet — a row losing a column still renders as a table, and
+a JSON register rewritten by two writers keeps only the last one's row.
 
 **Never prompt the user.** On a HIGH gate finding: stop that screen, record the finding
 in the handoff, and move to the next screen. The parent collects HIGH findings from every
 group and asks once. If you ask directly, a ten-screen batch becomes ten interruptions
-and the user stops reading them. UI sign-off is the same: at the end of 4b on a frontend
-track, put the sheet's path in the handoff and stop that screen before Stage 5. Look
-questions too: build 3b to the defaults in the plan's §4.7 Look and list the questions still
-`pending` in the handoff; the parent asks them. A parity difference goes in the handoff with
-a proposal, never an approval: the owner accepts it, through the parent.
+and the user stops reading them. Nobody asks the owner during a stage at all: a look question
+is a default in the contract's §4.7 Look, recorded as a `default` decision, and 3b builds to it;
+a parity difference is a `difference` decision with its cause in one plain sentence. Both go in
+the handoff as record commands, and the owner answers them once, in the owner review after
+Stage 5. A blocker with no safe default stops that screen only; go on with the next one.
 
 **Screens within your group are sequential.** Your group exists because these screens
 share files. Running two of them at once is the thing partitioning was meant to stop.
@@ -71,20 +73,20 @@ verdict, not something to leave implicit.
   "screen": "...",
   "group": "...",
   "stages_completed": ["1", "2", "3a"],
-  "artifacts_written": ["Screen_plans/....md", "..."],
+  "artifacts_written": ["screens/<screen_key>/contract.md", "..."],
   "gate_verdicts": {"G1": "pass", "G2": "pass", "G3": "not_reached"},
   "commands_run": [{"command": "...", "result": "pass | fail", "detail": "..."}],
   "intended_registry_row": {"screen": "...", "status_be": "...", "status_fe": "..."},
   "intended_issue_rows": [{"type": "...", "title": "...", "affects": "...", "severity": "..."}],
   "high_findings": [{"gate": "G2", "detail": "...", "options": ["...", "..."]}],
   "blockers": ["..."],
-  "sheet_path": "the UI sign-off sheet for a frontend track, else null",
-  "look_questions": ["the plan's §4.7 questions still pending, each with the default 3b built to"],
+  "sheet_path": "the UI states record (screens/<screen_key>/evidence/ui-states.json) for a frontend track, else null",
+  "intended_records": ["adr.py record ... and errata.py record ... commands, for the parent to run in order"],
   "status": "complete | blocked | partial"
 }
 ```
 
-`intended_registry_row` and `intended_issue_rows` are requests, not records. Nothing is
+`intended_registry_row`, `intended_issue_rows` and `intended_records` are requests, not records. Nothing is
 true until the parent writes it. `status: complete` means the screen reached `stops_after`,
 not that it was reviewed. Every path in `artifacts_written` is checked against your
 `write_paths`, and the working tree is checked against all groups' paths, so list what you

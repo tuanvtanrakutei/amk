@@ -5,6 +5,44 @@
 > This card has 2 parts: `test-fe.md`, `test-fe.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from TRACEBACK_GATES.md -->
+> Source: TRACEBACK_GATES.md § HIGH Confirmation Flow
+
+## HIGH Confirmation Flow
+
+On a HIGH finding the agent prints plain text and waits:
+
+```text
+Gate G{N} finding HIGH for screen {screen}:
+
+  Sub-check: {evidence | rule | api | ui}
+  Item:      {file, rule, endpoint, or control name}
+  Anchor:    {per the anchor format above}
+  Risk:      {one sentence on what may be missed}
+
+Decision required before continuing:
+  examine  → I do the work now, update the upstream artifact, then continue.
+  defer    → I record it as MEDIUM with a reason and continue. The reviewer must confirm.
+  cancel   → Abort. No registry or issue-log write for this gate.
+```
+
+Batch multiple HIGH findings at the same gate into one prompt; the user may answer per item, for example `1=examine, 2=defer`.
+
+In a multi-screen batch, subagents never prompt directly — they report to the parent, which consolidates and prompts once. See `MASTER_WORKFLOW.md` §Multi-Screen Batch.
+
+### The `examine` Sub-Flow
+
+`examine` does **not** restart the stage. It performs a targeted repair:
+
+1. Open the specific item named in the finding.
+2. Update the upstream artifact — the contract's evidence section, mapping or control inventory, or the code — using the anchor format.
+3. Re-run only the failing sub-check for that item. New findings surfaced by the repair are filed separately and prompted on the next iteration.
+4. When the item is clear, mark any provisional issue row `resolved` with a close date and continue.
+
+Record in the stage report: `examine completed for finding #N — {one line on what was added}`.
+
+If three rounds of `examine` do not resolve the finding, escalate; only `defer` and `cancel` remain.
+
+<!-- from TRACEBACK_GATES.md -->
 > Source: TRACEBACK_GATES.md § Mode-Aware Behavior
 
 ## Mode-Aware Behavior
@@ -50,10 +88,10 @@ Each gate appends a short report to the stage summary:
 
 ```text
 Stage 3b complete.
-  - Artifact: Coding_Records/{screen}.md §Frontend
+  - Code: the frontend files the screen's evidence folder lists (evidence/coding.json), against the contract §4
   - Gate G3 (Implementation Coverage)
     API: 0 HIGH, 1 MEDIUM, 0 LOW
-      MEDIUM #1: export endpoint deferred, no deferral note in screen plan → issue row added
+      MEDIUM #1: export endpoint deferred, no issue row for the deferral → issue row added
     UI:  1 HIGH, 2 MEDIUM, 0 LOW
       HIGH  #1: "print preview" button has no handler → awaiting decision
       MEDIUM #2: empty-result state not implemented → issue row added
@@ -111,6 +149,19 @@ State in the pre-flight report which tier was used for this screen. A run that s
 back from the enriched tier to the generic minimum looks identical to one that had the
 stronger signal, and that silent equivalence is the failure this note exists to prevent.
 
+<!-- from LEGACY_EVIDENCE.md -->
+> Source: LEGACY_EVIDENCE.md § 6.5 When A Stage Measures The Legacy Differently: Errata
+
+### 6.5 When A Stage Measures The Legacy Differently: Errata
+
+The extraction is what was believed before any screen was built; a screen run measures the legacy runtime. When the two disagree, the measurement wins, and the extraction has to be told. On a live project an extraction decision said two list screens sort by store code, then product code. Their screen runs measured something else: the query has no ORDER BY, the order is date, code, then name in Shift_JIS order, and Jet groups names that differ only in case, width, kana or trailing spaces. That measurement lived only in the docs folder, and the next screen's planner read the extraction first.
+
+- **Record.** A stage that measures or proves a legacy fact that contradicts or extends an extraction document, register or decision runs `errata.py record --docs <docs> --id ERR-{screen_key}-<n> --screen {screen_key} --extraction-id <id> --believed ... --measured ... --evidence <the case file, the capture>` (plus `--patch` when the registers can take the correction by script; `MASTER_WORKFLOW.md` §Errata). The row lands in the project's `errata.json` as `proposed`. The stage that measured the fact already holds it, so the row costs a few thousand tokens; do not edit the extraction itself. While two stage agents of one screen run at once, return the command in the handoff and the parent runs it.
+- **Only the legacy.** An erratum is a fact about the legacy system. A choice for the new system is a decision (`adr.py record`); a bug or a task left to do is an issue. A decision may cite an erratum id in `--rests-on`.
+- **Cite, do not restate.** The contract's legacy baseline cites extraction ids for what the extraction already holds, and writes out only what is new, each new fact with its errata id.
+- **Read before planning.** Pre-flight warns on rows `accepted` and not yet applied (`errata.py list --docs <docs> --state accepted`): plan from the erratum, not from the superseded extraction text. The owner answers each `proposed` row on the owner review, and the parent then runs `errata.py apply` (`MASTER_WORKFLOW.md` §Errata).
+- **Capturing from the legacy runtime has an effect**: it opens the legacy application, may lock its files and writes files. It is granted once for the project in `PROJECT_CONFIG.md` §Standing Permissions, not asked per screen. When that section does not grant it, ask once and record the answer there.
+
 <!-- from CONVENTIONS.md -->
 > Source: CONVENTIONS.md § 1. Naming And Formatting
 
@@ -123,7 +174,7 @@ stronger signal, and that silent equivalence is the failure this note exists to 
   - datetimes end in `{{TIME_FIELD_SUFFIX}}`
 - Model `Meta` sets `db_table`, `verbose_name`, and `ordering`.
 - `verbose_name` in `{{VERBOSE_NAME_LANG}}`; `help_text` in `{{HELP_TEXT_LANG}}`.
-- Foreign keys use a protective delete policy by default. A cascading delete is a deliberate decision that must appear in the screen plan, because it changes what a user's delete action destroys.
+- Foreign keys use a protective delete policy by default. A cascading delete is a deliberate decision that must appear in the screen's contract, because it changes what a user's delete action destroys.
 - Import order: standard library, then Django and DRF, then third-party, then local — one blank line between groups.
 - Maximum line length `{{MAX_LINE_LENGTH}}`.
 - Master models inherit `{{MODEL_BASE_CLASS}}` where the project defines one.
@@ -151,7 +202,7 @@ Use `{{FE_QUERY_LIB}}` for all server data.
 - **Query keys** are stable arrays that include every parameter affecting the result: `['orderInquiry', { storeCode, dateFrom, dateTo, cursor }]`. A key missing a filter causes stale data to be served after the user changes that filter — a defect that looks like a backend bug.
 - **Never hand-roll caching** with a store or a `useEffect`. Cache invalidation belongs to the query library.
 - **Mutations invalidate explicitly.** After a create, update, or delete, invalidate the affected query keys. If the legacy screen refreshed its grid after saving, the modern screen must too — that refresh is observable behavior, not an implementation detail.
-- **Cursor pagination** (see `{{BACKEND_RULES_DOC}}`) has no total count and no page numbers. The UI therefore offers next and previous, or infinite scroll — never a numbered pager. If the legacy screen showed a record count, that requirement belongs in the screen plan as a gap to resolve, not as a client-side count of the current page.
+- **Cursor pagination** (see `{{BACKEND_RULES_DOC}}`) has no total count and no page numbers. The UI therefore offers next and previous, or infinite scroll — never a numbered pager. If the legacy screen showed a record count, that requirement belongs in the contract as a gap to resolve, not as a client-side count of the current page.
 
 <!-- from FRONTEND_CODING.md -->
 > Source: FRONTEND_CODING.md § 6. Forms And Validation
@@ -160,7 +211,7 @@ Use `{{FE_QUERY_LIB}}` for all server data.
 
 Use `{{FE_FORM_LIB}}`.
 
-- The validation schema mirrors the backend's validation rules and the legacy field rules recorded in the screen plan.
+- The validation schema mirrors the backend's validation rules and the legacy field rules recorded in the contract.
 - **Client validation never replaces server validation.** It exists to give fast feedback. The server remains authoritative, and the client must render server-side field errors returned by the API.
 - Required-field marking, input masks, and maximum lengths come from the legacy field properties captured during evidence extraction — not from a developer's assumption about what looks reasonable.
 - Numeric fields that represent money or quantity use a decimal-safe representation end to end. Do not let a value pass through a JavaScript number where precision matters; keep it as a string in the payload if the backend expects a string.
@@ -170,22 +221,22 @@ Use `{{FE_FORM_LIB}}`.
 
 ## 7. Legacy UI Parity
 
-This is the section that decides whether operators accept the new screen. Access forms carry behavior that is invisible in a screenshot and easy to drop. Each item below is either **preserved** or **an accepted difference recorded in the screen plan** — never silently changed.
+This is the section that decides whether operators accept the new screen. Access forms carry behavior that is invisible in a screenshot and easy to drop. Each item below is either **preserved** or **a difference recorded as a decision and cited in the contract** — never silently changed.
 
 | Legacy Access behavior | Why it matters | Modern handling |
 |---|---|---|
-| **Enter moves to the next control** | Access default. Operators type entire records without touching the mouse. Web default submits the form instead | Decide explicitly. If preserved, implement key handling per the screen plan; if changed, record it as an accepted difference — this one generates complaints |
+| **Enter moves to the next control** | Access default. Operators type entire records without touching the mouse. Web default submits the form instead | Decide explicitly. If preserved, implement key handling per the contract; if changed, record it as a decision of kind `difference` — this one generates complaints |
 | **Explicit tab order** | Data-entry speed depends on it; the visual order and the tab order often differ | Reproduce the recorded tab order; do not rely on DOM order alone |
-| **Default focus on open** | The first field is often not the first control | Set focus per the screen plan |
+| **Default focus on open** | The first field is often not the first control | Set focus per the contract |
 | **Locked versus Disabled** | Access distinguishes them: locked is readable and copyable, disabled is greyed out and skipped in tab order | Do not collapse both into `disabled`; a locked field stays focusable and selectable |
 | **Default values on a new record** | Business rules hide here (today's date, current user's store, a status code) | Implement from the recorded field defaults, not from what seems sensible |
 | **Combo box limit-to-list** | Rejects values outside the list; the message text is part of the behavior | Match the constraint and the message |
-| **Record navigation and record counter** | Bound forms show position within a result set | Reproduce only if the screen plan says operators used it; otherwise record the difference |
+| **Record navigation and record counter** | Bound forms show position within a result set | Reproduce only if the contract says operators used it; otherwise record the difference as a decision of kind `difference` |
 | **Continuous or datasheet view** | A repeating row grid where each row is fully editable | Implies an editable grid, not a read-only table with an edit modal — choosing a modal is a behavior change |
 | **Dirty-record warning on navigate away** | Prevents silent loss of typed data | Implement an unsaved-changes guard |
 | **Message box text** | Operators recognize and act on exact wording; support scripts quote it | Preserve the text through `{{I18N_LIB}}`; a reworded message is a behavior change |
 | **Print preview** | Access opened a preview window before printing | Decide between an in-browser preview and a direct download, and record the choice |
-| **Keyboard shortcuts and function keys** | Legacy screens often bind F-keys to actions | Reproduce what the screen plan lists; note any browser conflict as a gap |
+| **Keyboard shortcuts and function keys** | Legacy screens often bind F-keys to actions | Reproduce what the contract lists; note any browser conflict as a gap |
 
 If any of these is unclear from the evidence, it is an open question for Stage 2, not a decision to make while coding.
 
@@ -206,7 +257,7 @@ For screens whose purpose is a report, export, or print:
 
 ## 9. Tables And Grids
 
-- Column order, headers, and alignment follow the legacy output or form layout recorded in the screen plan.
+- Column order, headers, and alignment follow the legacy output or form layout recorded in the contract.
 - Totals and subtotals appear where the legacy screen placed them. Moving a total row from bottom to top is a behavior change.
 - Sorting: only where the legacy screen allowed it. Adding sortable columns everywhere sounds like an improvement and quietly diverges from a report whose row order is part of its meaning.
 - Number, date, and currency formatting comes from the legacy display format, not the browser locale default.
@@ -223,7 +274,7 @@ Every screen that loads data implements all four, explicitly:
 3. **Error** — renders the server's message where one is supplied, with a retry affordance. Never swallow an error into an empty state; that turns a backend fault into a silent wrong answer.
 4. **Refreshing** — a reload of data already on screen: a page change, a page-size change, a filter applied again, a refetch on re-entry. The rows shown stay until the new ones arrive, the region is marked busy (`aria-busy`, dimmed), and the loading state does **not** replace it. Replacing it makes the table flicker on every page change and loses the user's place.
 
-The usual cause of a flickering table is a hook that treats every fetch as a first load: it empties the rows and reports loading whenever a request is in flight. With `{{FE_QUERY_LIB}}` keep the previous result while the next one loads (TanStack Query: `placeholderData: keepPreviousData`), report loading only while nothing has arrived yet (`isPending`), and derive refreshing from a fetch in flight over data already shown (`isFetching && !isPending`). Decide what a data-dependent action (print, export) does while refreshing, and say it in the screen plan.
+The usual cause of a flickering table is a hook that treats every fetch as a first load: it empties the rows and reports loading whenever a request is in flight. With `{{FE_QUERY_LIB}}` keep the previous result while the next one loads (TanStack Query: `placeholderData: keepPreviousData`), report loading only while nothing has arrived yet (`isPending`), and derive refreshing from a fetch in flight over data already shown (`isFetching && !isPending`). Decide what a data-dependent action (print, export) does while refreshing, and say it in the contract.
 
 The most common defects at G3 UI are a missing empty state on a search screen and a list that flickers on page change.
 
@@ -271,8 +322,8 @@ This applies to running scripts too, not just installing. If a command in this d
 
 ## Source Of Truth, In Priority Order
 
-1. `Test_Instruction/{screen}.md` — the specification, if it exists
-2. `Screen_plans/{screen}.md` — the frontend contract: control inventory, interactions, validation
+1. The screen's tests (`screens/{screen_key}/tests.md`) — the case list, if it exists
+2. The screen's contract (`screens/{screen_key}/contract.md`) — the frontend contract: control inventory, interactions, validation
 3. Legacy evidence — the exported form, report, and VBA, read with `{{SOURCE_ENCODING}}`
 4. Current code — last resort. When used, say so explicitly: *expected behavior derived from the current implementation; no specification comparison performed.* That sentence is the difference between a test that verifies a requirement and one that merely freezes today's behavior.
 
@@ -339,13 +390,13 @@ For AUTO tier, do **not** mock the backend. The point of that tier is that the r
 
 ## What Every Screen Must Cover
 
-Derive the case list from the screen plan's control inventory and interaction table — every row appears exactly once in the tier classification. Beyond that, these are always in scope:
+Derive the case list from the contract's control inventory and interaction table — every row appears exactly once in the tier classification. Beyond that, these are always in scope:
 
 - **Render**: title, section headings, field labels, default values on open, required-field marking, action buttons present and correctly enabled or disabled.
 - **Validation**: each required field empty produces the specified message, per action button.
 - **Four states**: loading, empty result, error and refreshing — each visually distinct. An empty state rendered as a blank region is the single most common frontend defect this pipeline catches.
 - **Transitions, not only end states**: hold back the response of a page change (and of every other reload of data on screen) and assert what is shown while it is pending — the previous rows, the busy marker, no loading line. A test that waits for the new page and checks it passes just as well on a table that flickered on the way. Check the case fails against a hook that empties the rows while fetching.
-- **Legacy parity behaviors** the screen plan marked preserved: keyboard navigation, focus order, locked versus disabled fields, message wording.
+- **Legacy parity behaviors** the contract marked preserved: keyboard navigation, focus order, locked versus disabled fields, message wording.
 - **Output path**: for a report or export screen, the request fires with the right parameters, and the returned artifact's content matches the legacy baseline.
 - **State screenshots**: a picture of every visible state, compared with the accepted one (Visual Baseline below).
 
@@ -359,8 +410,8 @@ An assertion on the DOM passes on a screen that looks wrong, and a screen judged
 - **What is captured.** `toHaveScreenshot` of the screen in each visible state: first load with data, empty result, error, refreshing (the response held back, as in the transition case above), and each dialog or panel the plan's interaction table opens. One file per state, `<screen_key>-<state>.png`.
 - **Only inside the end-to-end container**, the image `{{FE_E2E_TEST_CMD}}` runs in. Fonts and rendering differ per host, so a baseline made on one host fails on every other.
 - **Stable input.** Mask the regions that change by themselves (today's date, a timestamp, a clock), and take the data from the fixtures the UI tier already uses.
-- **Candidates and baseline.** `{{FE_E2E_TEST_CMD}}` with Playwright's `--update-snapshots` writes candidates into the working tree. The accepted baseline is what git holds: a candidate becomes one only when UI sign-off accepts it and it is committed with the screen's code.
-- **Never to turn a test green.** After sign-off, do not run `--update-snapshots` to make a failing visual test pass; that is the visual form of weakening an assertion. A visual change after sign-off needs a new sign-off round.
+- **Candidates and baseline.** `{{FE_E2E_TEST_CMD}}` with Playwright's `--update-snapshots` writes candidates into the working tree. The accepted baseline is what git holds: a candidate is committed with the screen's code once its round is recorded, and becomes the accepted baseline when the owner accepts the screen (§UI States).
+- **Never to turn a test green.** Once a round is recorded, do not run `--update-snapshots` to make a failing visual test pass; that is the visual form of weakening an assertion. A visual change needs a new round, which the owner sees on the owner review.
 - **Cases and findings.** Visual cases are UI-tier cases (`TC-{SCREEN}-UI-NN`). A failed comparison is a finding, with the diff image Playwright writes as its actual.
 - **For the coder.** Each state must settle and hold still: no animation still running once it is shown, and a region that changes by itself is an element of its own, so the test can mask it without masking its neighbours.
 
@@ -369,37 +420,36 @@ An assertion on the DOM passes on a screen that looks wrong, and a screen judged
 
 ## Recording Results
 
-Results go into `Test_Instruction/{screen}.md` §Frontend — the same artifact the backend track uses. Keeping one file per screen means the Stage 5 reviewer reads one place and the registry's `status_fe` has a single evidence source.
+The result files go into the screen's evidence folder (`screens/{screen_key}/evidence/`), and the case list into the screen's tests (`screens/{screen_key}/tests.md`) §Frontend, the same file the backend track uses. Every status line in the tests is generated by `screen_record.py --write --only test`; write none by hand. Keeping one place per screen means the Stage 5 reviewer reads one place and the registry's `status_fe` has a single evidence source.
 
-If the team also wants a spreadsheet view for QA, generate it **from** that section rather than maintaining it separately. Two hand-maintained records of the same test run will disagree within a week, and nobody will know which one is right.
+If the team also wants a spreadsheet view for QA, generate it **from** the result files rather than maintaining it separately. Two hand-maintained records of the same test run will disagree within a week, and nobody will know which one is right.
 
-**The result file is evidence too.** Keep the runner's JUnit result (Playwright: `--reporter=junit` with `PLAYWRIGHT_JUNIT_OUTPUT_FILE`) beside the screen's `Test_Instruction`, and name the rule a test proves in its title (`BR-ORD-01: ...`): gate G4 reads titles from the result, not comments from the source, to show which rules an end-to-end test that ran and passed backs. A stubbed spec needs the app's own gates stubbed as well (a permission lookup, say), or every test lands on the gate's page and fails on its first locator.
+**The result file is evidence too.** Keep the runner's JUnit result (Playwright: `--reporter=junit` with `PLAYWRIGHT_JUNIT_OUTPUT_FILE`) in the screen's evidence folder, and name the rule a test proves in its title (`BR-ORD-01: ...`): gate G4 reads titles from the result, not comments from the source, to show which rules an end-to-end test that ran and passed backs. A stubbed spec needs the app's own gates stubbed as well (a permission lookup, say), or every test lands on the gate's page and fails on its first locator.
 
 Every finding carries: case id, expected, actual, root cause where known, impact, and suggested fix. A finding without an expected-versus-actual pair is an opinion.
 
-**A difference from the legacy screen or its output is a proposal, not an approval.** Write the difference and what you propose (keep the legacy behavior, or accept the new one, and why); never mark it accepted. The parent asks the owner once, with every difference of the screen numbered, and records each approval with the owner's name and date, plus a `traceability` row in `Known_Issues.md` marked `wont_fix` (`BACKEND_TESTING.md`, parity).
+**A difference from the legacy screen or its output is a decision for the owner, recorded, not asked.** Record it with `adr.py record --kind difference`, its cause in one plain sentence as the answer, and go on; the owner answers it on the owner review (`BACKEND_TESTING.md`, parity, for the parity case and its `approvedDifference`). A legacy fact you measured that the extraction contradicts or lacks is also an erratum (`MASTER_WORKFLOW.md` §Errata).
 
 <!-- from FRONTEND_TESTING.md -->
-> Source: FRONTEND_TESTING.md § UI Sign-Off
+> Source: FRONTEND_TESTING.md § UI States
 
-## UI Sign-Off
+## UI States
 
-How a screen looks is a decision for a person, the project lead's call, so no agent approves it. Asked once per round from pictures, it costs one answer; found by the user after review, each request about the look costs a coding pass and a full review iteration.
+How a screen looks is a decision for a person, the owner's, so no agent approves it, and nobody is asked during a stage. On a measured run the owner answered a mid-run sign-off `accepted` without opening the sheet: a question asked in the middle of other work gets a fast answer, not a considered one. So 4b records every state of the built screen, and the owner judges the look once, after Stage 5, on the owner review page, beside the legacy screen (`MASTER_WORKFLOW.md` §Owner Review).
 
-1. Once the suite has run and written its candidates, the tester builds the sheet and the round's record:
+1. Once the suite has run and written its candidates, the tester records the round:
 
    ```bash
    python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_ui_sheet.py" --screen "<screen>" --key <screen_key> \
-     --shots <snapshot folder> --record {{DOCS_DIR}}/Test_Instruction/<screen_key>/ui-signoff.json \
+     --shots <snapshot folder> --record <the screen's evidence folder>/ui-states.json \
      [--ref as-is=<screenshot>] [--ref to-be=<wireframe.html#anchor>]
    ```
 
-   The sheet shows, per state, the accepted picture (what git holds) beside the candidate, marked new, changed, unchanged or removed, with the references beside them. With no `--out` it lands in `<repo>/.ak/ui-signoff/<screen_key>-round-N.html`: never in the documentation, since it embeds every picture and the local paths of its references, and never under the e2e output folder, which a test rerun (the reviewer's among them) wipes. The record, `ui-signoff.json`, is a list of rounds; each holds the sha256 of every candidate and the snapshot folder. The tester returns the sheet's path and the states that are new or changed, and stops there.
-2. The parent asks the user once: reply `accepted`, or a numbered list of changes naming the states. The user judges the built screen against the look answers the plan already holds (§4.7 of the screen plan), so a question settled before 3b is not reopened by accident.
-3. When the user answers, the parent adds `"decision"` (exactly `accepted`, or the numbered list), `"by"` and `"date"` to that round in `ui-signoff.json`. Changes go back to Stage 3b all in one batch, then 4b runs again and a new sheet shows accepted against candidate per state. That is one **UI round**. Rounds are the user's loop, with no limit; they are not Stage 5 iterations.
-4. On `accepted`, the parent commits the candidates as the baseline, before Stage 6: `screen_record.py --only accept` reads each state's file from the commit at HEAD and compares its sha256 with the recorded one, and a difference or a missing file makes the recommendation `fix required` (`committed baselines differ from the accepted ones`). The commit changes the files the coding record lists, so the parent then reruns `screen_record.py --write --only coding`.
+   The record, `ui-states.json` in the screen's evidence folder (`screens/{screen_key}/evidence/`), is a list of rounds; each holds the sha256 of every candidate, the file of each state and the snapshot folder. It holds no decision: the owner's answer goes into the owner review. The script also writes a sheet under `<repo>/.ak/ui-signoff/`, the committed picture beside the candidate per state; it is a working view for the coder and the reviewer, never in the documentation (it embeds every picture and the local paths of its references), and nobody is asked to answer it. The tester returns the states that are new or changed, and goes on.
+2. The parent commits the candidates of the latest round with the screen's code before the owner review is written. The owner review shows the pictures from the round's snapshot folder, so the page, the round's hashes and the commit are the same pictures; the owner's `FINAL: accept` makes them the accepted baseline.
+3. A look change the owner asks for goes back to Stage 3b in one batch with every other look change of the answer, then 4b runs again and records a new round, and one diff-only review iteration follows. That is one **UI round**. Rounds are the owner's loop; they are not Stage 5 iterations.
 
-When every state is unchanged against the accepted baseline there is nothing to sign off, and no round is opened. The tester never answers the question and never fills in the decision; neither does the parent. A screen in Backfill mode gets one round on its current look. A request about the look after Stage 5 approval reopens sign-off (3b, 4b, a round), followed by one diff-only review iteration.
+When every state is unchanged against the committed baseline, no round is recorded. The tester never decides the look; neither does the parent. A screen in Backfill mode gets one round on its current look. Every look question that came up while building is a decision of kind `default` the planner or the coder recorded, and the owner answers it on the same page.
 
 <!-- from FRONTEND_TESTING.md -->
 > Source: FRONTEND_TESTING.md § Relationship To The Pipeline
@@ -407,10 +457,10 @@ When every state is unchanged against the accepted baseline there is nothing to 
 ## Relationship To The Pipeline
 
 - Runs as Stage 4b, beside Stage 4a once both coding stages have closed (`MASTER_WORKFLOW.md` Rule 2): the screen's own spec twice, the whole suite once.
-- Ends, for a frontend track, with UI sign-off: Stage 5 does not start before the latest round is `accepted`, and the reviewer checks that the committed baselines are the accepted ones without judging the look again.
+- Ends, for a frontend track, with a recorded UI round (§UI States). Stage 5 does not wait for the owner: the reviewer checks that the committed baselines match the latest round's hashes and does not judge the look.
 - Its results are one of the inputs the Stage 5 reviewer checks, alongside the backend test results.
 - It does not set `status_fe` — only a Stage 5 approval does that.
-- Findings that affect more than one screen are promoted to `Known_Issues.md`.
+- Findings that affect more than one screen, and defects left open, are returned as intended `Known_Issues.md` rows; the parent writes them.
 
 <!-- from FRONTEND_TESTING.md -->
 > Source: FRONTEND_TESTING.md § Project-Specific Notes Live Elsewhere

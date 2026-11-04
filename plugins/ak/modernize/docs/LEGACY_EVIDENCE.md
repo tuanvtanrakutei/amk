@@ -4,7 +4,7 @@
 
 This document answers one question: **where does business logic hide in a legacy Access application, and how do we prove we found all of it?**
 
-The evidence sub-check of coverage gate **G2** (see `TRACEBACK_GATES.md`) enforces that every applicable evidence object for a screen has been examined, by checking that the screen plan's evidence section cites it. This document defines what "applicable" means for each legacy variant.
+The evidence sub-check of coverage gate **G2** (see `TRACEBACK_GATES.md`) enforces that every applicable evidence object for a screen has been examined, by checking that the evidence section of the screen's contract (`screens/{screen_key}/contract.md`) cites it. This document defines what "applicable" means for each legacy variant.
 
 <!-- card: none -->
 ## Contents
@@ -26,6 +26,7 @@ The evidence sub-check of coverage gate **G2** (see `TRACEBACK_GATES.md`) enforc
   - [6.2 File Discovery — Match The Real Contract, Not The Template's Own Filename](#62-file-discovery-match-the-real-contract-not-the-templates-own-filename)
   - [6.3 Cross-Artifact Screen Identity — What Is Guaranteed And What Is Not](#63-cross-artifact-screen-identity-what-is-guaranteed-and-what-is-not)
   - [6.4 Why Pre-Flight Checks Exactly `phase2`/`phase4`/`phase5`, Not Fewer Or More](#64-why-pre-flight-checks-exactly-phase2phase4phase5-not-fewer-or-more)
+  - [6.5 When A Stage Measures The Legacy Differently: Errata](#65-when-a-stage-measures-the-legacy-differently-errata)
 - [7. Evidence Sufficiency Rule](#7-evidence-sufficiency-rule)
 - [Related Documents](#related-documents)
 
@@ -176,7 +177,7 @@ These appear constantly in Access code and have no direct equivalent in the targ
 | `Date()` / `Now()` | Server-local date/time | Depends on `USE_TZ` and `TIMEZONE` in `PROJECT_CONFIG.md` |
 | Currency data type | Fixed-point, 4 decimal places | Use decimal, never float; confirm scale against the legacy field |
 | Multi-value field | Hidden junction table | Model an explicit relation; do not flatten into one column |
-| Cascade delete on a relationship | Deletes children | Contrast with a protective delete policy; treat any change as an accepted difference requiring sign-off |
+| Cascade delete on a relationship | Deletes children | Contrast with a protective delete policy; treat any change as a difference the owner answers: a decision of kind `difference` |
 | `Deleted` / soft-delete flag column | Row hidden rather than removed | Every query must filter it; missing the filter silently changes results |
 
 <!-- /card -->
@@ -286,7 +287,7 @@ identically in every artifact `ak` produces:
 `Object` value verbatim into `Screens_Registry.md`'s `screen` column — from that point on,
 **this copy is the project's canonical spelling**, protected by Screens_Registry.md's own
 "never rename `screen`" rule. When a later artifact (a `TraceabilityMatrix.csv` row, a
-`Coding_Records` reference) names what is clearly the same legacy screen with a different
+contract or code review) names what is clearly the same legacy screen with a different
 string, reconciling that is a **judgment call for the agent executing G1/G2 at gate time**,
 the same way it already reads a hand-built anchor — not a job for a scripted fuzzy-match. A
 script guessing two strings mean the same screen is exactly the kind of unverifiable guess
@@ -342,6 +343,18 @@ Separately: the **content** of `phase4-workflow-reconstruction.md` and
 `phase5-document-integration.md` is read by no script in this pipeline - only their *gate
 status* matters mechanically. Phase 4's workflows reach Stage 1 through
 `TraceabilityMatrix.csv`, which `screen_scope.py` reads.
+
+<!-- /card -->
+<!-- card: pre s1 s2 s3a s3b s4a s4b s5 -->
+### 6.5 When A Stage Measures The Legacy Differently: Errata
+
+The extraction is what was believed before any screen was built; a screen run measures the legacy runtime. When the two disagree, the measurement wins, and the extraction has to be told. On a live project an extraction decision said two list screens sort by store code, then product code. Their screen runs measured something else: the query has no ORDER BY, the order is date, code, then name in Shift_JIS order, and Jet groups names that differ only in case, width, kana or trailing spaces. That measurement lived only in the docs folder, and the next screen's planner read the extraction first.
+
+- **Record.** A stage that measures or proves a legacy fact that contradicts or extends an extraction document, register or decision runs `errata.py record --docs <docs> --id ERR-{screen_key}-<n> --screen {screen_key} --extraction-id <id> --believed ... --measured ... --evidence <the case file, the capture>` (plus `--patch` when the registers can take the correction by script; `MASTER_WORKFLOW.md` §Errata). The row lands in the project's `errata.json` as `proposed`. The stage that measured the fact already holds it, so the row costs a few thousand tokens; do not edit the extraction itself. While two stage agents of one screen run at once, return the command in the handoff and the parent runs it.
+- **Only the legacy.** An erratum is a fact about the legacy system. A choice for the new system is a decision (`adr.py record`); a bug or a task left to do is an issue. A decision may cite an erratum id in `--rests-on`.
+- **Cite, do not restate.** The contract's legacy baseline cites extraction ids for what the extraction already holds, and writes out only what is new, each new fact with its errata id.
+- **Read before planning.** Pre-flight warns on rows `accepted` and not yet applied (`errata.py list --docs <docs> --state accepted`): plan from the erratum, not from the superseded extraction text. The owner answers each `proposed` row on the owner review, and the parent then runs `errata.py apply` (`MASTER_WORKFLOW.md` §Errata).
+- **Capturing from the legacy runtime has an effect**: it opens the legacy application, may lock its files and writes files. It is granted once for the project in `PROJECT_CONFIG.md` §Standing Permissions, not asked per screen. When that section does not grant it, ask once and record the answer there.
 
 <!-- /card -->
 <!-- card: pre -->

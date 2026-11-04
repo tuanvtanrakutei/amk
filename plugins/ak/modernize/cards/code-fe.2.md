@@ -4,119 +4,6 @@
 > Stages held: s3b. The source named above each block is the authority; open it when this card is not enough.
 > This card has 2 parts: `code-fe.md`, `code-fe.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
-<!-- from TRACEBACK_GATES.md -->
-> Source: TRACEBACK_GATES.md § Mode-Aware Behavior
-
-## Mode-Aware Behavior
-
-`MASTER_WORKFLOW.md` resolves three modes. Gates behave differently under each.
-
-| Mode | Gate behavior |
-|---|---|
-| **Greenfield** | Full check, normal threshold. Most HIGH findings appear here because no prior pass examined the evidence |
-| **Backfill** | Full check, HIGH threshold calibrated higher. The relevant G3 sub-check is usually a no-op because the code already exists — G3 reporting zero findings for that track is expected, not suspicious. G1 and G2 produce the value in this mode by catching documentation gaps against shipped code |
-| **Refresh** | Fast-pass on the diff since the artifact's freshness header date: evidence files modified after it, rules added since, endpoints and components added since. If the freshness header is missing, fall back to a full check |
-
-G3 respects each track's own mode. With `be_mode: Backfill, fe_mode: Greenfield`, the API sub-check fast-passes while the UI sub-check runs a full check.
-
-<!-- from TRACEBACK_GATES.md -->
-> Source: TRACEBACK_GATES.md § Cross-Gate Visibility
-
-## Cross-Gate Visibility
-
-Every gate writes to `Known_Issues.md` with `type: traceability`. Later gates read those rows during their own pre-check, which the pre-flight issue-log grep already covers.
-
-- G2 reads G1 findings. If G1 deferred an evidence item as MEDIUM, G2 still attempts to map the rules that item might hold — and upgrades to HIGH if a calculation rule turns up inside.
-- G3 reads G1 and G2 findings to build a cumulative picture across both tracks.
-- The reviewer reads all of them; Stage 5 is the canonical confirmation point.
-
-An item missed at G1 therefore resurfaces at G2 as an unmapped-rule risk and at review as an implementation-risk question. It cannot quietly disappear.
-
-<!-- from TRACEBACK_GATES.md -->
-> Source: TRACEBACK_GATES.md § What Gates Do Not Do
-
-## What Gates Do Not Do
-
-- Gates check **coverage**, never correctness. "Does the endpoint exist?" — not "is its output right?" Correctness belongs to Stage 4 tests and the Stage 5 parity review. Output parity is computed outside the gates by `screen_parity.py`, which compares saved legacy output with the new output byte for byte; the review reads its `PARITY.json`.
-- Only HIGH blocks. MEDIUM and LOW never stop the pipeline.
-- Gates do not replace review. They move detection of one subset — coverage — earlier. The reviewer still performs the full correctness pass, plus an independent coverage re-check so a gate omission is caught.
-
-<!-- from TRACEBACK_GATES.md -->
-> Source: TRACEBACK_GATES.md § Output Format
-
-## Output Format
-
-Each gate appends a short report to the stage summary:
-
-```text
-Stage 3b complete.
-  - Artifact: Coding_Records/{screen}.md §Frontend
-  - Gate G3 (Implementation Coverage)
-    API: 0 HIGH, 1 MEDIUM, 0 LOW
-      MEDIUM #1: export endpoint deferred, no deferral note in screen plan → issue row added
-    UI:  1 HIGH, 2 MEDIUM, 0 LOW
-      HIGH  #1: "print preview" button has no handler → awaiting decision
-      MEDIUM #2: empty-result state not implemented → issue row added
-      MEDIUM #3: keyboard Enter-to-next-field recorded as preserved, not implemented → issue row added
-  - Next: awaiting decision on HIGH #1 before Stage 4a
-```
-
-<!-- from LEGACY_EVIDENCE.md -->
-> Source: LEGACY_EVIDENCE.md § 6.1 The Enriched Tier — When Stage 0 Is A Five-Phase Analysis
-
-### 6.1 The Enriched Tier — When Stage 0 Is A Five-Phase Analysis
-
-Items 5–7 above are stated generically because Stage 0's producer is unspecified. When the
-producer is a five-phase legacy analysis (this plugin is designed to run after one), those three
-optional items exist concretely, and become the **primary** Stage 1 input rather than a bonus:
-
-| Optional item above | Concrete artifact | Format |
-|---|---|---|
-| 5. Draft screen inventory | Phase2 §1 "Screen, Form, and Report Inventory"; per-screen purpose and what differs in Phase2 §3 (`### {FORM_ID} — {FORM_NAME}`); fields, controls and events in `ScreenCatalogue.md` | phase document |
-| 6. Dependency map | `TraceabilityMatrix.csv` (`traceability-row`: `screen`, `vba_event`, `processing`, `data_target`, `output`, `evidence_ids`) | schema-defined CSV |
-| 7. Extraction coverage report | `coverage.json` (`extracted` / `skipped` / `failed` / `unsupported` per object type), `failures/extraction-failures.json` | schema-defined JSON |
-
-Three more artifacts have no generic-contract equivalent above, because nothing in a manual or
-tool-agnostic handoff produces them:
-
-- **`Evidence.json`** (`evidenceItem`, schema-defined) — a hash-anchored evidence register.
-  `TRACEBACK_GATES.md` §Anchor Format cites its `id` in preference to a hand-built anchor
-  whenever it is present.
-- **`*_DecisionQueue.json`** (written by `$ak decisions`) — every open question, unknown and risk
-  the phases raised: who can answer, what it blocks, and what the pipeline proceeds on meanwhile.
-  Pre-flight step 8 reads it per screen through `scripts/screen_decisions.py`. Absent when the
-  project never ran `$ak decisions`; the pre-flight line says so.
-- **`run-state.json` → `phase_gates`** — per-phase `PENDING | READY | PUBLISHED | REJECTED`. A workspace built phase by phase writes no `run-state.json`; there `$ak conformance` on its `output/` is the gate (`MASTER_WORKFLOW.md` pre-flight step 5).
-  Pre-flight reads this before Stage 1 rather than judging evidence sufficiency by eye.
-
-**Precedence when both exist:** the enriched artifacts are the source Stage 1 reads; raw
-export directories (`{{EVIDENCE_CODE_DIR}}` etc.) remain the source for what the phases reference
-but do not embed — report output samples for Stage 4 format comparison, screenshots for Stage
-3b / G3 parity. Neither replaces §7's evidence sufficiency rule; a screen with `phase_gates:
-phase2 = PUBLISHED` but no matching raw output sample still has nothing to compare a Stage 4
-export against.
-
-State in the pre-flight report which tier was used for this screen. A run that silently fell
-back from the enriched tier to the generic minimum looks identical to one that had the
-stronger signal, and that silent equivalence is the failure this note exists to prevent.
-
-<!-- from CONVENTIONS.md -->
-> Source: CONVENTIONS.md § 1. Naming And Formatting
-
-## 1. Naming And Formatting
-
-- `snake_case` for Python identifiers and for JSON field names.
-- Field naming, matched to the target schema:
-  - business codes end in `{{CODE_FIELD_SUFFIX}}`
-  - boolean flags end in `{{BOOL_FIELD_SUFFIX}}`
-  - datetimes end in `{{TIME_FIELD_SUFFIX}}`
-- Model `Meta` sets `db_table`, `verbose_name`, and `ordering`.
-- `verbose_name` in `{{VERBOSE_NAME_LANG}}`; `help_text` in `{{HELP_TEXT_LANG}}`.
-- Foreign keys use a protective delete policy by default. A cascading delete is a deliberate decision that must appear in the screen plan, because it changes what a user's delete action destroys.
-- Import order: standard library, then Django and DRF, then third-party, then local — one blank line between groups.
-- Maximum line length `{{MAX_LINE_LENGTH}}`.
-- Master models inherit `{{MODEL_BASE_CLASS}}` where the project defines one.
-
 <!-- from CONVENTIONS.md -->
 > Source: CONVENTIONS.md § 2. Numbers And Dates
 
@@ -169,7 +56,7 @@ One screen owns one directory under `{{FE_PAGE_DIR}}`. Shared pieces move up onl
 ## 2. Routing
 
 - All screens mount under `{{FE_ROUTE_BASE}}`.
-- The route path for a screen comes from the screen plan's frontend contract, not invented at coding time.
+- The route path for a screen comes from the contract's frontend contract, not invented at coding time.
 - A screen reachable only from a parent screen is still a real route; deep-linking to it must work, because operators bookmark screens.
 
 <!-- from FRONTEND_CODING.md -->
@@ -180,7 +67,7 @@ One screen owns one directory under `{{FE_PAGE_DIR}}`. Shared pieces move up onl
 **Components never call HTTP directly.** Every request goes through a typed module in `{{FE_API_DIR}}`.
 
 - One module per backend resource, exporting one function per endpoint.
-- Request and response types live in `{{FE_TYPES_DIR}}` and **mirror the backend contract** in the screen plan. If the backend returns `snake_case`, the type declares `snake_case` — do not silently rename fields in the client, because a renamed field breaks the traceability chain from legacy column to rendered cell.
+- Request and response types live in `{{FE_TYPES_DIR}}` and **mirror the backend contract** in the contract. If the backend returns `snake_case`, the type declares `snake_case` — do not silently rename fields in the client, because a renamed field breaks the traceability chain from legacy column to rendered cell.
 - Every function's return type is explicit. No `any` at the boundary; parse or narrow instead.
 - Error shape follows the backend's standard error payload. Do not invent a second error format on the client.
 - **A shared interceptor never turns a failure into a value.** One that resolves a 500 or a network error with `undefined` (or an empty object) makes every call site read "no data" where it should read "failed", and a screen then shows its empty state over an outage. The failure reaches the caller as an error: let the interceptor reject, or have the API function check the status and throw its own. A browser case that answers the screen's request with a 500 must end in the error state.
@@ -196,7 +83,7 @@ Use `{{FE_QUERY_LIB}}` for all server data.
 - **Query keys** are stable arrays that include every parameter affecting the result: `['orderInquiry', { storeCode, dateFrom, dateTo, cursor }]`. A key missing a filter causes stale data to be served after the user changes that filter — a defect that looks like a backend bug.
 - **Never hand-roll caching** with a store or a `useEffect`. Cache invalidation belongs to the query library.
 - **Mutations invalidate explicitly.** After a create, update, or delete, invalidate the affected query keys. If the legacy screen refreshed its grid after saving, the modern screen must too — that refresh is observable behavior, not an implementation detail.
-- **Cursor pagination** (see `{{BACKEND_RULES_DOC}}`) has no total count and no page numbers. The UI therefore offers next and previous, or infinite scroll — never a numbered pager. If the legacy screen showed a record count, that requirement belongs in the screen plan as a gap to resolve, not as a client-side count of the current page.
+- **Cursor pagination** (see `{{BACKEND_RULES_DOC}}`) has no total count and no page numbers. The UI therefore offers next and previous, or infinite scroll — never a numbered pager. If the legacy screen showed a record count, that requirement belongs in the contract as a gap to resolve, not as a client-side count of the current page.
 
 <!-- from FRONTEND_CODING.md -->
 > Source: FRONTEND_CODING.md § 5. Global State
@@ -222,7 +109,7 @@ Copying server data into a store is the most common source of screens that displ
 
 Use `{{FE_FORM_LIB}}`.
 
-- The validation schema mirrors the backend's validation rules and the legacy field rules recorded in the screen plan.
+- The validation schema mirrors the backend's validation rules and the legacy field rules recorded in the contract.
 - **Client validation never replaces server validation.** It exists to give fast feedback. The server remains authoritative, and the client must render server-side field errors returned by the API.
 - Required-field marking, input masks, and maximum lengths come from the legacy field properties captured during evidence extraction — not from a developer's assumption about what looks reasonable.
 - Numeric fields that represent money or quantity use a decimal-safe representation end to end. Do not let a value pass through a JavaScript number where precision matters; keep it as a string in the payload if the backend expects a string.
@@ -232,22 +119,22 @@ Use `{{FE_FORM_LIB}}`.
 
 ## 7. Legacy UI Parity
 
-This is the section that decides whether operators accept the new screen. Access forms carry behavior that is invisible in a screenshot and easy to drop. Each item below is either **preserved** or **an accepted difference recorded in the screen plan** — never silently changed.
+This is the section that decides whether operators accept the new screen. Access forms carry behavior that is invisible in a screenshot and easy to drop. Each item below is either **preserved** or **a difference recorded as a decision and cited in the contract** — never silently changed.
 
 | Legacy Access behavior | Why it matters | Modern handling |
 |---|---|---|
-| **Enter moves to the next control** | Access default. Operators type entire records without touching the mouse. Web default submits the form instead | Decide explicitly. If preserved, implement key handling per the screen plan; if changed, record it as an accepted difference — this one generates complaints |
+| **Enter moves to the next control** | Access default. Operators type entire records without touching the mouse. Web default submits the form instead | Decide explicitly. If preserved, implement key handling per the contract; if changed, record it as a decision of kind `difference` — this one generates complaints |
 | **Explicit tab order** | Data-entry speed depends on it; the visual order and the tab order often differ | Reproduce the recorded tab order; do not rely on DOM order alone |
-| **Default focus on open** | The first field is often not the first control | Set focus per the screen plan |
+| **Default focus on open** | The first field is often not the first control | Set focus per the contract |
 | **Locked versus Disabled** | Access distinguishes them: locked is readable and copyable, disabled is greyed out and skipped in tab order | Do not collapse both into `disabled`; a locked field stays focusable and selectable |
 | **Default values on a new record** | Business rules hide here (today's date, current user's store, a status code) | Implement from the recorded field defaults, not from what seems sensible |
 | **Combo box limit-to-list** | Rejects values outside the list; the message text is part of the behavior | Match the constraint and the message |
-| **Record navigation and record counter** | Bound forms show position within a result set | Reproduce only if the screen plan says operators used it; otherwise record the difference |
+| **Record navigation and record counter** | Bound forms show position within a result set | Reproduce only if the contract says operators used it; otherwise record the difference as a decision of kind `difference` |
 | **Continuous or datasheet view** | A repeating row grid where each row is fully editable | Implies an editable grid, not a read-only table with an edit modal — choosing a modal is a behavior change |
 | **Dirty-record warning on navigate away** | Prevents silent loss of typed data | Implement an unsaved-changes guard |
 | **Message box text** | Operators recognize and act on exact wording; support scripts quote it | Preserve the text through `{{I18N_LIB}}`; a reworded message is a behavior change |
 | **Print preview** | Access opened a preview window before printing | Decide between an in-browser preview and a direct download, and record the choice |
-| **Keyboard shortcuts and function keys** | Legacy screens often bind F-keys to actions | Reproduce what the screen plan lists; note any browser conflict as a gap |
+| **Keyboard shortcuts and function keys** | Legacy screens often bind F-keys to actions | Reproduce what the contract lists; note any browser conflict as a gap |
 
 If any of these is unclear from the evidence, it is an open question for Stage 2, not a decision to make while coding.
 
@@ -268,7 +155,7 @@ For screens whose purpose is a report, export, or print:
 
 ## 9. Tables And Grids
 
-- Column order, headers, and alignment follow the legacy output or form layout recorded in the screen plan.
+- Column order, headers, and alignment follow the legacy output or form layout recorded in the contract.
 - Totals and subtotals appear where the legacy screen placed them. Moving a total row from bottom to top is a behavior change.
 - Sorting: only where the legacy screen allowed it. Adding sortable columns everywhere sounds like an improvement and quietly diverges from a report whose row order is part of its meaning.
 - Number, date, and currency formatting comes from the legacy display format, not the browser locale default.
@@ -285,7 +172,7 @@ Every screen that loads data implements all four, explicitly:
 3. **Error** — renders the server's message where one is supplied, with a retry affordance. Never swallow an error into an empty state; that turns a backend fault into a silent wrong answer.
 4. **Refreshing** — a reload of data already on screen: a page change, a page-size change, a filter applied again, a refetch on re-entry. The rows shown stay until the new ones arrive, the region is marked busy (`aria-busy`, dimmed), and the loading state does **not** replace it. Replacing it makes the table flicker on every page change and loses the user's place.
 
-The usual cause of a flickering table is a hook that treats every fetch as a first load: it empties the rows and reports loading whenever a request is in flight. With `{{FE_QUERY_LIB}}` keep the previous result while the next one loads (TanStack Query: `placeholderData: keepPreviousData`), report loading only while nothing has arrived yet (`isPending`), and derive refreshing from a fetch in flight over data already shown (`isFetching && !isPending`). Decide what a data-dependent action (print, export) does while refreshing, and say it in the screen plan.
+The usual cause of a flickering table is a hook that treats every fetch as a first load: it empties the rows and reports loading whenever a request is in flight. With `{{FE_QUERY_LIB}}` keep the previous result while the next one loads (TanStack Query: `placeholderData: keepPreviousData`), report loading only while nothing has arrived yet (`isPending`), and derive refreshing from a fetch in flight over data already shown (`isFetching && !isPending`). Decide what a data-dependent action (print, export) does while refreshing, and say it in the contract.
 
 The most common defects at G3 UI are a missing empty state on a search screen and a list that flickers on page change.
 
@@ -327,7 +214,7 @@ Before closing Stage 3b:
 
 - `{{FE_LINT_CMD}}` passes on touched files.
 - Type checking passes; no new `any` at an API boundary.
-- Every control listed in the screen plan's control inventory has a component, and every planned interaction has a handler — this is what G3's UI sub-check verifies.
+- Every control listed in the contract's control inventory has a component, and every planned interaction has a handler — this is what G3's UI sub-check verifies.
 
 <!-- from FRONTEND_CODING.md -->
 > Source: FRONTEND_CODING.md § 15. Project-Specific Patterns
@@ -365,9 +252,9 @@ exist that a real pattern, not a guess, can be written down.
 
 A written pattern document says what to do; a reference screen shows what it looks like when done, including the parts nobody wrote down. Prose cannot convey how the pieces are wired, and a new screen built only from principles reliably diverges in small ways that each look reasonable and together make the codebase inconsistent.
 
-Take from it: file layout, where the screen-private hook sits and what it returns, how the form or table is split between container and presentation, how loading, empty and error states are rendered, and how messages are organized. Deviate only where this screen genuinely differs, and say so in `Coding_Records/{screen}.md` — an undocumented deviation reads as an accident to the reviewer.
+Take from it: file layout, where the screen-private hook sits and what it returns, how the form or table is split between container and presentation, how loading, empty and error states are rendered, and how messages are organized. Deviate only where this screen genuinely differs, and record it as a decision (`adr.py record --kind deviation`, `MASTER_WORKFLOW.md` §No Owner Question During A Stage): an undocumented deviation reads as an accident to the reviewer.
 
-If `{{FE_REFERENCE_SCREEN}}` is `n/a`, no screen has been reviewed yet. Say so in the coding record; the screen you are building becomes the reference and is worth extra care for that reason. Stage 5 offers to name it once it approves.
+If `{{FE_REFERENCE_SCREEN}}` is `n/a`, no screen has been reviewed yet. Say so in your handoff; the screen you are building becomes the reference and is worth extra care for that reason. Stage 5 offers to name it once it approves.
 
 <!-- from FRONTEND_CODING.md -->
 > Source: FRONTEND_CODING.md § 15.2 Use `{{PACKAGE_MANAGER}}`, Not Whichever One Is Installed
@@ -383,14 +270,14 @@ This applies to running scripts too, not just installing. If a command in this d
 
 ## 16. What This File Is Not
 
-- Not the backend contract — that is the screen plan §3 and `{{BACKEND_RULES_DOC}}`.
+- Not the backend contract — that is the screen's contract (`screens/{screen_key}/contract.md`) §3 and `{{BACKEND_RULES_DOC}}`.
 - Not the workflow — that is `MASTER_WORKFLOW.md`.
-- Not the test specification — that is `Test_Instruction/README.md` §Frontend, executed at Stage 4b.
+- Not the test specification — that is the screen's tests (`screens/{screen_key}/tests.md`) §Frontend, written and run at Stage 4b.
 - Not the frontend test method — that is `FRONTEND_TESTING.md`.
 - Not language-level style (naming, types, formatting) — that is `{{CONVENTIONS_DOC}}`.
 - Not the project's concrete component patterns — see §15.
 
-Where this file conflicts with `{{CONVENTIONS_DOC}}` on a frontend-specific matter, this file wins. Where it conflicts with the screen plan on observable behavior, the screen plan wins — and if the screen plan looks wrong, that is a Stage 2 correction, not a coding-time improvisation.
+Where this file conflicts with `{{CONVENTIONS_DOC}}` on a frontend-specific matter, this file wins. Where it conflicts with the contract on observable behavior, the contract wins — and if the contract looks wrong, that is a Stage 2 correction, not a coding-time improvisation.
 
 <!-- from FRONTEND_TESTING.md -->
 > Source: FRONTEND_TESTING.md § Visual Baseline
@@ -402,7 +289,7 @@ An assertion on the DOM passes on a screen that looks wrong, and a screen judged
 - **What is captured.** `toHaveScreenshot` of the screen in each visible state: first load with data, empty result, error, refreshing (the response held back, as in the transition case above), and each dialog or panel the plan's interaction table opens. One file per state, `<screen_key>-<state>.png`.
 - **Only inside the end-to-end container**, the image `{{FE_E2E_TEST_CMD}}` runs in. Fonts and rendering differ per host, so a baseline made on one host fails on every other.
 - **Stable input.** Mask the regions that change by themselves (today's date, a timestamp, a clock), and take the data from the fixtures the UI tier already uses.
-- **Candidates and baseline.** `{{FE_E2E_TEST_CMD}}` with Playwright's `--update-snapshots` writes candidates into the working tree. The accepted baseline is what git holds: a candidate becomes one only when UI sign-off accepts it and it is committed with the screen's code.
-- **Never to turn a test green.** After sign-off, do not run `--update-snapshots` to make a failing visual test pass; that is the visual form of weakening an assertion. A visual change after sign-off needs a new sign-off round.
+- **Candidates and baseline.** `{{FE_E2E_TEST_CMD}}` with Playwright's `--update-snapshots` writes candidates into the working tree. The accepted baseline is what git holds: a candidate is committed with the screen's code once its round is recorded, and becomes the accepted baseline when the owner accepts the screen (§UI States).
+- **Never to turn a test green.** Once a round is recorded, do not run `--update-snapshots` to make a failing visual test pass; that is the visual form of weakening an assertion. A visual change needs a new round, which the owner sees on the owner review.
 - **Cases and findings.** Visual cases are UI-tier cases (`TC-{SCREEN}-UI-NN`). A failed comparison is a finding, with the diff image Playwright writes as its actual.
 - **For the coder.** Each state must settle and hold still: no animation still running once it is shown, and a region that changes by itself is an element of its own, so the test can mask it without masking its neighbours.
