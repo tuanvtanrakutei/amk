@@ -116,7 +116,7 @@ Before writing code:
 
 1. Identify the tables and fields involved via `{{TABLE_MAP_DOC}}`. Use the target schema's names; do not invent columns.
 2. Trace the legacy behavior from the evidence directories, per `LEGACY_EVIDENCE.md` for `{{LEGACY_VARIANT}}`.
-3. Record the legacy-to-new mapping in `Screen_plans/{screen}.md` — the Stage 2 artifact — not as inline code comments.
+3. Record the legacy-to-new mapping in the screen's contract (`screens/{screen_key}/contract.md`), the Stage 2 artifact, not as inline code comments.
 
 If a table or field is missing from `{{TABLE_MAP_DOC}}`, stop and ask. Silently renaming or inventing a column is how a modernization project ends up with two incompatible schemas.
 
@@ -133,7 +133,7 @@ If a table or field is missing from `{{TABLE_MAP_DOC}}`, stop and ask. Silently 
 ## 6. Pagination
 
 - Reuse the project's shared pagination class, `{{PAGINATION_CLASS}}`, so behavior is consistent across screens.
-- Enable or disable pagination per endpoint based on the API contract in the screen plan and on legacy behavior.
+- Enable or disable pagination per endpoint based on the API contract in the screen's contract and on legacy behavior.
 
 Cursor pagination contract:
 
@@ -161,7 +161,7 @@ Do not rely on the default ordering unless the key it uses is explicitly include
 ### Other Pagination Rules
 
 - Never paginate a file export endpoint.
-- For POST endpoints that return data, follow the screen plan. If the contract says no pagination, return all rows with no `pagination` block.
+- For POST endpoints that return data, follow the screen's contract. If it says no pagination, return all rows with no `pagination` block.
 
 <!-- /card -->
 <!-- card: s3a s5 -->
@@ -417,7 +417,7 @@ The answer decides the severity, and the two cases are far apart:
 | Authentication enforced project-wide | Any **authenticated** user can invoke it regardless of their granted permissions | Privilege escalation between roles. Real, because per-action codes exist precisely so that view rights and delete rights differ |
 | No baseline enforced | The handler has neither authentication nor authorization | Unauthenticated access to whatever it exposes |
 
-Record which case applies in the screen plan, so a later reader does not have to infer it — and do not describe a gap as unauthenticated access when the deployed configuration authenticates.
+Record which case applies in the screen's contract, so a later reader does not have to infer it — and do not describe a gap as unauthenticated access when the deployed configuration authenticates.
 
 <!-- /card -->
 <!-- card: s3a s4a s5 -->
@@ -558,9 +558,13 @@ finding nothing proves nothing at all. Absence is only established by a complete
 <!-- card: s3a s5 -->
 ## 13. Documenting A Coding Decision
 
-Decisions made while coding go into `Coding_Records/{screen}.md`, not only into code comments. See its README for which section takes what.
+A coder writes no record of its own. What changed and whether lint passed are facts: `screen_record.py --write --only coding` writes them to the evidence folder (`screens/{screen_key}/evidence/coding.json`) from git and the result files, and the commit message is the changelog. What is left is judgement, and each kind has one home:
 
-Findings that affect more than one screen are promoted to `Known_Issues.md`.
+- A deviation from the contract is a decision: `adr.py record --kind deviation`, with the reason as the answer and the contract section it departs from as the question (`MASTER_WORKFLOW.md` §No Owner Question During A Stage). A reviewer who finds a deviation with no decision reads it as an accident.
+- An item deferred to later work, or a defect found while coding, is an issue: return it as an intended `Known_Issues.md` row, and the parent writes it.
+- A legacy fact you measured that contradicts or extends the extraction is an erratum (`MASTER_WORKFLOW.md` §Errata).
+
+A code comment may explain a line, but it is never the only record of a decision: nobody reads the code to find what the owner has to answer.
 
 ## 14. What This File Is Not
 
@@ -568,7 +572,7 @@ Findings that affect more than one screen are promoted to `Known_Issues.md`.
 - Not the backend test method — that is `BACKEND_TESTING.md`.
 - Not language-level style — that is `CONVENTIONS.md`.
 - Not the workflow — that is `MASTER_WORKFLOW.md`.
-- Not the per-screen contract — that is `Screen_plans/{screen}.md`.
+- Not the per-screen contract — that is the screen's contract (`screens/{screen_key}/contract.md`).
 - Not the architecture and scope constraints — that is `{{ARCHITECTURE_DOC}}`.
 
 On a workflow conflict the workflow document wins. On a scope conflict the architecture document wins. On a style conflict this file wins for backend-specific matters. Record any conflict in `Known_Issues.md` so the divergent document gets fixed rather than quietly ignored.

@@ -19,7 +19,7 @@ Stage 4b of `MASTER_WORKFLOW.md`. Runs beside Stage 4a once both coding stages h
 - [What Every Screen Must Cover](#what-every-screen-must-cover)
 - [Visual Baseline](#visual-baseline)
 - [Recording Results](#recording-results)
-- [UI Sign-Off](#ui-sign-off)
+- [UI States](#ui-states)
 - [Relationship To The Pipeline](#relationship-to-the-pipeline)
 - [Project-Specific Notes Live Elsewhere](#project-specific-notes-live-elsewhere)
 
@@ -37,8 +37,8 @@ Stage 4b of `MASTER_WORKFLOW.md`. Runs beside Stage 4a once both coding stages h
 <!-- card: s4b s5 -->
 ## Source Of Truth, In Priority Order
 
-1. `Test_Instruction/{screen}.md` — the specification, if it exists
-2. `Screen_plans/{screen}.md` — the frontend contract: control inventory, interactions, validation
+1. The screen's tests (`screens/{screen_key}/tests.md`) — the case list, if it exists
+2. The screen's contract (`screens/{screen_key}/contract.md`) — the frontend contract: control inventory, interactions, validation
 3. Legacy evidence — the exported form, report, and VBA, read with `{{SOURCE_ENCODING}}`
 4. Current code — last resort. When used, say so explicitly: *expected behavior derived from the current implementation; no specification comparison performed.* That sentence is the difference between a test that verifies a requirement and one that merely freezes today's behavior.
 
@@ -100,13 +100,13 @@ For AUTO tier, do **not** mock the backend. The point of that tier is that the r
 <!-- card: s4b s5 -->
 ## What Every Screen Must Cover
 
-Derive the case list from the screen plan's control inventory and interaction table — every row appears exactly once in the tier classification. Beyond that, these are always in scope:
+Derive the case list from the contract's control inventory and interaction table — every row appears exactly once in the tier classification. Beyond that, these are always in scope:
 
 - **Render**: title, section headings, field labels, default values on open, required-field marking, action buttons present and correctly enabled or disabled.
 - **Validation**: each required field empty produces the specified message, per action button.
 - **Four states**: loading, empty result, error and refreshing — each visually distinct. An empty state rendered as a blank region is the single most common frontend defect this pipeline catches.
 - **Transitions, not only end states**: hold back the response of a page change (and of every other reload of data on screen) and assert what is shown while it is pending — the previous rows, the busy marker, no loading line. A test that waits for the new page and checks it passes just as well on a table that flickered on the way. Check the case fails against a hook that empties the rows while fetching.
-- **Legacy parity behaviors** the screen plan marked preserved: keyboard navigation, focus order, locked versus disabled fields, message wording.
+- **Legacy parity behaviors** the contract marked preserved: keyboard navigation, focus order, locked versus disabled fields, message wording.
 - **Output path**: for a report or export screen, the request fires with the right parameters, and the returned artifact's content matches the legacy baseline.
 - **State screenshots**: a picture of every visible state, compared with the accepted one (Visual Baseline below).
 
@@ -119,8 +119,8 @@ An assertion on the DOM passes on a screen that looks wrong, and a screen judged
 - **What is captured.** `toHaveScreenshot` of the screen in each visible state: first load with data, empty result, error, refreshing (the response held back, as in the transition case above), and each dialog or panel the plan's interaction table opens. One file per state, `<screen_key>-<state>.png`.
 - **Only inside the end-to-end container**, the image `{{FE_E2E_TEST_CMD}}` runs in. Fonts and rendering differ per host, so a baseline made on one host fails on every other.
 - **Stable input.** Mask the regions that change by themselves (today's date, a timestamp, a clock), and take the data from the fixtures the UI tier already uses.
-- **Candidates and baseline.** `{{FE_E2E_TEST_CMD}}` with Playwright's `--update-snapshots` writes candidates into the working tree. The accepted baseline is what git holds: a candidate becomes one only when UI sign-off accepts it and it is committed with the screen's code.
-- **Never to turn a test green.** After sign-off, do not run `--update-snapshots` to make a failing visual test pass; that is the visual form of weakening an assertion. A visual change after sign-off needs a new sign-off round.
+- **Candidates and baseline.** `{{FE_E2E_TEST_CMD}}` with Playwright's `--update-snapshots` writes candidates into the working tree. The accepted baseline is what git holds: a candidate is committed with the screen's code once its round is recorded, and becomes the accepted baseline when the owner accepts the screen (§UI States).
+- **Never to turn a test green.** Once a round is recorded, do not run `--update-snapshots` to make a failing visual test pass; that is the visual form of weakening an assertion. A visual change needs a new round, which the owner sees on the owner review.
 - **Cases and findings.** Visual cases are UI-tier cases (`TC-{SCREEN}-UI-NN`). A failed comparison is a finding, with the diff image Playwright writes as its actual.
 - **For the coder.** Each state must settle and hold still: no animation still running once it is shown, and a region that changes by itself is an element of its own, so the test can mask it without masking its neighbours.
 
@@ -128,46 +128,45 @@ An assertion on the DOM passes on a screen that looks wrong, and a screen judged
 <!-- card: s4b s5 -->
 ## Recording Results
 
-Results go into `Test_Instruction/{screen}.md` §Frontend — the same artifact the backend track uses. Keeping one file per screen means the Stage 5 reviewer reads one place and the registry's `status_fe` has a single evidence source.
+The result files go into the screen's evidence folder (`screens/{screen_key}/evidence/`), and the case list into the screen's tests (`screens/{screen_key}/tests.md`) §Frontend, the same file the backend track uses. Every status line in the tests is generated by `screen_record.py --write --only test`; write none by hand. Keeping one place per screen means the Stage 5 reviewer reads one place and the registry's `status_fe` has a single evidence source.
 
-If the team also wants a spreadsheet view for QA, generate it **from** that section rather than maintaining it separately. Two hand-maintained records of the same test run will disagree within a week, and nobody will know which one is right.
+If the team also wants a spreadsheet view for QA, generate it **from** the result files rather than maintaining it separately. Two hand-maintained records of the same test run will disagree within a week, and nobody will know which one is right.
 
-**The result file is evidence too.** Keep the runner's JUnit result (Playwright: `--reporter=junit` with `PLAYWRIGHT_JUNIT_OUTPUT_FILE`) beside the screen's `Test_Instruction`, and name the rule a test proves in its title (`BR-ORD-01: ...`): gate G4 reads titles from the result, not comments from the source, to show which rules an end-to-end test that ran and passed backs. A stubbed spec needs the app's own gates stubbed as well (a permission lookup, say), or every test lands on the gate's page and fails on its first locator.
+**The result file is evidence too.** Keep the runner's JUnit result (Playwright: `--reporter=junit` with `PLAYWRIGHT_JUNIT_OUTPUT_FILE`) in the screen's evidence folder, and name the rule a test proves in its title (`BR-ORD-01: ...`): gate G4 reads titles from the result, not comments from the source, to show which rules an end-to-end test that ran and passed backs. A stubbed spec needs the app's own gates stubbed as well (a permission lookup, say), or every test lands on the gate's page and fails on its first locator.
 
 Every finding carries: case id, expected, actual, root cause where known, impact, and suggested fix. A finding without an expected-versus-actual pair is an opinion.
 
-**A difference from the legacy screen or its output is a proposal, not an approval.** Write the difference and what you propose (keep the legacy behavior, or accept the new one, and why); never mark it accepted. The parent asks the owner once, with every difference of the screen numbered, and records each approval with the owner's name and date, plus a `traceability` row in `Known_Issues.md` marked `wont_fix` (`BACKEND_TESTING.md`, parity).
+**A difference from the legacy screen or its output is a decision for the owner, recorded, not asked.** Record it with `adr.py record --kind difference`, its cause in one plain sentence as the answer, and go on; the owner answers it on the owner review (`BACKEND_TESTING.md`, parity, for the parity case and its `approvedDifference`). A legacy fact you measured that the extraction contradicts or lacks is also an erratum (`MASTER_WORKFLOW.md` §Errata).
 
 <!-- /card -->
 <!-- card: s4b s5 orch -->
-## UI Sign-Off
+## UI States
 
-How a screen looks is a decision for a person, the project lead's call, so no agent approves it. Asked once per round from pictures, it costs one answer; found by the user after review, each request about the look costs a coding pass and a full review iteration.
+How a screen looks is a decision for a person, the owner's, so no agent approves it, and nobody is asked during a stage. On a measured run the owner answered a mid-run sign-off `accepted` without opening the sheet: a question asked in the middle of other work gets a fast answer, not a considered one. So 4b records every state of the built screen, and the owner judges the look once, after Stage 5, on the owner review page, beside the legacy screen (`MASTER_WORKFLOW.md` §Owner Review).
 
-1. Once the suite has run and written its candidates, the tester builds the sheet and the round's record:
+1. Once the suite has run and written its candidates, the tester records the round:
 
    ```bash
    python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_ui_sheet.py" --screen "<screen>" --key <screen_key> \
-     --shots <snapshot folder> --record {{DOCS_DIR}}/Test_Instruction/<screen_key>/ui-signoff.json \
+     --shots <snapshot folder> --record <the screen's evidence folder>/ui-states.json \
      [--ref as-is=<screenshot>] [--ref to-be=<wireframe.html#anchor>]
    ```
 
-   The sheet shows, per state, the accepted picture (what git holds) beside the candidate, marked new, changed, unchanged or removed, with the references beside them. With no `--out` it lands in `<repo>/.ak/ui-signoff/<screen_key>-round-N.html`: never in the documentation, since it embeds every picture and the local paths of its references, and never under the e2e output folder, which a test rerun (the reviewer's among them) wipes. The record, `ui-signoff.json`, is a list of rounds; each holds the sha256 of every candidate and the snapshot folder. The tester returns the sheet's path and the states that are new or changed, and stops there.
-2. The parent asks the user once: reply `accepted`, or a numbered list of changes naming the states. The user judges the built screen against the look answers the plan already holds (§4.7 of the screen plan), so a question settled before 3b is not reopened by accident.
-3. When the user answers, the parent adds `"decision"` (exactly `accepted`, or the numbered list), `"by"` and `"date"` to that round in `ui-signoff.json`. Changes go back to Stage 3b all in one batch, then 4b runs again and a new sheet shows accepted against candidate per state. That is one **UI round**. Rounds are the user's loop, with no limit; they are not Stage 5 iterations.
-4. On `accepted`, the parent commits the candidates as the baseline, before Stage 6: `screen_record.py --only accept` reads each state's file from the commit at HEAD and compares its sha256 with the recorded one, and a difference or a missing file makes the recommendation `fix required` (`committed baselines differ from the accepted ones`). The commit changes the files the coding record lists, so the parent then reruns `screen_record.py --write --only coding`.
+   The record, `ui-states.json` in the screen's evidence folder (`screens/{screen_key}/evidence/`), is a list of rounds; each holds the sha256 of every candidate, the file of each state and the snapshot folder. It holds no decision: the owner's answer goes into the owner review. The script also writes a sheet under `<repo>/.ak/ui-signoff/`, the committed picture beside the candidate per state; it is a working view for the coder and the reviewer, never in the documentation (it embeds every picture and the local paths of its references), and nobody is asked to answer it. The tester returns the states that are new or changed, and goes on.
+2. The parent commits the candidates of the latest round with the screen's code before the owner review is written. The owner review shows the pictures from the round's snapshot folder, so the page, the round's hashes and the commit are the same pictures; the owner's `FINAL: accept` makes them the accepted baseline.
+3. A look change the owner asks for goes back to Stage 3b in one batch with every other look change of the answer, then 4b runs again and records a new round, and one diff-only review iteration follows. That is one **UI round**. Rounds are the owner's loop; they are not Stage 5 iterations.
 
-When every state is unchanged against the accepted baseline there is nothing to sign off, and no round is opened. The tester never answers the question and never fills in the decision; neither does the parent. A screen in Backfill mode gets one round on its current look. A request about the look after Stage 5 approval reopens sign-off (3b, 4b, a round), followed by one diff-only review iteration.
+When every state is unchanged against the committed baseline, no round is recorded. The tester never decides the look; neither does the parent. A screen in Backfill mode gets one round on its current look. Every look question that came up while building is a decision of kind `default` the planner or the coder recorded, and the owner answers it on the same page.
 
 <!-- /card -->
 <!-- card: s4b s5 orch -->
 ## Relationship To The Pipeline
 
 - Runs as Stage 4b, beside Stage 4a once both coding stages have closed (`MASTER_WORKFLOW.md` Rule 2): the screen's own spec twice, the whole suite once.
-- Ends, for a frontend track, with UI sign-off: Stage 5 does not start before the latest round is `accepted`, and the reviewer checks that the committed baselines are the accepted ones without judging the look again.
+- Ends, for a frontend track, with a recorded UI round (§UI States). Stage 5 does not wait for the owner: the reviewer checks that the committed baselines match the latest round's hashes and does not judge the look.
 - Its results are one of the inputs the Stage 5 reviewer checks, alongside the backend test results.
 - It does not set `status_fe` — only a Stage 5 approval does that.
-- Findings that affect more than one screen are promoted to `Known_Issues.md`.
+- Findings that affect more than one screen, and defects left open, are returned as intended `Known_Issues.md` rows; the parent writes them.
 
 <!-- /card -->
 <!-- card: s4b -->

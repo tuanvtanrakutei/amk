@@ -82,17 +82,20 @@ What `modernize-screen` runs for one screen — the "At A Glance" diagram's `M` 
 flowchart LR
     S0["Stage 0<br/>Legacy Analysis<br/>(external, optional)"] --> S1["Stage 1<br/>Scope<br/>(computed)"]
     S1 --> G1{{"G1<br/>Evidence"}}
-    G1 --> S2["Stage 2<br/>Screen plan<br/>(BE + FE contract)"]
+    G1 --> S2["Stage 2<br/>Contract<br/>(BE + FE)"]
     S2 --> G2{{"G2<br/>Rules"}}
     G2 --> S3a["Stage 3a<br/>Backend coding"]
-    S3a --> S3b["Stage 3b<br/>Frontend coding"]
-    S3b --> G3{{"G3<br/>API + UI"}}
+    G2 --> S3b["Stage 3b<br/>Frontend coding"]
+    S3a --> G3{{"G3<br/>API + UI"}}
+    S3b --> G3
     G3 --> S4a["Stage 4a<br/>Backend test"]
-    S4a --> S4b["Stage 4b<br/>Frontend test"]
-    S4b --> S5["Stage 5<br/>Review"]
+    G3 --> S4b["Stage 4b<br/>Frontend test"]
+    S4a --> S5["Stage 5<br/>Review"]
+    S4b --> S5
     S5 -->|blocker| S3a
-    S5 -->|approved| S6["Stage 6<br/>Final Acceptance"]
-    S6 -->|accepted| DONE["Ready to merge"]
+    S5 -->|approved| OR{"Owner review<br/>(one page per screen)"}
+    OR -->|changes| S3b
+    OR -->|accept| DONE["Ready to merge"]
 ```
 
 Full stage definitions, gates, run modes, and failure handling are in `docs/MASTER_WORKFLOW.md`. Read that file before running the pipeline.
@@ -110,7 +113,7 @@ Bootstrap a new project for {app}
 | Step | What happens |
 |---|---|
 | 1. Detect inputs | Finds `{{DOCS_DIR}}`, `AK_RUN_DIR`, `PROJECT_NAME`, `SUBSYSTEM_CODE`, `LEGACY_VARIANT` on disk; one `ok`, asks only for what it could not find |
-| 2. Copy templates | Every template, every per-screen folder |
+| 2. Copy templates | Every project template, and `screens/README.md`; a screen's folder is created by the stage that first writes it |
 | 2b. Propose the config | Reads the repository (settings, `pyproject.toml`, `package.json`, CI) and proposes the rest of `PROJECT_CONFIG.md`, each value with its source; one `ok`. Then resolves the copied documents |
 | 3. Seed the registry | If Phase 2 is `PUBLISHED`: detects `Screens_Registry.md` rows, one `ok`/`cancel` for the whole table |
 | 4. Wire `CLAUDE.md` / `AGENTS.md` | Created if missing, or updated in place — one more `ok`/`cancel`, so a fresh session already knows where the pipeline lives |
@@ -148,8 +151,8 @@ and executes whichever stages each mode calls for.
 | Skill | Stages | Refuses without |
 |---|---|---|
 | `/ak:plan-screen {screen}` | 1–2, documents only | (nothing upstream to check beyond evidence) |
-| `/ak:code-screen {screen} [--backend-only\|--frontend-only]` | 3a–3b | a two-contract screen plan with a populated gap matrix |
-| `/ak:test-screen {screen} [--backend-only\|--frontend-only]` | 4a–4b | a coding record for the track being tested |
+| `/ak:code-screen {screen} [--backend-only\|--frontend-only]` | 3a–3b | the screen's contract, with both contracts and a populated gap matrix |
+| `/ak:test-screen {screen} [--backend-only\|--frontend-only]` | 4a–4b | code and coding facts for the track being tested |
 | `/ak:review-screen {screen}` | 5 | (reviews whatever upstream artifacts exist, and says what's missing) |
 | `/ak:screen-status {screen\|all}` | none — read-only | nothing; always safe to run |
 | `/ak:review-queue` | none — writes `Review_Queue.md` and `review_queue.json` only | a file it did not write in their place |
@@ -270,8 +273,13 @@ plugins/ak/
     │   ├── Known_Issues_Archive.md  ← starts empty; Known_Issues.md's Archive Policy fills it
     │   ├── External_Dependencies.md ← asks of other teams; the review queue lists the open ones
     │   ├── DOCS_README.md           ← becomes the target repo's {{DOCS_DIR}}/README.md
-    │   ├── {Screen_plans,Coding_Records}_README.md
-    │   ├── {Test_Instruction,Code_Review,Final_Acceptance}_README.md
+    │   ├── screens_README.md        ← becomes {{DOCS_DIR}}/screens/README.md: one folder per screen
+    │   ├── screen_contract.md       ← the method of a screen's contract.md (read from the plugin, not copied)
+    │   ├── screen_tests.md          ← the method of tests.md and the evidence folder
+    │   ├── screen_code_review.md    ← the method of code-review.md
+    │   ├── screen_owner_review.md   ← the parent's owner review steps, after Stage 5
+    │   ├── {Screen_plans,Coding_Records,Test_Instruction}_README.md      ← kept for projects in the
+    │   ├── {Code_Review,Final_Acceptance,Bug_Reports}_README.md          ← stage-folder layout only
     │   ├── FRONTEND_API_PATTERNS_TEMPLATE.md   ← starting point for {{FE_PATTERN_DOCS}}, not auto-copied
     │   ├── FRONTEND_UI_PATTERNS_TEMPLATE.md    ← same; both fill-in-the-blank, generalized from a real project
     │   ├── group-task-envelope.json ← one per module group; write_paths is the agent's scope
@@ -292,9 +300,10 @@ Everything else a skill references — templates, scripts, coding-rule documents
 `modernize/`. Each skill addresses it via `${CLAUDE_PLUGIN_ROOT}/modernize/...`, a path
 anchored to the plugin root, not to wherever the skill file itself happens to sit.
 
-`bootstrap-project` copies each `*_README.md` template to its matching per-screen folder as
-`README.md` — `templates/Screen_plans_README.md` becomes `{{DOCS_DIR}}/Screen_plans/README.md`,
-and so on. Nothing here is copied by hand.
+`bootstrap-project` copies `screens_README.md` to `{{DOCS_DIR}}/screens/README.md`. A screen's
+files live in `{{DOCS_DIR}}/screens/<screen_key>/`, each named for what it does (`contract.md`,
+`tests.md`, `evidence/`, `code-review.md`, `owner-review.md`); the method of each is read from the
+plugin's `screen_*.md` template, so a release reaches every project. Nothing here is copied by hand.
 
 Two design rules run through all of it, and both exist because the opposite caused real
 damage here: **the machine detects, the human decides, the agent executes** — so the hook and
@@ -304,9 +313,9 @@ has to remember.
 
 ## Scope Boundaries
 
-**In scope**: per-screen backend implementation, per-screen frontend implementation, tests for both, review gate, coverage traceability, documentation artifacts.
+**In scope**: per-screen backend implementation, per-screen frontend implementation, tests for both, review gate, owner review, coverage traceability, documentation artifacts.
 
-**Out of scope**: merge governance and post-merge verification (a green Stage 5 means *ready to merge*, not *merged*); infrastructure and deployment; legacy database synchronization; cross-screen refactors; encoding conversion of source files (assumed done upstream or handled per `docs/LEGACY_EVIDENCE.md`).
+**Out of scope**: merge governance and post-merge verification (a screen the owner accepted is *ready to merge*, not *merged*); infrastructure and deployment; legacy database synchronization; cross-screen refactors; encoding conversion of source files (assumed done upstream or handled per `docs/LEGACY_EVIDENCE.md`).
 
 ## Reusing Across Projects
 

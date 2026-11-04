@@ -39,7 +39,7 @@ Applies to models, serializers, services, views, tests, management commands, and
   - datetimes end in `{{TIME_FIELD_SUFFIX}}`
 - Model `Meta` sets `db_table`, `verbose_name`, and `ordering`.
 - `verbose_name` in `{{VERBOSE_NAME_LANG}}`; `help_text` in `{{HELP_TEXT_LANG}}`.
-- Foreign keys use a protective delete policy by default. A cascading delete is a deliberate decision that must appear in the screen plan, because it changes what a user's delete action destroys.
+- Foreign keys use a protective delete policy by default. A cascading delete is a deliberate decision that must appear in the screen's contract, because it changes what a user's delete action destroys.
 - Import order: standard library, then Django and DRF, then third-party, then local — one blank line between groups.
 - Maximum line length `{{MAX_LINE_LENGTH}}`.
 - Master models inherit `{{MODEL_BASE_CLASS}}` where the project defines one.
@@ -195,7 +195,7 @@ Where the project sets a trace or request identifier in middleware, it is attach
 - Not architecture or scope constraints — `{{ARCHITECTURE_DOC}}`.
 - Not Django or DRF patterns — `BACKEND_CODING.md`.
 - Not frontend rules — `FRONTEND_CODING.md`.
-- Not the per-screen design — `Screen_plans/{screen}.md`.
+- Not the per-screen design — the screen's contract (`screens/{screen_key}/contract.md`).
 
 Where this file conflicts with `BACKEND_CODING.md`, the backend-specific rule wins. Record the conflict in `Known_Issues.md`.
 <!-- /card -->
