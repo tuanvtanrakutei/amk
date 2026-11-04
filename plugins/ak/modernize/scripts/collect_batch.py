@@ -26,7 +26,9 @@ every time:
     Stage 5), `ready_for_review` (complete screens with no finding or blocker; those with a
     sheet are marked `after sign-off`), `intended_registry_rows` and `intended_issue_rows`
     (as the handoffs gave them - the parent writes them; this script never edits
-    `Screens_Registry.md` or `Known_Issues.md`), the per-screen table, then one closing line
+    `Screens_Registry.md` or `Known_Issues.md`), `intended_records` (the `adr.py record` and
+    `errata.py record` commands the handoffs return, grouped by screen, decisions before errata;
+    the parent runs them, this script runs nothing), the per-screen table, then one closing line
     on whether the green screens can proceed without the blocked ones.
 
 Nothing is written unless `--write`, which writes `report.md` and `report.json` into the
@@ -47,6 +49,7 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -56,7 +59,31 @@ SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "screen-handoff.
 
 # Order of kinds inside `blockers`: an unfinished group first, then what a finished one got wrong.
 KIND_ORDER = ("missing handoff", "invalid handoff", "blocked", "partial",
-              "scope violation", "held", "unplanned")
+              "scope violation", "invalid record", "held", "unplanned")
+
+# A returned record command: an optional interpreter and path, then the script and `record`.
+RECORD_COMMAND = re.compile(r"^(?:python3?\s+)?(?:\S*[/\\])?(adr|errata)\.py\s+record(?:\s|$)")
+RECORD_ORDER = {"adr": 0, "errata": 1}
+
+
+def record_screens(command: str, script: str) -> list[str] | None:
+    """The screen keys a record command names: `--screens a,b` for adr.py, `--screen a` for errata.py.
+    None when it names none or cannot be split into words."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return None
+    flag = "--screens" if script == "adr" else "--screen"
+    for index, word in enumerate(words):
+        if word == flag and index + 1 < len(words):
+            value = words[index + 1]
+        elif word.startswith(flag + "="):
+            value = word[len(flag) + 1:]
+        else:
+            continue
+        keys = [k.strip() for k in value.split(",") if k.strip()]
+        return keys or None
+    return None
 
 
 class Unusable(Exception):
@@ -241,6 +268,8 @@ def collect(batch_dir: Path, repo_arg: str | None) -> dict:
     sheets: list[dict] = []
     registry_rows: list[dict] = []
     issue_rows: list[dict] = []
+    records: list[dict] = []
+    batch_keys = {s for g in groups for pair in g.screens for s in pair}
     table: list[dict] = []
     ready: list[dict] = []
     reported: dict[str, Scope] = {}
@@ -321,6 +350,32 @@ def collect(batch_dir: Path, repo_arg: str | None) -> dict:
                 registry_rows.append({"screen": screen, "group": group.id, "row": handoff["intended_registry_row"]})
             for issue in handoff["intended_issue_rows"]:
                 issue_rows.append({"screen": screen, "group": group.id, "row": issue})
+            raw_records = handoff.get("intended_records", [])
+            if not isinstance(raw_records, list):
+                blocker("invalid record", "intended_records is not a list: nothing from it is listed", screen, group.id)
+                raw_records = []
+            for command in raw_records:
+                if not isinstance(command, str) or not command.strip():
+                    blocker("invalid record", f"an intended_records entry is not a command string: {command!r}",
+                            screen, group.id)
+                    continue
+                match = RECORD_COMMAND.match(command.strip())
+                if not match:
+                    blocker("invalid record", f"not an `adr.py record` or `errata.py record` command, not listed: {command}",
+                            screen, group.id)
+                    continue
+                script = match.group(1)
+                named = record_screens(command, script)
+                if not named:
+                    blocker("invalid record", f"names no screen key (--{'screens' if script == 'adr' else 'screen'}), "
+                            f"not listed: {command}", screen, group.id)
+                    continue
+                outside = [k for k in named if k not in batch_keys]
+                if outside:
+                    blocker("invalid record", f"names {', '.join(outside)}, not a screen of this batch, "
+                            f"not listed: {command}", screen, group.id)
+                    continue
+                records.append({"screen": screen, "group": group.id, "script": script, "command": command.strip()})
         reported[group.id] = Scope(reported_entries)
 
     # Handoff files that belong to no screen of the batch.
@@ -356,6 +411,8 @@ def collect(batch_dir: Path, repo_arg: str | None) -> dict:
             blocker("unplanned", "requested, but in no group and not held", screen)
 
     blockers.sort(key=lambda b: KIND_ORDER.index(b["kind"]))   # stable: batch order inside a kind
+    order = {s: i for i, s in enumerate(dict.fromkeys(r["screen"] for r in records))}
+    records.sort(key=lambda r: (order[r["screen"]], RECORD_ORDER[r["script"]]))   # stable: handoff order inside
     for number, finding in enumerate(high, 1):
         finding["n"] = number
     high = [{"n": f["n"], "screen": f["screen"], "group": f["group"], "gate": f["gate"],
@@ -376,6 +433,7 @@ def collect(batch_dir: Path, repo_arg: str | None) -> dict:
         "ready_for_review": ready,
         "intended_registry_rows": registry_rows,
         "intended_issue_rows": issue_rows,
+        "intended_records": records,
         "screens": table,
         "unreported_changes": unreported,
     }
@@ -452,6 +510,18 @@ def render(report: dict) -> str:
     out += ["## Intended issue rows (the parent writes them)", ""]
     out += [f"- {r['screen']} ({r['group']}): {json.dumps(r['row'], ensure_ascii=False, sort_keys=True)}"
             for r in report["intended_issue_rows"]] or ["None."]
+    out.append("")
+
+    out += ["## Intended records (the parent runs them; each screen's decisions come before its errata)", ""]
+    if report["intended_records"]:
+        current = None
+        for r in report["intended_records"]:
+            if r["screen"] != current:
+                current = r["screen"]
+                out += [f"### {current} ({r['group']})", ""]
+            out.append(f"- `{r['command']}`")
+    else:
+        out.append("None.")
     out.append("")
 
     out += ["## Screens", "", "| Screen | Group | Stages completed | Gates | Status |", "|---|---|---|---|---|"]
