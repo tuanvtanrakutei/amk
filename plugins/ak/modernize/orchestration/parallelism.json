@@ -6,8 +6,8 @@
     "by_stage": {
       "pre_flight": ["PROJECT_CONFIG.md", "registry row", "Known_Issues.md grep", "evidence directory listings", "table mapping", "coding rule documents"],
       "1": ["TraceabilityMatrix.csv", "Evidence.json", "identifier register", "DecisionQueue.json"],
-      "2": ["prior screen plan", "current backend sources", "current frontend sources", "table mapping", "stage 1 scope report"],
-      "5": ["all upstream artifacts", "code files cited in the coding record"]
+      "2": ["prior contract", "current backend sources", "current frontend sources", "table mapping", "stage 1 scope report"],
+      "5": ["all upstream artifacts", "code files the coding facts list"]
     }
   },
   "stage_order": ["1", "2", "3a", "3b", "4a", "4b", "5", "6"],
@@ -23,7 +23,7 @@
     "exceptions": [
       {
         "pair": ["3a", "3b"],
-        "allowed_when": "the Stage 2 backend contract is explicitly marked frozen in the screen plan",
+        "allowed_when": "the Stage 2 backend contract is explicitly marked frozen in the screen's contract",
         "consequence": "The frontend codes against the documented contract, not a running server. A later backend deviation from the frozen contract is a Stage 5 blocker, not a frontend defect."
       }
     ]
@@ -45,7 +45,7 @@
   },
   "group_stages": ["1", "2", "3a", "3b", "4a", "4b"],
   "after_group": ["ui_sign_off", "5", "6"],
-  "after_group_note": "What a group agent does not run. Its screens stop after 4b; the parent collects every UI sign-off sheet and asks the user once, then starts a FRESH agent for Stage 5 (never the one that coded) and the parent writes Stage 6. plan_batch.py writes the same lists into batch.json.",
+  "after_group_note": "What a group agent does not run. Its screens stop after 4b; the parent starts a FRESH agent for Stage 5 (never the one that coded), then writes each approved screen's owner review and gives the owner the page. No UI question is asked during the run: 4b records the round in the evidence folder. plan_batch.py writes the same lists into batch.json, whose ids still say ui_sign_off and 6 for that review.",
   "stack_serialization": {
     "stages": ["4a", "4b"],
     "why": "Groups share one backend container and its test database, so two test suites must not overlap. Stage 4a and 4b commands run through modernize/scripts/stack_lock.py, which holds one exclusive lock file; the other groups' stages 1-3b are not serialized.",

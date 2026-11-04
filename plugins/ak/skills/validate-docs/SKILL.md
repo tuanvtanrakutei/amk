@@ -76,6 +76,16 @@ plausible. When reporting, it helps to say which real failure the check descends
   template's State Vocabulary (read from the template, not copied), or is `sent` /
   `in-progress` with no `Sent on` date. The review queue lists those rows and counts their due
   date from `Sent on`, so each defect loses, doubles or undates an item.
+- **missing artifact folder** — a stage writes a screen's files into a folder that is not there. A
+  project in the one-folder-per-screen layout has `screens/`, with one folder per screen key; a
+  project bootstrapped earlier has the stage folders instead. Both layouts are accepted, and a
+  screen verified before the change keeps its files where they are.
+
+The decision register and the errata have their own checkers, which this skill runs after the
+script and reports beside its findings: `adr.py check --docs <docs>` (in
+`${CLAUDE_PLUGIN_ROOT}/modernize/scripts/`) checks `decisions/register.json` and the ADRs (fields
+and vocabulary, unique ids, who and when on an answered entry, screens that are registry keys), and
+`errata.py check --docs <docs>` checks `errata.json`. Each reads only; exit `1` means findings.
 
 ## Known limits — state these when reporting
 
@@ -84,11 +94,11 @@ presenting output as authoritative.
 
 - **Prose mentions of a filename** are hard to separate from real references. A bare
   lowercase name like `legacy.md` is skipped as illustrative, but a capitalised one such
-  as `Test_Instruction.md` written to mean "the per-screen artifact" is still reported.
+  as `Contract.md` written to mean "the screen's contract" is still reported.
   Treat `dangling-doc-ref` as advisory and read the citing line before acting.
 - **A renamed file** looks identical to a deleted one. `stale-resolved-anchor` says the
   path is absent, not that the work was undone.
-- **No semantic checking.** It cannot tell whether a screen plan is correct, only
+- **No semantic checking.** It cannot tell whether a screen's contract is correct, only
   whether its references resolve. Coverage of legacy behaviour is the job of the
   traceback gates, not of this skill.
 - **It cannot see into a resolved instance's history.** Whether a `resolved` row is
