@@ -4,100 +4,6 @@
 > Stages held: s3a. The source named above each block is the authority; open it when this card is not enough.
 > This card has 2 parts: `code-be.md`, `code-be.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
-<!-- from CONVENTIONS.md -->
-> Source: CONVENTIONS.md § 3. Type Hints
-
-## 3. Type Hints
-
-Required for:
-
-- Every public function and method signature, parameters and return type.
-- Every dataclass, `TypedDict`, and service-layer data transfer object.
-- Exception classes whose `__init__` accepts a structured payload.
-
-Optional for local variables with an obvious type, and for test functions.
-
-Conventions:
-
-- Put `from __future__ import annotations` at the top of new modules so forward references need no quoting.
-- Prefer built-in generics — `list[int]`, `dict[str, Any]`.
-- Pick one optional style per module, `X | None` or `Optional[X]`, and hold to it. New code prefers `X | None`.
-- Annotate `QuerySet[Model]` where it clarifies a service boundary.
-- Do not reach for `Any` to silence a type error. Use it only at a genuine boundary such as raw request data.
-
-Type checking may not run in CI. Treat hints as documentation the reviewer reads; inconsistencies are flagged, not blocking.
-
-<!-- from CONVENTIONS.md -->
-> Source: CONVENTIONS.md § 5. Logging
-
-## 5. Logging
-
-### 5.1 Setup
-
-```python
-import logging
-
-logger = logging.getLogger(__name__)
-```
-
-Always `__name__`; never a hardcoded logger name. Hardcoding breaks per-module filtering, which is what makes production logs searchable.
-
-### 5.2 Levels
-
-| Level | Use for |
-|---|---|
-| `debug` | Internal flow useful only while debugging. Off in production |
-| `info` | Significant business events: import started and finished, export generated, batch job boundaries, register and delete completed |
-| `warning` | Recoverable anomaly: a dependency was slow, a retry succeeded, an ambiguous input took a default |
-| `error` | An unrecoverable failure that became a 5xx. Include `exc_info=True` |
-| `critical` | System-level failure — database unreachable, file share unmounted. Should trigger an alert |
-
-### 5.3 What Never To Log
-
-- **Personal data** — names, addresses, phone numbers. Log identifiers instead. Logs are usually forwarded to systems with broader access than the database.
-- **Secrets** — passwords, tokens, connection credentials.
-- **Full request bodies** on write endpoints. Log the operation and the key identifiers.
-
-### 5.4 Correlation
-
-Where the project sets a trace or request identifier in middleware, it is attached automatically; do not add it by hand. For management commands and batch jobs, ensure one is established at entry so a batch failure can be traced across log lines.
-
-## What This File Is Not
-
-- Not the workflow — `MASTER_WORKFLOW.md`.
-- Not architecture or scope constraints — `{{ARCHITECTURE_DOC}}`.
-- Not Django or DRF patterns — `BACKEND_CODING.md`.
-- Not frontend rules — `FRONTEND_CODING.md`.
-- Not the per-screen design — `Screen_plans/{screen}.md`.
-
-Where this file conflicts with `BACKEND_CODING.md`, the backend-specific rule wins. Record the conflict in `Known_Issues.md`.
-
-<!-- from BACKEND_CODING.md -->
-> Source: BACKEND_CODING.md § 1. Project Layout
-
-## 1. Project Layout
-
-| Concern | Location |
-|---|---|
-| Serializers | `{{BACKEND_ROOT}}/{module}/serializers/{screen_or_domain}.py` |
-| Views | `{{BACKEND_ROOT}}/{module}/views/{screen_or_domain}.py` |
-| Services | `{{BACKEND_ROOT}}/{module}/services/{service_name}.py` |
-| URLs | `{{BACKEND_ROOT}}/{module}/urls.py`, included from the project URL conf |
-| Tests | `{{BACKEND_ROOT}}/{module}/tests/` |
-
-The `{module}` value comes from `Screens_Registry.md` for the screen being implemented. Do not invent module names.
-
-Business logic lives in the **service layer**, not in views or serializers. A view parses the request, calls a service, and maps the result or exception to a response. When a view starts containing conditionals about business rules, that logic belongs in a service.
-
-<!-- from BACKEND_CODING.md -->
-> Source: BACKEND_CODING.md § 2. URL Convention
-
-## 2. URL Convention
-
-- Every endpoint mounts under `{{API_PREFIX}}`.
-- The module URL prefix is fixed in `Screens_Registry.md`. Changing it requires an issue-log entry, because it is a published contract.
-- Path segments are kebab-case; query and body fields are snake_case.
-
 <!-- from BACKEND_CODING.md -->
 > Source: BACKEND_CODING.md § 3. Models And Migrations
 
@@ -144,7 +50,7 @@ Before writing code:
 
 1. Identify the tables and fields involved via `{{TABLE_MAP_DOC}}`. Use the target schema's names; do not invent columns.
 2. Trace the legacy behavior from the evidence directories, per `LEGACY_EVIDENCE.md` for `{{LEGACY_VARIANT}}`.
-3. Record the legacy-to-new mapping in `Screen_plans/{screen}.md` — the Stage 2 artifact — not as inline code comments.
+3. Record the legacy-to-new mapping in the screen's contract (`screens/{screen_key}/contract.md`), the Stage 2 artifact, not as inline code comments.
 
 If a table or field is missing from `{{TABLE_MAP_DOC}}`, stop and ask. Silently renaming or inventing a column is how a modernization project ends up with two incompatible schemas.
 
@@ -163,7 +69,7 @@ If a table or field is missing from `{{TABLE_MAP_DOC}}`, stop and ask. Silently 
 ## 6. Pagination
 
 - Reuse the project's shared pagination class, `{{PAGINATION_CLASS}}`, so behavior is consistent across screens.
-- Enable or disable pagination per endpoint based on the API contract in the screen plan and on legacy behavior.
+- Enable or disable pagination per endpoint based on the API contract in the screen's contract and on legacy behavior.
 
 Cursor pagination contract:
 
@@ -191,7 +97,7 @@ Do not rely on the default ordering unless the key it uses is explicitly include
 ### Other Pagination Rules
 
 - Never paginate a file export endpoint.
-- For POST endpoints that return data, follow the screen plan. If the contract says no pagination, return all rows with no `pagination` block.
+- For POST endpoints that return data, follow the screen's contract. If it says no pagination, return all rows with no `pagination` block.
 
 <!-- from BACKEND_CODING.md -->
 > Source: BACKEND_CODING.md § 7. ORM First, Raw SQL Second
@@ -457,7 +363,7 @@ The answer decides the severity, and the two cases are far apart:
 | Authentication enforced project-wide | Any **authenticated** user can invoke it regardless of their granted permissions | Privilege escalation between roles. Real, because per-action codes exist precisely so that view rights and delete rights differ |
 | No baseline enforced | The handler has neither authentication nor authorization | Unauthenticated access to whatever it exposes |
 
-Record which case applies in the screen plan, so a later reader does not have to infer it — and do not describe a gap as unauthenticated access when the deployed configuration authenticates.
+Record which case applies in the screen's contract, so a later reader does not have to infer it — and do not describe a gap as unauthenticated access when the deployed configuration authenticates.
 
 <!-- from BACKEND_CODING.md -->
 > Source: BACKEND_CODING.md § 12.2 Development Bypasses Must Live In Configuration, Not In Code
@@ -603,9 +509,13 @@ finding nothing proves nothing at all. Absence is only established by a complete
 
 ## 13. Documenting A Coding Decision
 
-Decisions made while coding go into `Coding_Records/{screen}.md`, not only into code comments. See its README for which section takes what.
+A coder writes no record of its own. What changed and whether lint passed are facts: `screen_record.py --write --only coding` writes them to the evidence folder (`screens/{screen_key}/evidence/coding.json`) from git and the result files, and the commit message is the changelog. What is left is judgement, and each kind has one home:
 
-Findings that affect more than one screen are promoted to `Known_Issues.md`.
+- A deviation from the contract is a decision: `adr.py record --kind deviation`, with the reason as the answer and the contract section it departs from as the question (`MASTER_WORKFLOW.md` §No Owner Question During A Stage). A reviewer who finds a deviation with no decision reads it as an accident.
+- An item deferred to later work, or a defect found while coding, is an issue: return it as an intended `Known_Issues.md` row, and the parent writes it.
+- A legacy fact you measured that contradicts or extends the extraction is an erratum (`MASTER_WORKFLOW.md` §Errata).
+
+A code comment may explain a line, but it is never the only record of a decision: nobody reads the code to find what the owner has to answer.
 
 ## 14. What This File Is Not
 
@@ -613,7 +523,7 @@ Findings that affect more than one screen are promoted to `Known_Issues.md`.
 - Not the backend test method — that is `BACKEND_TESTING.md`.
 - Not language-level style — that is `CONVENTIONS.md`.
 - Not the workflow — that is `MASTER_WORKFLOW.md`.
-- Not the per-screen contract — that is `Screen_plans/{screen}.md`.
+- Not the per-screen contract — that is the screen's contract (`screens/{screen_key}/contract.md`).
 - Not the architecture and scope constraints — that is `{{ARCHITECTURE_DOC}}`.
 
 On a workflow conflict the workflow document wins. On a scope conflict the architecture document wins. On a style conflict this file wins for backend-specific matters. Record any conflict in `Known_Issues.md` so the divergent document gets fixed rather than quietly ignored.

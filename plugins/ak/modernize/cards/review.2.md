@@ -5,6 +5,41 @@
 > This card has 4 parts: `review.md`, `review.2.md`, `review.3.md`, `review.4.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from TRACEBACK_GATES.md -->
+> Source: TRACEBACK_GATES.md § Severity Ladder
+
+## Severity Ladder
+
+| Severity | Behavior |
+|---|---|
+| **HIGH** | Block immediately. Print a proposal and wait for `examine` / `defer` / `cancel` |
+| **MEDIUM** | Continue. File a `Known_Issues.md` row with `status: open (MEDIUM)`. The Stage 5 reviewer confirms it |
+| **LOW** | Continue. File a row with `status: open (LOW)`. The reviewer resolves, defers, or marks will-not-fix |
+
+**An `evidenceItem` with `status: AMBIGUOUS` (see Anchor Format) sets a floor of MEDIUM** on
+whatever finding cites it, regardless of the table below. The phase analysis already flagged
+the conflict; re-deciding it as LOW discards that signal rather than acting on it.
+
+If the enriched tier's `coverage.json` is present for this project, a non-zero `skipped`,
+`failed`, or `unsupported` count for an object type this screen depends on is a **G1 finding
+with no judgement required** — classify by what the missing object would have been (a form,
+a report, a table) using the **G2 evidence** row of the table below.
+
+### Classification Examples
+
+Anchors for judgment. **When in doubt, classify one level higher** — a reviewer downgrading is cheaper than a reviewer never seeing the issue.
+
+| Gate | HIGH | MEDIUM | LOW |
+|---|---|---|---|
+| **G1** | No traceability row names the screen, so there is nothing to plan it from. The matrix cites an evidence item for the screen's main form or output that `Evidence.json` does not hold | The matrix cites a secondary item that `Evidence.json` does not hold | `Evidence.json` holds an item the screen's rows never cite, and the contract's evidence section does not need it |
+| **G2 evidence** | The screen's main form or report export was never opened. The primary legacy output sample was never compared. In a split design, the data file was never examined. For `accdb`, data macros on a written table were never inspected | A sub-form, helper module, or secondary output file was not opened. A sub-dialog screenshot was not compared. A QueryDef used by the form was not read | An optional variant of an output sample was not compared when the main one was. A shared utility module is referenced by other screens but not clearly tied to this one |
+| **G2** | A rule describing a calculation, total, lock, or destructive side effect has no mapping row. The frontend contract is missing entirely. The control inventory is absent | A rule describing a non-destructive side effect (refresh, redirect, focus) is unmapped. A recorded difference is not cited, by its decision id, in the gap matrix | An open business decision is unmapped because it is still open rather than forgotten. An out-of-slice nice-to-have is unmapped |
+| **G3 API** | A planned endpoint has no route registered. A planned write endpoint (create, update, delete) is entirely absent | An optional endpoint was deferred with no issue row naming the deferral. A serializer field for a non-critical column is missing | An endpoint appears in narrative prose but not in the contract table, so it is unclear whether it was ever in scope |
+| **G3 UI** | A control that accepts input or triggers an action has no component. A planned validation is absent on both client and server. The screen's primary action (search, register, print, export) has no handler | A read-only display control is missing. A planned empty or error state is not implemented. Keyboard behavior recorded as preserved is not implemented | A cosmetic control (decorative label, spacer) is missing. A tooltip or help text is absent |
+| **G4** | The parity result says NO PARITY. A rule's test failed. A canary survived: no test depends on a line that matters. The rule-test result is missing. A screen that produces output has no parity result | A rule is NOT RUN, CLAIMED or UNTESTED. A canary was inconclusive or had no baseline, or none was run. The fresh-input minimum was not met. A result file cannot be read | A difference a person accepted, or a waived rule: listed so the reviewer sees the reason |
+
+The agent classifies per finding. The Stage 5 reviewer may adjust with a recorded reason.
+
+<!-- from TRACEBACK_GATES.md -->
 > Source: TRACEBACK_GATES.md § Anchor Format
 
 ## Anchor Format
@@ -63,7 +98,7 @@ which the phase documents reference but do not embed, even on a project with `Ev
 **An interview has to be written down to be citable, and that is the point rather than a
 limitation.** `ak`'s rule EC-01 makes `DOCUMENT` and `INTERVIEW` the only classes that can
 carry a claim about meaning, usage or intent - no volume of schema, code or definition text
-substitutes - so these are the anchors the most consequential claims in a screen plan rest
+substitutes - so these are the anchors the most consequential claims in a screen's contract rest
 on. An answer that exists only in somebody's memory has no anchor, cannot be checked at G2,
 and reads identically to a guess. Record it in `{{EVIDENCE_INTERVIEW_DIR}}` with the person
 and the date, then cite the file.
@@ -98,7 +133,7 @@ In a multi-screen batch, subagents never prompt directly — they report to the 
 `examine` does **not** restart the stage. It performs a targeted repair:
 
 1. Open the specific item named in the finding.
-2. Update the upstream artifact — the screen plan's evidence section, mapping or control inventory, or the code — using the anchor format.
+2. Update the upstream artifact — the contract's evidence section, mapping or control inventory, or the code — using the anchor format.
 3. Re-run only the failing sub-check for that item. New findings surfaced by the repair are filed separately and prompted on the next iteration.
 4. When the item is clear, mark any provisional issue row `resolved` with a close date and continue.
 
@@ -168,10 +203,10 @@ Each gate appends a short report to the stage summary:
 
 ```text
 Stage 3b complete.
-  - Artifact: Coding_Records/{screen}.md §Frontend
+  - Code: the frontend files the screen's evidence folder lists (evidence/coding.json), against the contract §4
   - Gate G3 (Implementation Coverage)
     API: 0 HIGH, 1 MEDIUM, 0 LOW
-      MEDIUM #1: export endpoint deferred, no deferral note in screen plan → issue row added
+      MEDIUM #1: export endpoint deferred, no issue row for the deferral → issue row added
     UI:  1 HIGH, 2 MEDIUM, 0 LOW
       HIGH  #1: "print preview" button has no handler → awaiting decision
       MEDIUM #2: empty-result state not implemented → issue row added
@@ -280,7 +315,7 @@ These appear constantly in Access code and have no direct equivalent in the targ
 | `Date()` / `Now()` | Server-local date/time | Depends on `USE_TZ` and `TIMEZONE` in `PROJECT_CONFIG.md` |
 | Currency data type | Fixed-point, 4 decimal places | Use decimal, never float; confirm scale against the legacy field |
 | Multi-value field | Hidden junction table | Model an explicit relation; do not flatten into one column |
-| Cascade delete on a relationship | Deletes children | Contrast with a protective delete policy; treat any change as an accepted difference requiring sign-off |
+| Cascade delete on a relationship | Deletes children | Contrast with a protective delete policy; treat any change as a difference the owner answers: a decision of kind `difference` |
 | `Deleted` / soft-delete flag column | Row hidden rather than removed | Every query must filter it; missing the filter silently changes results |
 
 <!-- from LEGACY_EVIDENCE.md -->
@@ -305,13 +340,26 @@ identically in every artifact `ak` produces:
 `Object` value verbatim into `Screens_Registry.md`'s `screen` column — from that point on,
 **this copy is the project's canonical spelling**, protected by Screens_Registry.md's own
 "never rename `screen`" rule. When a later artifact (a `TraceabilityMatrix.csv` row, a
-`Coding_Records` reference) names what is clearly the same legacy screen with a different
+contract or code review) names what is clearly the same legacy screen with a different
 string, reconciling that is a **judgment call for the agent executing G1/G2 at gate time**,
 the same way it already reads a hand-built anchor — not a job for a scripted fuzzy-match. A
 script guessing two strings mean the same screen is exactly the kind of unverifiable guess
 "machine detects, human decides" exists to rule out; if the agent cannot confidently match a
 row to a registered screen, that omission is itself a G1/G2 finding to raise, not silently
 resolve.
+
+<!-- from LEGACY_EVIDENCE.md -->
+> Source: LEGACY_EVIDENCE.md § 6.5 When A Stage Measures The Legacy Differently: Errata
+
+### 6.5 When A Stage Measures The Legacy Differently: Errata
+
+The extraction is what was believed before any screen was built; a screen run measures the legacy runtime. When the two disagree, the measurement wins, and the extraction has to be told. On a live project an extraction decision said two list screens sort by store code, then product code. Their screen runs measured something else: the query has no ORDER BY, the order is date, code, then name in Shift_JIS order, and Jet groups names that differ only in case, width, kana or trailing spaces. That measurement lived only in the docs folder, and the next screen's planner read the extraction first.
+
+- **Record.** A stage that measures or proves a legacy fact that contradicts or extends an extraction document, register or decision runs `errata.py record --docs <docs> --id ERR-{screen_key}-<n> --screen {screen_key} --extraction-id <id> --believed ... --measured ... --evidence <the case file, the capture>` (plus `--patch` when the registers can take the correction by script; `MASTER_WORKFLOW.md` §Errata). The row lands in the project's `errata.json` as `proposed`. The stage that measured the fact already holds it, so the row costs a few thousand tokens; do not edit the extraction itself. While two stage agents of one screen run at once, return the command in the handoff and the parent runs it.
+- **Only the legacy.** An erratum is a fact about the legacy system. A choice for the new system is a decision (`adr.py record`); a bug or a task left to do is an issue. A decision may cite an erratum id in `--rests-on`.
+- **Cite, do not restate.** The contract's legacy baseline cites extraction ids for what the extraction already holds, and writes out only what is new, each new fact with its errata id.
+- **Read before planning.** Pre-flight warns on rows `accepted` and not yet applied (`errata.py list --docs <docs> --state accepted`): plan from the erratum, not from the superseded extraction text. The owner answers each `proposed` row on the owner review, and the parent then runs `errata.py apply` (`MASTER_WORKFLOW.md` §Errata).
+- **Capturing from the legacy runtime has an effect**: it opens the legacy application, may lock its files and writes files. It is granted once for the project in `PROJECT_CONFIG.md` §Standing Permissions, not asked per screen. When that section does not grant it, ask once and record the answer there.
 
 <!-- from CONVENTIONS.md -->
 > Source: CONVENTIONS.md § 1. Naming And Formatting
@@ -325,7 +373,7 @@ resolve.
   - datetimes end in `{{TIME_FIELD_SUFFIX}}`
 - Model `Meta` sets `db_table`, `verbose_name`, and `ordering`.
 - `verbose_name` in `{{VERBOSE_NAME_LANG}}`; `help_text` in `{{HELP_TEXT_LANG}}`.
-- Foreign keys use a protective delete policy by default. A cascading delete is a deliberate decision that must appear in the screen plan, because it changes what a user's delete action destroys.
+- Foreign keys use a protective delete policy by default. A cascading delete is a deliberate decision that must appear in the screen's contract, because it changes what a user's delete action destroys.
 - Import order: standard library, then Django and DRF, then third-party, then local — one blank line between groups.
 - Maximum line length `{{MAX_LINE_LENGTH}}`.
 - Master models inherit `{{MODEL_BASE_CLASS}}` where the project defines one.
@@ -487,7 +535,7 @@ Where the project sets a trace or request identifier in middleware, it is attach
 - Not architecture or scope constraints — `{{ARCHITECTURE_DOC}}`.
 - Not Django or DRF patterns — `BACKEND_CODING.md`.
 - Not frontend rules — `FRONTEND_CODING.md`.
-- Not the per-screen design — `Screen_plans/{screen}.md`.
+- Not the per-screen design — the screen's contract (`screens/{screen_key}/contract.md`).
 
 Where this file conflicts with `BACKEND_CODING.md`, the backend-specific rule wins. Record the conflict in `Known_Issues.md`.
 
@@ -563,7 +611,7 @@ Before writing code:
 
 1. Identify the tables and fields involved via `{{TABLE_MAP_DOC}}`. Use the target schema's names; do not invent columns.
 2. Trace the legacy behavior from the evidence directories, per `LEGACY_EVIDENCE.md` for `{{LEGACY_VARIANT}}`.
-3. Record the legacy-to-new mapping in `Screen_plans/{screen}.md` — the Stage 2 artifact — not as inline code comments.
+3. Record the legacy-to-new mapping in the screen's contract (`screens/{screen_key}/contract.md`), the Stage 2 artifact, not as inline code comments.
 
 If a table or field is missing from `{{TABLE_MAP_DOC}}`, stop and ask. Silently renaming or inventing a column is how a modernization project ends up with two incompatible schemas.
 
@@ -582,7 +630,7 @@ If a table or field is missing from `{{TABLE_MAP_DOC}}`, stop and ask. Silently 
 ## 6. Pagination
 
 - Reuse the project's shared pagination class, `{{PAGINATION_CLASS}}`, so behavior is consistent across screens.
-- Enable or disable pagination per endpoint based on the API contract in the screen plan and on legacy behavior.
+- Enable or disable pagination per endpoint based on the API contract in the screen's contract and on legacy behavior.
 
 Cursor pagination contract:
 
@@ -610,7 +658,7 @@ Do not rely on the default ordering unless the key it uses is explicitly include
 ### Other Pagination Rules
 
 - Never paginate a file export endpoint.
-- For POST endpoints that return data, follow the screen plan. If the contract says no pagination, return all rows with no `pagination` block.
+- For POST endpoints that return data, follow the screen's contract. If it says no pagination, return all rows with no `pagination` block.
 
 <!-- from BACKEND_CODING.md -->
 > Source: BACKEND_CODING.md § 7. ORM First, Raw SQL Second
@@ -717,139 +765,3 @@ shows the wrong one.
 One exception, and it is not a contradiction: on the endpoint that performs the **write**, a
 row-level failure *is* a `422`. By then the client has already asked to commit, there is no
 table to work through, and nothing was written.
-
-<!-- from BACKEND_CODING.md -->
-> Source: BACKEND_CODING.md § 9. Standard API Response
-
-## 9. Standard API Response
-
-All endpoints return through `{{RESPONSE_CLASS}}`. Do not use the raw framework response, and do not call a generic low-level error helper directly — use the typed helper for the situation so the status contract stays enforceable.
-
-### 9.1 Outcome To Status Mapping
-
-| Business outcome | HTTP | Helper |
-|---|---|---|
-| Success with data | 200 | `success(data, pagination=None, meta=None)` |
-| Resource created | 201 | `created(data=None, meta=None)` |
-| Succeeded, no body | 204 | `no_content()` |
-| Malformed request parameter, not serializer-level | 400 | `bad_request(details, message?)` |
-| Missing or invalid credentials | 401 | `unauthorized(message?)` |
-| Authenticated but not permitted | 403 | `forbidden(message?)` |
-| Resource does not exist | 404 | `not_found(message?)` |
-| Method not allowed on this URL | 405 | `method_not_allowed(message?)` |
-| Business constraint violated | 409 | `conflict(message?)` |
-| Serializer validation failed | 422 | `validation_error(details, message?)` |
-| Unexpected server error | 500 | `internal_error(message?)` |
-| Declared but not implemented | 501 | `not_implemented(message?)` |
-| Dependency unreachable | 503 | `service_unavailable(message?)` |
-
-### 9.2 Rules
-
-1. **Serializer errors are 422, not 400.** Reserve 400 for query-parameter and path-parameter parsing failures that never reach a serializer.
-2. **404 means the addressed resource does not exist.** A filter that matches nothing is 200 with `data: []`. Returning 404 there makes an empty result indistinguishable from a broken URL.
-3. **409 covers business conflicts** — unique-constraint violations, an attempt to delete a protected referenced row, an optimistic-lock mismatch. Map them explicitly; letting them reach the client as 500 hides a rule the user needs to know about.
-4. **503 is for downstream outages** — file share unreachable, reference database timing out, an integration endpoint down. It is not for "no data found".
-5. **500 is the catch-all for the genuinely unexpected.** Log the original exception; never swallow it.
-
-<!-- from BACKEND_CODING.md -->
-> Source: BACKEND_CODING.md § 9.3 Required Pattern: One Service-Error Handler Per Module
-
-### 9.3 Required Pattern: One Service-Error Handler Per Module
-
-Each module exposes a single private function mapping its service exceptions to responses. Views call it from their `except` block.
-
-```python
-def _handle_{domain}_service_error(exc: Exception):
-    if isinstance(exc, {Domain}ValidationError):
-        return ApiResponse.validation_error(exc.details, message=exc.message)
-    if isinstance(exc, {Domain}BusinessError):
-        return ApiResponse.bad_request(exc.details or {}, message=exc.message)
-    if isinstance(exc, {Domain}NotFoundError):
-        return ApiResponse.not_found(exc.message)
-    if isinstance(exc, {Domain}ConflictError):
-        return ApiResponse.conflict(message=exc.message)
-    return ApiResponse.internal_error(message=str(exc))
-```
-
-Do not map exceptions inline across several endpoints in the same module. Inline mapping diverges as endpoints are added, and inconsistent status codes across one screen's endpoints is the usual result.
-
-### 9.4 Anti-Patterns To Flag In Review
-
-- Importing the raw framework response class in a view module, even unused — it is a dead import that invites misuse.
-- Calling the generic low-level error helper instead of a typed one.
-- 400 for serializer validation failures.
-- 404 for an empty list result.
-- Letting an integrity or protected-delete error reach the client as 500.
-- Inline `isinstance` chains in views instead of the module handler.
-
-<!-- from BACKEND_CODING.md -->
-> Source: BACKEND_CODING.md § 10. Query Performance And Transactions
-
-## 10. Query Performance And Transactions
-
-### 10.1 Avoid N+1 Queries
-
-Any list endpoint whose serializer reads a related object must eager-load that relation, or each row triggers another query.
-
-- `select_related('fk_field')` for forward foreign keys and one-to-one relations.
-- `prefetch_related('reverse_or_m2m')` for reverse foreign keys and many-to-many.
-- Chain both when needed.
-
-Apply them to the base queryset **before** pagination, never after slicing.
-
-Reviewers flag any list serializer that traverses `obj.related.field` with no matching eager load.
-
-### 10.2 Transactions On Write Paths
-
-Wrap multi-step writes in `transaction.atomic` at the **service** layer.
-
-```python
-from django.db import transaction
-
-class EntryService:
-    def register(self, payload):
-        with transaction.atomic():
-            header = self._create_header(payload)
-            self._create_lines(header, payload.lines)
-            self._update_related(header)
-            return header
-```
-
-- Required when a write touches more than one model, or mutates a row plus an audit trail.
-- Not required for read-only endpoints or a single-row update with no side effect.
-- Do not decorate the whole view. The service is the correct boundary, so error handling and response mapping stay outside the transaction.
-- Use `transaction.on_commit` for post-commit side effects such as writing a file or notifying another system. An external side effect inside the transaction can block or corrupt the rollback path.
-
-<!-- from BACKEND_CODING.md -->
-> Source: BACKEND_CODING.md § 10.4 "The Latest Row" Needs A Total Order
-
-### 10.4 "The Latest Row" Needs A Total Order
-
-Any query that narrows a set to one row — `.first()`, `.last()`, `.latest()`, `LIMIT 1` — must order by something **unique**. Ordering on a timestamp alone does not qualify, and the failure is silent: on a tie the database is free to return either row, and no error is raised.
-
-This is not a rare edge case when the timestamp is a creation stamp. A field populated by the ORM at insert time takes its value from the application clock, whose resolution is coarser than the time needed to insert consecutive rows. Measured on a real project: two rows written back to back received an **identical** timestamp about **70%** of the time, and the "latest" query then returned the wrong row in about **80%** of attempts once the table held other rows.
-
-- **Always append the surrogate primary key as the tie-breaker** — `order_by("-created_at", "-id")`. An auto-increment key is monotonic, so it resolves every tie in true insertion order.
-- **Do not test the tie by inserting two rows and hoping.** A test written that way passes most of the time, which is worse than failing: it certifies the bug. Force the collision — write both rows, then update them to share one timestamp — and assert the newer one still wins.
-- **Note where the risk concentrates.** A near-empty table often returns physical insertion order by accident, so a small test dataset hides the defect while a populated production table exposes it. The environment that looks safe is the one that is lying.
-- The same rule applies to `Meta.ordering` and to any pagination that orders on a non-unique column, where a tie causes rows to repeat or vanish across pages.
-
-<!-- from BACKEND_CODING.md -->
-> Source: BACKEND_CODING.md § 11. OpenAPI Documentation
-
-## 11. OpenAPI Documentation
-
-Every endpoint carries a schema annotation so the generated schema and its UI are usable by the frontend and by QA.
-
-### 11.1 Required Annotations
-
-Per view or method, declare: a tag grouping by module, a globally unique operation id, a summary that names the screen, a description, every query and path parameter, and a response entry for each status code the endpoint can return, tied to a serializer.
-
-Keep the screen name in a module-level constant and interpolate it, so the summary cannot drift from the screen it documents.
-
-### 11.2 Rules
-
-- Tags group by business module, so the UI is navigable by someone who thinks in screens rather than in code layout.
-- Operation ids are snake_case and prefixed by module and screen key.
-- List every status code the endpoint really returns. An endpoint documented as only 200 will be integrated as if errors cannot happen.
-- Request body schema comes from the request serializer; required parameters must not be omitted.
