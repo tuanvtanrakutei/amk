@@ -13,7 +13,7 @@ This document exists because modernization projects drift. A developer three mon
 | What subsystem does this project cover? | `{{SUBSYSTEM_CODE}}` — {{PROJECT_NAME}} |
 | What is explicitly **not** this project's responsibility? | {{fill: adjacent subsystems, shared master data, other teams' modules}} |
 | Is this a modernization or a redesign? | Modernization. Screens, flows, file contracts, and report outputs are preserved. Business behavior changes require a recorded decision, not a developer's judgment call |
-| May this project change business behavior? | Only through an open decision approved by the business owner and recorded in the screen plan as an accepted difference |
+| May this project change business behavior? | Only through a decision of kind `difference` in `decisions/register.json` that the business owner accepted, cited by the screen's contract |
 
 ## Architecture Pattern
 
@@ -62,7 +62,7 @@ State the API prefix once here and treat it as published. Legacy documents that 
 
 Infrastructure detail beyond these boundaries belongs in a separate hosting document, not here.
 
-**That hosting document is a project artifact, and this plugin deliberately does not template it.** Runtime platform, RPO/RTO targets, database HA, backup and restore procedure, file-storage choice and DR sync are decisions about the customer's infrastructure, not about the legacy Access application being replaced. They are also decided once for the system rather than per screen, so no pipeline stage reads them: nothing in the six stages, and no coverage gate, consults hosting values. Two consequences worth stating plainly — a hosting template carried inside the plugin would either sit empty or, worse, harden one customer's infrastructure choice into an apparent default that the next project copies without deciding; and it would be the section nobody updates, because its content lives and dies with a specific deployment.
+**That hosting document is a project artifact, and this plugin deliberately does not template it.** Runtime platform, RPO/RTO targets, database HA, backup and restore procedure, file-storage choice and DR sync are decisions about the customer's infrastructure, not about the legacy Access application being replaced. They are also decided once for the system rather than per screen, so no pipeline stage reads them: nothing in the stages, and no coverage gate, consults hosting values. Two consequences worth stating plainly — a hosting template carried inside the plugin would either sit empty or, worse, harden one customer's infrastructure choice into an apparent default that the next project copies without deciding; and it would be the section nobody updates, because its content lives and dies with a specific deployment.
 
 Write it as a project-level document, reference it from the Disaster recovery row above, and leave it out of the pipeline's reading list.
 
@@ -91,7 +91,8 @@ Fill in the ones that apply, and delete the rest rather than leaving an ambiguou
 | Legacy evidence taxonomy | `LEGACY_EVIDENCE.md` |
 | Project values and paths | `PROJECT_CONFIG.md` |
 | Screen identifiers and track status | `Screens_Registry.md` |
-| Cross-screen issues | `Known_Issues.md` |
+| Issues: bugs and tasks left to do | `Known_Issues.md` |
+| Decisions of the modernization, per screen and system-wide | `decisions/register.json` and the ADRs beside it |
 
 ## Conflict Resolution
 

@@ -171,7 +171,9 @@ Fixed names — these are not configurable, because the pipeline documents refer
 | Frontend coding rules | `{{FRONTEND_RULES_DOC}}` (plugin, unless the project keeps its own) |
 | Code style conventions | `{{CONVENTIONS_DOC}}` (plugin, unless the project keeps its own) |
 | Architecture constraints | `{{DOCS_DIR}}/{{ARCHITECTURE_DOC}}` |
-| Per-screen artifacts | `{{DOCS_DIR}}/{Screen_plans,Coding_Records,Test_Instruction,Code_Review}/` |
+| Per-screen artifacts | `{{DOCS_DIR}}/screens/<screen_key>/` (`contract.md`, `tests.md`, `evidence/`, `code-review.md`, `owner-review.md`, `assets/`) |
+| Decision register | `{{DOCS_DIR}}/decisions/register.json` |
+| Corrections to the extraction | `{{DOCS_DIR}}/errata.json` |
 
 ## 12. Development Stack
 
@@ -193,6 +195,15 @@ Optional: the value below is a working default. `review_queue.py` reads it.
 |---|---|---|
 | `REVIEW_DUE_DAYS` | `erratum=5, decision=3, plan approval=5, test sign-off=5, review=5, issue=5, external=10` | Days a person has, per review-queue kind, counted from the date the source records (an erratum's `created_at`, a dependency's `Sent on`, a pending answer's `Asked on`, an issue row's `Date`). A `Due` date in the source overrides it, and stands even without a start date. Without either, an item gets no due date. A kind left out takes the default shown here; `n/a` turns the defaults off, leaving only explicit `Due` dates |
 
+## 14. Standing Permissions
+
+Actions with an effect outside the repository, granted once for the project instead of asked per screen. A question asked in the middle of a stage gets a fast answer, not a considered one, and the run waits for it; a permission is a decision about the project, not about a screen. A stage that needs one reads its row: `yes` → go on; `no`, or the row absent → stop that screen and ask once, then write the answer here.
+
+| Action | Granted | By | Date | Limits |
+|---|---|---|---|---|
+| Capture from the legacy runtime (run the legacy application or its engine to save screenshots and outputs for parity) | {{fill: yes or no}} | {{fill: name}} | {{fill: YYYY-MM-DD}} | e.g. read-only queries; the reference copy only, never the live file |
+| Start, restart and stop the development stack (`dev_stack.py up`, `refresh`, `down`) | {{fill: yes or no}} | {{fill: name}} | {{fill: YYYY-MM-DD}} | e.g. only the containers of `COMPOSE_FILE` |
+
 ## Validation Checklist
 
 Before the first pipeline run, confirm:
@@ -205,3 +216,4 @@ Before the first pipeline run, confirm:
 - [ ] Every module listed in §3 exists as a directory under `BACKEND_ROOT`.
 - [ ] Evidence directories in §2 exist and contain at least one file.
 - [ ] `Screens_Registry.md` has at least one screen row.
+- [ ] §14 says, for each standing permission, `yes` or `no`, with who granted it.

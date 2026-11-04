@@ -8,13 +8,13 @@ The pipeline reads this file at pre-flight. If a screen is absent, the agent run
 
 | Column | Source | Used where |
 |---|---|---|
-| `screen` | The legacy object name, in `{{SCREEN_NAME_LANG}}` | Filename for every per-screen artifact. **Join key across all documents** |
-| `screen_key` | `{{SCREEN_KEY_CASE}}` slug | Agent-prompt variable; folder name under `{{API_COLLECTION_DIR}}` |
+| `screen` | The legacy object name, in `{{SCREEN_NAME_LANG}}` | The name every script and prompt takes as `--screen`. **Join key across all documents** |
+| `screen_key` | `{{SCREEN_KEY_CASE}}` slug | The screen's folder, `screens/<screen_key>/`; its decision ids; folder name under `{{API_COLLECTION_DIR}}` |
 | `url_segment` | Path segment after the module prefix: the screen's English name from the screen catalogue (the word `fe_route` ends with), never its inventory row id. Set once; a client may call it | Backend route under `{{API_PREFIX}}{module_prefix}/` |
 | `module` | Backend app that owns the screen | Code placement; parallelism partitioning |
 | `module_prefix` | URL prefix the module is mounted at | First path segment after `{{API_PREFIX}}` |
 | `fe_route` | Frontend route under `{{FE_ROUTE_BASE}}` | Frontend placement; deep-link target |
-| `rule_prefix` | Optional. One to six capitals or digits, the first a capital, unique across this table and never equal to a scope the extraction's register already uses (`ORD` in `BR-ORD-01`) | The scope of the ids this screen's rules get when the register holds none: `BR-<rule_prefix>-nn`. See `Screen_plans/README.md` §5 |
+| `rule_prefix` | Optional. One to six capitals or digits, the first a capital, unique across this table and never equal to a scope the extraction's register already uses (`ORD` in `BR-ORD-01`) | The scope of the ids this screen's rules get when the register holds none: `BR-<rule_prefix>-nn`. See the contract template (`screen_contract.md`) §5 |
 | `priority` | Implementation order | Sequencing across screens |
 | `status_be` | Backend implementation state | Resolves `be_mode` for Stages 3a and 4a |
 | `status_fe` | Frontend implementation state | Resolves `fe_mode` for Stages 3b and 4b |
@@ -30,7 +30,7 @@ Backend and frontend progress independently. A screen whose API shipped months a
 | `not_started` | No code exists for this track | Registration, or manual seeding | Greenfield |
 | `implemented` | Code is complete but has **not** been verified by this pipeline | Coding stage end gate, or manual seeding of a pre-existing system | Backfill |
 | `verified` | Reviewed and approved at Stage 5 | Review verdict gate | Refresh |
-| `partial` | Code exists but work was intentionally deferred; see the coding record's deferred items | Coding stage end gate | Backfill |
+| `partial` | Code exists but work was intentionally deferred; see the screen's open `Known_Issues.md` rows | Coding stage end gate | Backfill |
 | `blocked` | Cannot proceed; an open blocker exists in `Known_Issues.md` | Abort gate, or coding stage end gate | Pipeline stops |
 
 ### Why `implemented` And `verified` Are Separate
@@ -60,7 +60,7 @@ Screens planned but not yet started. No per-screen artifacts exist for these. Th
 
 Applies when `{{API_COLLECTION_DIR}}` is in use. Per-screen folders there must use the `screen_key` exactly as recorded above, in `{{SCREEN_KEY_CASE}}`.
 
-Do not rename folders speculatively. Stage 4a normalizes the folder for the screen it is working on, so the rename lands in the same change that touches the screen. Record any rename in the coding record's files-touched list.
+Do not rename folders speculatively. Stage 4a normalizes the folder for the screen it is working on, so the rename lands in the same change that touches the screen. The rename shows in the coding facts' files list (`evidence/coding.json`), measured from git.
 
 ## Update Rules
 
@@ -70,14 +70,14 @@ This file is written only at the moments below. Every other edit is a manual exc
 |---|---|
 | Agent-Assisted Registration confirmed by the user | New row added to the active table |
 | Pre-flight gate on a future-scope screen | Row promoted to active; statuses stay `not_started` |
-| Coding stage end gate | Track status → `implemented`, or `partial` / `blocked` when applicable, with a link to the coding record's deferred or blocking item |
+| Coding stage end gate | Track status → `implemented`, or `partial` / `blocked` when applicable, with the number of the `Known_Issues.md` row that holds the deferred or blocking item |
 | Review verdict gate | On approval, the covered track statuses → `verified` |
 | Abort gate | Track status → `blocked` when the cause is screen-level |
 
 Additional rules:
 
 1. **Never rename `screen`.** It is the join key for every per-screen artifact; renaming it orphans the whole document set.
-2. Treat `screen_key` as stable once any artifact folder uses it.
+2. Treat `screen_key` as stable once any artifact folder uses it: it names the screen's folder under `screens/`, its evidence and its decision ids.
 3. Moving a screen to a different `module` requires the code, tests, frontend route, and every reference in this row to move together, plus a `Known_Issues.md` entry if the screen is already implemented.
 4. Do not set a status without a triggering gate. A status that drifted from reality is worse than a missing one, because the agent trusts it when choosing a run mode.
 5. Two bulk edits are expected and legitimate: seeding a brand-new project with every screen at `not_started`, and onboarding an existing system by setting the tracks that already have code to `implemented` — never to `verified`, which only a review can grant.
@@ -88,6 +88,6 @@ Additional rules:
 |---|---|
 | `MASTER_WORKFLOW.md` | Pre-flight lookup; run-mode resolution; parallelism partitioning |
 | `TRACEBACK_GATES.md` | Mode-aware gate behavior per track |
-| `Screen_plans/README.md`, `Coding_Records/README.md`, `Test_Instruction/README.md`, `Code_Review/README.md` | Index tables and the `screen` join key |
+| `screens/<screen_key>/` | One folder per screen, named by its key; this registry is its index |
 | `Known_Issues.md` | Screen and module identifiers used in issue rows |
 | `PROJECT_CONFIG.md` | Module list and naming conventions this file follows |
