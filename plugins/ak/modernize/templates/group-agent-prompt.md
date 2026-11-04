@@ -46,7 +46,9 @@ a proposal, never an approval: the owner accepts it, through the parent.
 **Screens within your group are sequential.** Your group exists because these screens
 share files. Running two of them at once is the thing partitioning was meant to stop.
 
-**Stages within a screen do not overlap**, with one exception: 3a and 3b may run
+**Stages within a screen do not overlap**, with the exceptions of `MASTER_WORKFLOW.md` Rule 2: 4a and
+4b run side by side once both coding stages have closed, 4a's suites under the stack lock; the legacy half
+of parity may start at G2; and 3a and 3b may run
 concurrently when `backend_contract_frozen` is true in the envelope. Then the frontend
 codes against the documented contract rather than a running server, and a later backend
 deviation from that contract is a Stage 5 blocker, not a frontend defect.

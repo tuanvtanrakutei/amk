@@ -590,7 +590,7 @@ Full specification — classification examples per gate, anchor format, the `exa
 | Lint fails on untouched files in Backfill | Log a tooling issue; do not block; reviewer decides |
 | Stage 3a or 3b lint red on touched files | Fix in that stage; do not advance |
 | Stage 4a tests red | Fix in 3a, re-run 4a |
-| Stage 4b requires a backend that is not running | Stop 4b, report the blocker; 4a green is a prerequisite |
+| Stage 4b requires a backend that is not running | Stop 4b, report the blocker; a backend serving Stage 3a's code is a prerequisite |
 | Stage 4b E2E flaky | Re-run once; if still failing, record as a blocker with the exact command rather than weakening the assertion |
 | A visual comparison fails after UI sign-off | A finding with Playwright's diff image. Never `--update-snapshots` to make it pass; a wanted change of look needs a new sign-off round |
 | The user asks for a UI change after Stage 5 approval | Reopen UI sign-off (3b, 4b, a round); then one diff-only review iteration |

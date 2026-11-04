@@ -240,7 +240,10 @@ across iterations, so its earlier disposition can be looked up in the history fi
 ## 5. Verification Reproduced
 
 Commands the reviewer ran independently, and their outcomes. If a result differs from the coding
-record, that difference is itself a finding.
+record, that difference is itself a finding. Run both lint commands and the scope check every time. A
+test suite whose stamped results `screen_record.py --check --only test` calls current is cited from
+those results, not rerun: write "current at <commit>" instead of a fresh outcome. Run it again only
+when it is stale, or when a finding depends on it.
 
 ```bash
 {{LINT_CMD}}
@@ -542,9 +545,15 @@ Writes are never batched. Any call depending on a prior result runs sequentially
 
 ### Rule 2 — Do not parallelize across stages within one screen
 
-Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the contract Stage 2 froze. Stage 4a needs Stage 3a's code. Stage 4b needs a running backend, therefore Stage 4a first. Stage 5 needs test evidence. None of these pairs may overlap.
+Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the contract Stage 2 froze. Stage 4a needs Stage 3a's code. Stage 4b needs Stage 3b's code and a running backend. Stage 5 needs test evidence. None of these pairs may overlap.
 
 **Exception:** 3a and 3b may run concurrently **only** when the Stage 2 backend contract is explicitly marked frozen in the screen plan. The frontend then codes against the documented contract, not against a running server. If the backend implementation later deviates from the frozen contract, that deviation is a Stage 5 blocker, not a frontend defect.
+
+**4a and 4b run concurrently** once both coding stages have closed and the stack serves the new code. 4b needs a running backend, not 4a's results. Run strictly in sequence, the two test stages took 27 of a 77-minute screen run. Two rules keep the overlap safe:
+- 4a's suites take the stack lock (`stack_lock.py`), because they use the shared test database.
+- A fix that 4a's findings cause changes code that 4b ran against. `--stamp` then marks 4b's results stale, and 4b's suites rerun after the fix.
+
+**The legacy half of parity starts at G2.** The legacy cases are chosen from the plan and run through the legacy engine, so they need no new code. A tester dispatched for that half alone runs beside 3a and 3b and saves each legacy output. 4a then produces the new half and compares.
 
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Rule 4 — Sub-task parallelism inside stages 4 and 5
@@ -605,7 +614,7 @@ Full specification — classification examples per gate, anchor format, the `exa
 | Lint fails on untouched files in Backfill | Log a tooling issue; do not block; reviewer decides |
 | Stage 3a or 3b lint red on touched files | Fix in that stage; do not advance |
 | Stage 4a tests red | Fix in 3a, re-run 4a |
-| Stage 4b requires a backend that is not running | Stop 4b, report the blocker; 4a green is a prerequisite |
+| Stage 4b requires a backend that is not running | Stop 4b, report the blocker; a backend serving Stage 3a's code is a prerequisite |
 | Stage 4b E2E flaky | Re-run once; if still failing, record as a blocker with the exact command rather than weakening the assertion |
 | A visual comparison fails after UI sign-off | A finding with Playwright's diff image. Never `--update-snapshots` to make it pass; a wanted change of look needs a new sign-off round |
 | The user asks for a UI change after Stage 5 approval | Reopen UI sign-off (3b, 4b, a round); then one diff-only review iteration |

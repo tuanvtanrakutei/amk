@@ -5,6 +5,29 @@
 > This card has 2 parts: `code-be.md`, `code-be.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from CONVENTIONS.md -->
+> Source: CONVENTIONS.md § 3. Type Hints
+
+## 3. Type Hints
+
+Required for:
+
+- Every public function and method signature, parameters and return type.
+- Every dataclass, `TypedDict`, and service-layer data transfer object.
+- Exception classes whose `__init__` accepts a structured payload.
+
+Optional for local variables with an obvious type, and for test functions.
+
+Conventions:
+
+- Put `from __future__ import annotations` at the top of new modules so forward references need no quoting.
+- Prefer built-in generics — `list[int]`, `dict[str, Any]`.
+- Pick one optional style per module, `X | None` or `Optional[X]`, and hold to it. New code prefers `X | None`.
+- Annotate `QuerySet[Model]` where it clarifies a service boundary.
+- Do not reach for `Any` to silence a type error. Use it only at a genuine boundary such as raw request data.
+
+Type checking may not run in CI. Treat hints as documentation the reviewer reads; inconsistencies are flagged, not blocking.
+
+<!-- from CONVENTIONS.md -->
 > Source: CONVENTIONS.md § 5. Logging
 
 ## 5. Logging

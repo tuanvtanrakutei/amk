@@ -36,9 +36,12 @@ resolve from `PROJECT_CONFIG.md`.
 
 ## Order is not negotiable
 
-**4a before 4b.** The end-to-end suite needs a running backend, so a frontend run before the
-backend suite passes tests nothing and reports success. If the backend suite fails, stop and
-report; do not proceed to 4b to produce a greener-looking summary.
+**4a and 4b side by side, after both coding stages.** The end-to-end suite needs a running backend
+that serves Stage 3a's code, not the backend suite's result.
+- Run the two tracks at the same time, 4a's suites under the stack lock.
+- A failure in either is reported as it is. Do not hide a red backend suite behind a green
+  end-to-end summary.
+- A code fix after either run turns the stamped results stale, and the affected suites rerun.
 
 - **Stage 4a** — write `Test_Instruction/{screen}.md` §Backend, then run `{{TEST_CMD}}` with the
   runner's JUnit option (`--junitxml=Test_Instruction/{screen_key}/backend.junit.xml` for pytest) and keep the file.
