@@ -30,7 +30,7 @@
   "_comment_screen_order": "Registry priority, then registry row order. Screens of a group run one after the other.",
   "screen_order": ["OrderEntry", "OrderList"],
 
-  "_comment_stages": "What a group runs. Stage 5 is not here: a review goes to a FRESH agent, never the one that coded. After it the parent writes each screen's owner review; nobody asks the owner during a stage. parallelism.json after_group still names the steps a group does not run by their old ids (ui_sign_off, 5, 6).",
+  "_comment_stages": "What a group runs. Stage 5 is not here: a review goes to a FRESH agent, never the one that coded. After it the parent writes each screen's owner review; nobody asks the owner during a stage. parallelism.json after_group names the steps a group does not run: 5 and owner_review.",
   "stages": ["1", "2", "3a", "3b", "4a", "4b"],
   "stops_after": "4b",
   "_comment_frozen": "True only when every screen of the group is named in --frozen-backend; then 3a and 3b may run concurrently.",
