@@ -379,7 +379,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="the directory holding the extraction's registers (AK_RUN_DIR); a relative one is "
                         "also looked for from the repository root")
     parser.add_argument("--screen", required=True, help="the `screen` value of Screens_Registry.md, verbatim")
-    parser.add_argument("--plan", type=Path, help="Screen_plans/<screen>.md: also check gate G2 against it")
+    parser.add_argument("--plan", type=Path, help="the screen's plan (Screen_plans/<screen>.md, or screens/<key>/contract.md): also check gate G2 against it")
     parser.add_argument("--screen-id", help="the screen's F- identifier, when the queue never titles it")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     args = parser.parse_args(argv)

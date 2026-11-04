@@ -4,440 +4,78 @@
 > Stages held: s3b. The source named above each block is the authority; open it when this card is not enough.
 > This card has 2 parts: `code-fe.md`, `code-fe.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
-<!-- from templates/Coding_Records_README.md -->
-> Source: templates/Coding_Records_README.md § Coding Records
-
-# Coding Records
-
-> **Template.** Copy to `{{DOCS_DIR}}/Coding_Records/README.md`.
->
-> **This is Stage 3's own prompt and structure.** The parent runs the pipeline (`MASTER_WORKFLOW.md`) and dispatches Stage 3a (backend) and Stage 3b (frontend) after Stage 2, and before Stage 4a. Run this prompt for the track you were given.
-
-Stage 3a and 3b artifact. One file per screen recording **what was actually built** — files touched, decisions made, deviations from the plan, and open questions.
-
-> **Naming note.** A "coding record" is a written record of implementation work. It is **not** runtime logging; logger usage rules live in `{{CONVENTIONS_DOC}}`.
-
-## Why This Artifact Exists
-
-Without it, a reviewer must reconstruct intent by diffing every file, and a deferred item survives only in someone's memory. The record makes implementation auditable and makes deferrals visible to the gate that would otherwise flag them as omissions.
-
-It is also the handoff from coding to test and review: Stage 4 learns what to exercise, and Stage 5 learns where to look.
-
-## Agent Prompt For One Coding Record
-
-```text
-Please create or refresh the coding record for this screen:
-
-- screen: {screen}
-- screen_key: {screen_key}
-- module: {module}
-- track: backend | frontend | both
-
-Output target: {{DOCS_DIR}}/Coding_Records/{screen}.md
-
-Resolve project values from PROJECT_CONFIG.md first.
-
-Prerequisites:
-1. Read {{BACKEND_RULES_DOC}} (for the backend track) and {{FRONTEND_RULES_DOC}} (for the frontend
-   track), plus {{CONVENTIONS_DOC}}. These rules are non-negotiable.
-2. Confirm Screen_plans/{screen}.md exists and is current. If it is missing, that is an upstream gap —
-   resolve it before coding.
-3. Note the run mode for this track. In Backfill mode, do NOT write new code; document the code that
-   already exists.
-
-Workflow:
-1. Implement or update code under {{BACKEND_ROOT}} (3a) and/or {{FRONTEND_ROOT}} (3b).
-2. Run {{LINT_CMD}} for the backend track, {{FE_LINT_CMD}} for the frontend track. Resolve findings
-   on files you touched.
-3. Write or refresh the coding record using the template in this README. Fill only the sections for
-   the tracks you worked on; leave the other track's sections as they were.
-4. Append a changelog row for this iteration.
-5. Return this README's index row in the handoff; the parent writes the index at the update gate, so one writer owns each file.
-6. Do NOT report the track as complete if lint failed, tests failed, or coverage is unknown. Set the
-   status honestly so the reviewer can act.
-7. Last, once the track's registry status is written (update gate 2), run
-   python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "{screen}"
-     --base <the commit this screen's work started from> --ak {{AK_RUN_DIR}} --only coding --write
-   It writes the status, files and decisions blocks of §1. The status block reads the registry, so a
-   run before the gate shows the previous status.
-
-Rules:
-- Follow {{MIGRATIONS_POLICY}} for schema ownership. If a needed model exists nowhere, stop and
-  follow {{MISSING_MODEL_ESCALATION}} rather than creating one here.
-- Do not rename existing tables or columns.
-- Do not change legacy behavior that the screen plan says is preserved.
-- Reference files by path with line numbers. Do not paste long file contents into the record.
-- Keep the record under roughly 250 lines. Design-level prose belongs in the screen plan.
-```
-
-## File Naming
-
-One file per screen: `{{DOCS_DIR}}/Coding_Records/{screen}.md`, matching the `screen` value in `Screens_Registry.md`.
-
-## Required Structure
-
-```markdown
-# {screen} — Coding Record
-
-> Last refreshed: YYYY-MM-DD · be_mode: greenfield | backfill | refresh · fe_mode: greenfield | backfill | refresh
-
-## 1. Summary
-
-<!-- ak:facts status -->
-...the registry's status_be and status_fe, and the installed `ak` plugin's version
-<!-- /ak:facts -->
-
-<!-- ak:facts files -->
-...the files changed since --base, per top folder, with A/M/D
-<!-- /ak:facts -->
-
-<!-- ak:facts decisions -->
-...the decision-queue items that block this screen or that it proceeds on by default, each with its if_wrong
-<!-- /ak:facts -->
-
-`screen_record.py` writes the three blocks; never edit inside one, rerun the script.
-
-- **Screen**: {screen}
-- **Module**: {{BACKEND_ROOT}}/{module}
-- **Backend lint**: pass | fail | not run
-- **Frontend lint**: pass | fail | not run
-
-Status rules, per track (they decide the registry row the stage end writes, which the status block then shows):
-- `implemented` only when §7.1 has no open row for that track.
-- `partial` when work was intentionally deferred (§7.2 populated) and §7.1 is clear.
-- `blocked` when §7.1 has any open row for that track.
-
-One paragraph: what was built in this iteration and what is intentionally out of scope.
-
-## 1.1 Changelog
-
-Append-only. Never delete a prior row. When 3a and 3b run at the same time, each coder labels its row
-with its track (`be`, `fe`) and the parent numbers the rows once both have returned.
-
-| Iteration | Date | Track | Trigger | Files touched | Lint | Tests | Notes |
-|---|---|---|---|---|---|---|---|
-| v1 | YYYY-MM-DD | backend | initial | ... | pass | pass | ... |
-| v2 | YYYY-MM-DD | frontend | initial | ... | pass | fail | ... |
-| v3 | YYYY-MM-DD | backend | review blocker #2 | ... | pass | pass | resolves #2 |
-
-## 2. Source Documents
-
-- Screen plan: `{{DOCS_DIR}}/Screen_plans/{screen}.md`
-- Backend rules: `{{BACKEND_RULES_DOC}}` · Frontend rules: `{{FRONTEND_RULES_DOC}}` · Style: `{{CONVENTIONS_DOC}}`
-- Table mapping: `{{TABLE_MAP_DOC}}`
-- Legacy evidence relied on: list anchors
-
-## 3. Backend
-
-Skip this section entirely if the backend track was not touched. Do not leave a half-filled section.
-
-### 3.1 API Surface Delivered
-
-| Method | Path | View class | Purpose | Screen plan ref |
-|---|---|---|---|---|
-
-Note the pagination class, filters, and ordering for each list endpoint.
-
-### 3.2 Files Touched
-
-The files block lists every changed file. Here, group them by role, with repo-relative paths, and
-cite line ranges for the parts that carry business logic.
-
-- Models used (imported, per `{{MIGRATIONS_POLICY}}`):
-- Serializers:
-- Views:
-- Services:
-- URLs:
-- Tests:
-
-### 3.3 Key Decisions
-
-Numbered. One sentence on the choice, one on the reason. Examples: ORM versus raw SQL, pagination
-strategy, where totals are computed, transaction boundary placement, export filename rule.
-
-### 3.4 Deviations From The Screen Plan
-
-| # | Planned | Implemented | Reason | Screen plan needs refresh? |
-|---|---|---|---|---|
-
-## 4. Frontend
-
-Skip this section entirely if the frontend track was not touched.
-
-### 4.1 Routes And Components Delivered
-
-| Route | Component | Purpose | Screen plan ref |
-|---|---|---|---|
-
-### 4.2 Files Touched
-
-- Pages:
-- Components:
-- API client modules:
-- Types:
-- Stores:
-- Hooks:
-- Translations:
-- Tests:
-
-### 4.3 Key Decisions
-
-Include every legacy-UI-parity decision explicitly: keyboard behavior, focus order, locked versus
-disabled, message wording, grid editability, preview versus direct download.
-
-### 4.4 Deviations From The Screen Plan
-
-| # | Planned | Implemented | Reason | Screen plan needs refresh? |
-|---|---|---|---|---|
-
-## 5. Legacy-To-New Mapping Applied
-
-The rules that actually drove this implementation. The full mapping stays in the screen plan.
-
-| Legacy anchor | Backend location | Frontend location | Note |
-|---|---|---|---|
-
-Cite the screen plan section or the legacy anchor, and code as `path:line`, so gate G3 can verify
-that each planned item reached code.
-
-## 6. Verification Commands
-
-Exact commands and their outcomes. The reviewer reruns these.
-
-```bash
-{{LINT_CMD}}
-{{TEST_CMD}}
-{{FE_LINT_CMD}}
-{{FE_E2E_TEST_CMD}}
-```
-
-## 7. Open Items And Q&A
-
-Fill all three subsections. Write `None` rather than leaving one blank — an empty section and an
-overlooked section look identical.
-
-### 7.1 Pending Answers (block progress)
-
-While any row exists here, the affected track's status is `blocked`.
-
-| # | Track | Question | Type | Asked to | Asked on | Status |
-|---|---|---|---|---|---|---|
-
-### 7.2 Not Yet Implemented (intentional)
-
-| # | Track | Item | Reason for deferral | Tracked in |
-|---|---|---|---|---|
-
-Gate G3 reads this table. An item listed here with a reason is a deferral; the same item missing
-from here is an omission.
-
-### 7.3 Discovered During Coding (no decision yet)
-
-| # | Finding | Type | Routed to |
-|---|---|---|---|
-
-Anything affecting more than one screen is promoted to `Known_Issues.md`; note the row number here.
-
-## 8. Handoff Notes For Test And Review
-
-- For test: which scenarios matter most, which legacy parameter set to reuse, any environment blocker,
-  and whether the backend must be running for the frontend suite.
-- For review: which checklist areas need extra attention — raw SQL used, custom pagination, a new
-  export format, a legacy-parity decision that deserves a second opinion.
-```
-
-## Writing Rules
-
-1. Record what was built, not what should be built. Intent belongs in the screen plan.
-2. Reference files by path and line; never paste long contents.
-3. Keep the two tracks separate. A single merged narrative makes it impossible to tell which track is complete.
-4. If lint or tests failed, say so. A record that hides a red result makes the reviewer's approval meaningless.
-5. Every deferral needs a reason and a tracking location, otherwise a gate will correctly treat it as an omission.
-6. A number or status a script measures lives in its block; prose cites the block and never restates it. A record once still said parity was missing after parity had passed: the status had been retyped into prose and not retyped when it changed, and `screen_record.py --check` can find a stale block but not a stale sentence.
-7. Return this README's index row in the handoff; the parent writes the index at the update gate, so one writer owns each file.
-
-<!-- from templates/Bug_Reports_README.md -->
-> Source: templates/Bug_Reports_README.md § Bug Reports
-
-# Bug Reports
-
-> **Template.** Copy to `{{DOCS_DIR}}/Bug_Reports/README.md`.
->
-> Unlike the five numbered stages, this folder has no stage number and no closing gate. A bug is filed the moment it is found — during coding, testing, or review — not on a schedule.
-
-Per-screen record of defects found while modernizing this screen: a legacy behavior the
-current implementation does not reproduce, or a defect in the current implementation itself.
-One file per screen, filed the moment the defect is found rather than batched until Stage 5.
-
-This folder holds what `Known_Issues.md` explicitly does not: **single-screen** findings.
-`Known_Issues.md` §"What Goes Where" is the boundary — if a pattern here repeats on a second
-screen, promote it there instead of copying the entry.
-
-## Why This Exists
-
-A defect found mid-coding has nowhere obvious to go: it is not yet a review finding (Stage 5
-has not run), and it is not cross-screen (so `Known_Issues.md` is the wrong home). Without a
-place to file it, it either gets fixed silently with no record, or gets held in the agent's
-context until Stage 5 and is sometimes lost in between. Neither is acceptable — the first
-loses the evidence trail back to the legacy behavior; the second is a memory problem
-disguised as a process.
-
-## When To File
-
-File the moment you notice, in any stage:
-
-- **Stage 3a/3b** — the legacy evidence shows behavior the code you are about to write, or
-  code already written earlier in Backfill mode, does not reproduce.
-- **Stage 4a/4b** — a test reveals a defect that is not the thing the test was written to
-  check.
-- **Stage 5** — a finding that belongs in the coding record's history, not only in the review
-  verdict, because it will matter to whoever next touches this screen.
-
-Do not hold a finding until Stage 5 to file it as a review comment instead. Filing where it
-was found keeps the discovery date and the discovering context attached to the defect.
-
-## Agent Prompt For One Entry
-
-```text
-Please file a bug report for this screen:
-
-- screen: {screen}
-- module: {module}
-- found during: Stage 3a | 3b | 4a | 4b | 5
-- source: {legacy VBA file/routine, or the test/review finding that surfaced it}
-
-Output target: {{DOCS_DIR}}/Bug_Reports/{screen}.md
-
-Resolve project values from PROJECT_CONFIG.md first.
-
-Workflow:
-1. If the file does not exist yet for this screen, create it with the header below.
-2. Assign the next sequential ID in this file — BUG-NNN for a defect, INFO-NNN for a
-   clarification or decision that does not require a code change. IDs are per-screen and never
-   reused, even if an entry is later closed as invalid.
-3. Cite the legacy evidence with an anchor per `TRACEBACK_GATES.md` §Anchor Format, and the
-   current code with `path:line`. A finding without both anchors cannot be verified later.
-4. If this looks like it affects more than this screen, stop and ask whether to promote it to
-   `Known_Issues.md` instead of filing it here.
-5. State severity and suggested fix. Do not fix it here — this file is a record, not a patch;
-   apply the fix in the stage you are in and reference the entry ID in that stage's changelog.
-```
-
-## File Naming
-
-One file per screen: `{{DOCS_DIR}}/Bug_Reports/{screen}.md`. A screen with no findings has no
-file — do not create an empty one.
-
-## Required Structure
-
-```markdown
-# Bug Report — {screen}
-
-> Created: YYYY-MM-DD · Source: Stage {N} · Module: `{module}`
-
-## BUG-001 — One-line description of the defect
-
-| Field | Detail |
-|---|---|
-| **Screen** | {screen} |
-| **Severity** | High \| Medium \| Low |
-| **Type** | Gap — backend/frontend missing legacy behavior \| Defect — current code wrong \| Regression |
-| **Found during** | Stage 3a \| 3b \| 4a \| 4b \| 5 |
-| **Status** | Open \| Fixed in {commit or coding-record iteration} \| Deferred \| Closed — will not fix |
-
-### Legacy behavior
-
-Cite the anchor. Quote the relevant VBA, query, or rule — enough that a reader does not need
-to open the original file to understand the finding.
-
-### Current behavior
-
-Cite `path:line`. State what the code does today, in contrast to the legacy behavior above.
-
-### Impact
-
-Concrete consequence: what a user or caller can do because of the gap, not just that it exists.
-
-### Suggested fix
-
-What would close this, and where. If it was already fixed, name the commit or the coding-record
-iteration instead of leaving this section as a to-do.
-
----
-
-## INFO-001 — One-line description of the clarification
-
-| Field | Detail |
-|---|---|
-| **Screen** | {screen} |
-| **Type** | Closed — {business owner} decision YYYY-MM-DD: {one-line decision} |
-
-### Background
-
-What looked like a defect and turned out not to be one, and why — so the next reader does not
-re-raise it.
-```
-
-## Status Lifecycle
-
-| Status | Meaning | Who sets it |
-|---|---|---|
-| Open | Filed, not yet addressed | Whoever found it |
-| Fixed in {ref} | Resolved; ref names the commit or coding-record iteration | Whoever fixed it |
-| Deferred | Acknowledged, intentionally not fixed now | Tech lead, with a reason |
-| Closed — will not fix | Decided against, with a named decision-maker and date | Business owner or tech lead |
-
-Never delete an entry to close it. A closed entry with no reason reads, to the next person, as
-an entry nobody looked at.
-
-## Promotion To `Known_Issues.md`
-
-Promote when a second screen shows the same pattern: a shared legacy quirk, a systemic tooling
-gap, a decision that changes a rule beyond this screen. Leave the original entry here with a
-note pointing at the promoted row — do not delete it, since the coding record and any commit
-message may already cite its ID.
-
-## Writing Rules
-
-1. Cite both anchors — legacy evidence and current code. An entry with only one cannot be verified independently later.
-2. One entry, one finding. Do not fold two unrelated defects into one ID because they were found together.
-3. This file is a record, not a patch. Apply the fix in the stage's own artifact and its changelog; reference the entry ID there.
-4. Severity is a statement about impact, not about how easy the fix is.
-5. An `INFO` entry documents a decision, not a defect — do not use it to soften a real bug into something that reads as resolved.
-
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Stages, Artifacts And Closing Gates
 
 ### Stages, Artifacts And Closing Gates
 
-| Stage | Owner folder | Output artifact | Closing gate |
-|---|---|---|---|
-| 0. Legacy analysis | evidence dirs | populated evidence, optional screen inventory | Evidence sufficiency rule (`LEGACY_EVIDENCE.md` §7) |
-| 1. Scope (computed) | — | none: `screen_scope.py` and `screen_decisions.py` report what the screen has to cover and what is undecided; nothing is written | **G1 Evidence Coverage**, computed |
-| 2. Screen plan | `Screen_plans/` | `Screen_plans/{screen}.md` (backend **and** frontend contract) | **G2 Rule Coverage** + both contracts defined, gap matrix populated |
-| — Look questions (frontend track; the user decides) | `Screen_plans/` | the answers in `Screen_plans/{screen}.md` §4.7 Look | Every look question answered or its default accepted, before 3b |
-| 3a. Backend coding | `Coding_Records/` + `{{BACKEND_ROOT}}` | code + `Coding_Records/{screen}.md` §Backend | `{{LINT_CMD}}` passes |
-| 3b. Frontend coding | `Coding_Records/` + `{{FRONTEND_ROOT}}` | code + `Coding_Records/{screen}.md` §Frontend | `{{FE_LINT_CMD}}` passes |
-| — | — | — | **G3 Implementation Coverage** (API + UI) |
-| 4a. Backend test | `Test_Instruction/` | `Test_Instruction/{screen}.md` §Backend + test run | Backend tests green, or blocker recorded with rerun command |
-| 4b. Frontend test | `Test_Instruction/` | `Test_Instruction/{screen}.md` §Frontend + E2E run | Frontend tests green, or blocker recorded with rerun command; state screenshots taken in the e2e container and the UI sign-off sheet built |
-| — | — | — | **G4 Verification Evidence**, computed |
-| — UI sign-off (frontend track; the user decides) | `Test_Instruction/` | the sheet from `screen_ui_sheet.py` (under `.ak/ui-signoff/`), the round in `Test_Instruction/{screen_key}/ui-signoff.json` | Latest round `accepted` by the user and its baselines committed; a list of changes goes back to 3b as one batch |
-| 5. Review | `Code_Review/` | `Code_Review/{screen}.md` | Verdict `approved` or `approved with follow-ups`; traceability rows closed |
-| 6. Final acceptance (generated; the user decides) | `Final_Acceptance/` | `Final_Acceptance/{screen}.md`: the page `screen_record.py` writes, and the user's decision | Recommendation `approve` or `approve with follow-ups`, and `User decision: accepted` |
-| — (any stage) | `Bug_Reports/` | `Bug_Reports/{screen}.md` | No gate — filed the moment a single-screen defect is found; an open High-severity entry is a Stage 5 finding |
+A screen's artifacts live in one folder, `{{DOCS_DIR}}/screens/{screen_key}/`, each file named for what it does (§Folder Map). Scripts find them through `screen_paths.py`, never by joining folder names.
+
+| Stage | Output artifact | Closing gate |
+|---|---|---|
+| 0. Legacy analysis | populated evidence directories, optional screen inventory | Evidence sufficiency rule (`LEGACY_EVIDENCE.md` §7) |
+| 1. Scope (computed) | none: `screen_scope.py` and `screen_decisions.py` report what the screen has to cover and what is undecided | **G1 Evidence Coverage**, computed |
+| 2. Contract | the screen's contract (`screens/{screen_key}/contract.md`): backend **and** frontend contract, mapping, gap matrix, and the §4.7 look defaults, each a recorded decision | **G2 Rule Coverage** + both contracts defined, gap matrix populated |
+| 3a. Backend coding | code under `{{BACKEND_ROOT}}`; a deviation from the contract recorded as a decision | `{{LINT_CMD}}` passes |
+| 3b. Frontend coding | code under `{{FRONTEND_ROOT}}`, built to the §4.7 defaults; a deviation recorded as a decision | `{{FE_LINT_CMD}}` passes |
+| — | the coding facts (`screens/{screen_key}/evidence/coding.json`), written by `screen_record.py --write --only coding` | **G3 Implementation Coverage** (API + UI) |
+| 4a. Backend test | the screen's tests (`screens/{screen_key}/tests.md`) §3, the result files in its evidence folder, each parity difference recorded as a decision | Backend tests green, or blocker recorded with rerun command |
+| 4b. Frontend test | the tests §4, E2E results, every visible state screenshotted in the e2e container and the round recorded in `evidence/ui-states.json` | Frontend tests green, or blocker recorded with rerun command |
+| — | — | **G4 Verification Evidence**, computed |
+| 5. Review | the screen's code review (`screens/{screen_key}/code-review.md`; earlier iterations in `code-review.history.md`) | Verdict `approved` or `approved with follow-ups`; traceability rows closed |
+| Owner review (the parent; the owner decides) | the owner's page (`screens/{screen_key}/owner-review.md`), generated; the answer in `owner-review.json` | `FINAL: accept`; a list of changes goes back as one batch (§Owner Review) |
+
+A defect found at any stage is a `Known_Issues.md` row, returned to the parent as an intended row. There is no per-screen bug report: across four screens of a live project that folder was never used.
 
 **Test runs before review** — a reviewer needs test evidence to judge legacy parity. Reviewing on red tests is not reviewing.
 
-**Review is separate from acceptance.** Stage 5 answers "is this correct?"; Stage 6 answers "do we take it?" Those questions have different owners, and merging them produces a reviewer who either rubber-stamps business risk or blocks sound code over a business preference. Stage 6 is a decision gate, not a second technical pass: its page is generated from the files and no agent writes it — see `Final_Acceptance/README.md`.
+**Review is separate from acceptance.** Stage 5 answers "is this correct?"; the owner review answers "do we take it?" Those questions have different owners, and merging them produces a reviewer who either rubber-stamps business risk or blocks sound code over a business preference. The owner review is not a second technical pass: its page is generated from the files, and no agent writes it.
 
-**Measured facts are generated into the records.** A track status, a test count, a rule's state, a G4 finding, a canary, parity, the files changed and the defaults a screen proceeds on are measured by scripts; `screen_record.py` writes them into marked blocks of the coding record, the test instruction and the acceptance page, and `--check` reports a block that no longer matches its inputs. Prose cites a block and never restates it: a number retyped by hand is not retyped when it changes, and a review then spends an iteration on the stale copy.
+**Facts are generated, decisions are registered, and prose is written only where there is reasoning.** A track status, a test count, a rule's state, a G4 finding, a canary, parity and the files changed are measured by scripts: `screen_record.py` writes them into marked blocks of the tests and into the coding facts, and `--check` reports a block that no longer matches its inputs. A choice is an entry of the decision register (`decisions/register.json`), and a measured legacy fact the extraction lacks is an erratum (`errata.json`). Prose cites a block or an id and never restates it. On two measured runs the costliest gaps were stale prose: after one decision a parent corrected seven places by hand, and the reviewer still found three more.
 
-**The look is asked before 3b and signed off before review.** After G2 the parent asks the user, once, the look questions the plan lists (§4.7 Look: columns and order, widths, alignment, formats, headings, the four data states, keyboard), with the to-be wireframe and the reference screen's screenshot beside them, and records the answers in the plan; 3b builds to them. On a measured run, look questions answered before 3b left the reviewer no look finding, where a default the user rejects only at sign-off costs a 3b and 4b round. UI sign-off is then a decision gate like Stage 6: the user accepts the built screen from pictures, checked against the answers already decided, so requests about the look are batched into UI rounds rather than review iterations, and the reviewer checks the code without re-judging the look. See `FRONTEND_TESTING.md` §UI Sign-Off.
-
-**A parity difference is the owner's to accept.** A tester writes each difference from the legacy result with a proposal, never an approval. The parent asks the owner once, a numbered list of every difference of the screen, records each approval with the owner's name and date, and writes a `traceability` row in `Known_Issues.md` marked `wont_fix` for each accepted one.
+**The contract holds no implementation status.** What is built is a fact of the code and the evidence, so nothing in the contract goes stale after 4a, 4b or a fix round, and no stage refreshes it. A project on an earlier release refreshed the plan after every test stage; that step is gone with the status it kept current.
 
 **Coverage gates** catch drift between stages. Full specification in `TRACEBACK_GATES.md`.
+
+<!-- from MASTER_WORKFLOW.md -->
+> Source: MASTER_WORKFLOW.md § No Owner Question During A Stage
+
+### No Owner Question During A Stage
+
+On a measured run the owner was asked six question sets while one screen was built: the look questions, the parity differences (two more rounds to explain the first), a print size, the UI sign-off and the acceptance. The sign-off was answered `accepted` without the sheet being opened. On a later screen the owner took the default of every question that had one. A question asked in the middle of other work gets a fast answer, not a considered one, and the run waits for it. So the owner is involved twice, and never during a stage:
+
+- **Before a run, once per kind of screen**, through the `owner-review` skill: the decisions whose wrong default would rerun 3a to 5, such as the write and validation rules of the first entry screen.
+- **After Stage 5, once per screen**: the owner review (§Owner Review).
+
+Every other question becomes a decision with a stated default. The stage applies the default, records it, and goes on:
+
+| Met at | Recorded as | With |
+|---|---|---|
+| Stage 2: a look question (§4.7 of the contract) or a business question with a default | `adr.py record --kind default` | `--if-wrong` (what changes if the default is wrong) and `--cost` (the stages that rerun if it changes); the contract row cites the id |
+| 3a or 3b: a deviation from the contract | `adr.py record --kind deviation` | the reason in one sentence; the contract is not edited to match the code |
+| 4a or 4b: a difference from the legacy output | `adr.py record --kind difference` | its cause in one plain sentence (for an order difference: "same rows, other order"), and the parity case file as `--evidence` |
+| Any stage: a choice for the new system that fits none of these | `adr.py record --kind design` | the screens it applies to |
+
+The full command is `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/adr.py" record --docs {{DOCS_DIR}} --id D-{screen_key}-<n> --question "..." --answer "..." --kind <kind> --screens {screen_key}`, plus the options above. An id already in the register is refused. A screen key in the id keeps two screens from picking the same number.
+
+- **Who writes the register.** `decisions/register.json` is one file. A stage agent running alone records its own decisions. While two stage agents of one screen run at once (3a beside 3b, 4a beside 4b), or in a batch group, each returns its `adr.py record` commands in its handoff and the parent runs them, as it writes the registry and issue rows. The same rule holds for `errata.py record`.
+- **A deferred item or a defect is not a decision.** It is a `Known_Issues.md` row. A legacy fact is not a decision either: it is an erratum (§Errata).
+- **A blocker with no safe default** stops that screen only. In a batch the other screens go on, as a group agent already does on a HIGH gate finding.
+- **Permissions are granted once.** An action with an effect outside the repository (capturing from the legacy runtime, starting, restarting or stopping the development stack) is granted in `PROJECT_CONFIG.md` §Standing Permissions, not asked per screen. A stage that needs one reads its row: `yes`, go on; `no` or no row, stop that screen and ask once, then write the answer there.
+- **A gate finding is not an owner question.** A HIGH gate finding still prompts `examine` / `defer` / `cancel` (`TRACEBACK_GATES.md`): it asks whoever runs the pipeline about the pipeline, not the owner about the business.
+
+<!-- from MASTER_WORKFLOW.md -->
+> Source: MASTER_WORKFLOW.md § Errata
+
+### Errata
+
+The extraction describes the legacy system as it was believed before any screen was built. A screen run measures it: the query a list really runs, the order rows really come in, what the legacy runtime prints. On a live project an extraction decision said two list screens sort by store code, then product code. The screen runs measured that the query has no ORDER BY and no product column, that the order is date, code, then name in Shift_JIS order, and that names differing only in case, width, kana or trailing spaces are grouped. That measurement lived only in the screens' plans, and the next planner read the extraction first.
+
+- **Record.** A stage that measures or proves a legacy fact that contradicts or extends an extraction document, register or decision records it: `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/errata.py" record --docs {{DOCS_DIR}} --id ERR-{screen_key}-<n> --screen {screen_key} --extraction-id <the id it corrects> --believed "..." --measured "..." --evidence <the case file, the capture>`, plus `--patch '<json>'` when the correction is one the registers can take by script (an evidence item to add, a question to close). The row lands in `{{DOCS_DIR}}/errata.json` as `proposed`; an id already there is refused. The workspace may sit on a shared drive or another machine, so the project's own docs folder is where it is written.
+- **Only the legacy.** A choice for the new system is a decision (§No Owner Question During A Stage), not an erratum.
+- **Cite, do not restate.** The contract's legacy baseline (§2) cites extraction ids for what the extraction already holds, and writes out only what is new, each new fact with its errata id.
+- **Read before planning.** Pre-flight lists the rows accepted and not yet applied, so a planner never plans from a superseded fact.
+- **Answer and apply.** The owner agrees or disagrees with each row of the screen on the owner review page. After the answers are read back, the parent runs `errata.py apply --docs {{DOCS_DIR}} --ak {{AK_RUN_DIR}}`: an accepted row that carries a patch is applied to the extraction's registers by script, with no model, and the phase documents' generated blocks are rebuilt. A row with no patch, or a kind the registers cannot take, stays `accepted` and is reported as needing a person to change the text. Where the workspace cannot be written, the row stays `accepted` too, and pre-flight goes on warning about it.
 
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Run Modes
@@ -449,16 +87,16 @@ A screen has **two independent implementation tracks** — backend and frontend 
 | Mode | Trigger | What the coding stage does |
 |---|---|---|
 | **Greenfield** | Track status is `not_started` | Write new code |
-| **Backfill** | Track status is `implemented` or `partial` — code exists but this pipeline has not verified it | **Document existing code only.** Do not write new code unless the user explicitly asks. |
+| **Backfill** | Track status is `implemented` or `partial` — code exists but this pipeline has not verified it | **Write no code.** Record where the existing code departs from the contract, each as a decision of kind `deviation` or an issue row. Do not write new code unless the user explicitly asks. |
 | **Refresh** | Track status is `verified` and the user asked to refresh | Reconcile each artifact against current code; rewrite only what is stale |
 
 Status drives the mode directly, which is why the registry distinguishes `implemented` (code exists, unverified) from `verified` (Stage 5 approved). See `Screens_Registry.md` §Status Vocabulary.
 
 Three modes are resolved at pre-flight:
 
-- `doc_mode` — governs Stage 2. Derived from whether `Screen_plans/{screen}.md` exists and is current.
-- `be_mode` — governs Stages 3a and 4a. Derived from `status_be` in `Screens_Registry.md` plus presence of `Coding_Records/{screen}.md` §Backend.
-- `fe_mode` — governs Stages 3b and 4b. Derived from `status_fe` plus presence of §Frontend.
+- `doc_mode` — governs Stage 2. Derived from whether the screen's contract (`screens/{screen_key}/contract.md`) exists and is current.
+- `be_mode` — governs Stages 3a and 4a. Derived from `status_be` in `Screens_Registry.md` plus whether backend code for the screen exists.
+- `fe_mode` — governs Stages 3b and 4b. Derived from `status_fe` plus whether frontend code for the screen exists.
 
 Two real states worth naming. `be_mode: Backfill, fe_mode: Greenfield` — backend shipped earlier, frontend not started. `be_mode: Refresh, fe_mode: Backfill` — backend already verified by this pipeline while the frontend has code that has never been gated, which is the normal state when frontend work is brought into scope after the backend. The agent announces all three modes in one line before Stage 1.
 
@@ -467,7 +105,7 @@ Two real states worth naming. `be_mode: Backfill, fe_mode: Greenfield` — backe
 
 ### Backfill Rules
 
-- Stage 3a and 3b produce **documentation of existing code**, not new code. If the stage produces code changes without an explicit user request, reject them and re-run the stage as document-only.
+- Stage 3a and 3b check existing code against the contract and write no code: a departure is a decision of kind `deviation` (kept on purpose) or an issue row (to fix), and the parent writes the coding facts. If the stage produces code changes without an explicit user request, reject them and re-run the stage without them.
 - If a lint command fails on files **not touched in this change**, record it in `Known_Issues.md` as a tooling issue rather than blocking the stage. The Stage 5 reviewer decides merge impact.
 - G3 in Backfill is usually a no-op for the affected track, because the code already exists. That is expected, not a sign the gate did nothing.
 
@@ -503,10 +141,10 @@ Stages are sequential because each consumes the previous artifact. Parallelism i
 
 | Stage | Batchable reads |
 |---|---|
-| Pre-flight | `PROJECT_CONFIG.md`; registry row; `Known_Issues.md` grep; evidence directory listings; table mapping; coding rule documents |
+| Pre-flight | `PROJECT_CONFIG.md`; registry row; `Known_Issues.md` grep; the errata not yet applied; evidence directory listings; table mapping; coding rule documents |
 | 1 | `TraceabilityMatrix.csv`, `Evidence.json`, the identifier register, `DecisionQueue.json` (all from `{{AK_RUN_DIR}}`) |
-| 2 | Prior screen plan, current backend sources, current frontend sources, table mapping, the Stage 1 scope report, the legacy form/report exports, screenshots and output samples it cites |
-| 5 | All upstream artifacts plus the code files cited in the coding record |
+| 2 | The contract of a prior or twin screen, the screen's decisions in `decisions/register.json`, current backend sources, current frontend sources, table mapping, the Stage 1 scope report, the legacy form/report exports, screenshots and output samples it cites |
+| 5 | All upstream artifacts plus the code files the coding facts list (`evidence/coding.json`) |
 
 Writes are never batched. Any call depending on a prior result runs sequentially.
 
@@ -517,13 +155,13 @@ Writes are never batched. Any call depending on a prior result runs sequentially
 
 Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the contract Stage 2 froze. Stage 4a needs Stage 3a's code. Stage 4b needs Stage 3b's code and a running backend. Stage 5 needs test evidence. None of these pairs may overlap.
 
-**Exception:** 3a and 3b may run concurrently **only** when the Stage 2 backend contract is explicitly marked frozen in the screen plan. The frontend then codes against the documented contract, not against a running server. If the backend implementation later deviates from the frozen contract, that deviation is a Stage 5 blocker, not a frontend defect.
+**Exception:** 3a and 3b may run concurrently **only** when the Stage 2 backend contract is explicitly marked frozen in the contract (§3.4). The frontend then codes against the documented contract, not against a running server. If the backend implementation later deviates from the frozen contract, that deviation is a Stage 5 blocker, not a frontend defect, even when it is recorded as a decision.
 
 **4a and 4b run concurrently** once both coding stages have closed and the stack serves the new code. 4b needs a running backend, not 4a's results. Run strictly in sequence, the two test stages took 27 of a 77-minute screen run. Two rules keep the overlap safe:
 - 4a's suites take the stack lock (`stack_lock.py`), because they use the shared test database.
 - A fix that 4a's findings cause changes code that 4b ran against. `--stamp` then marks 4b's results stale, and 4b's suites rerun after the fix.
 
-**The legacy half of parity starts at G2.** The legacy cases are chosen from the plan and run through the legacy engine, so they need no new code. A tester dispatched for that half alone runs beside 3a and 3b and saves each legacy output. 4a then produces the new half and compares.
+**The legacy half of parity starts at G2.** The legacy cases are chosen from the contract and run through the legacy engine, so they need no new code. A tester dispatched for that half alone runs beside 3a and 3b and saves each legacy output. 4a then produces the new half and compares.
 
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Traceback Gates
@@ -533,7 +171,7 @@ Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the con
 Four gates sit between stages. G1 to G3 check coverage; G4 checks that the verification is evidence:
 
 - **G1** after Stage 1 — the screen has traceability rows, and every evidence item they cite is in `Evidence.json`. Computed by `screen_scope.py`.
-- **G2** after Stage 2 — every business rule in the screen's scope has a mapping row in the screen plan; every open decision that names the screen is cited in its gap matrix. Computed by `screen_scope.py --plan`.
+- **G2** after Stage 2 — every business rule in the screen's scope has a mapping row in the contract; every open decision that names the screen is cited in its gap matrix. Computed by `screen_scope.py --plan`.
 - **G3** after Stage 3b — **API coverage** (every planned endpoint has code) and **UI coverage** (every planned screen element, interaction, and validation has a component or handler).
 - **G4** after Stage 4 — **verification evidence.** Computed by `screen_verify.py` from the results of `screen_parity.py` (new output matches the saved legacy output), `screen_canary.py` (the tests can fail) and `screen_rule_tests.py` (every rule in scope is named by a test that ran and passed). A missing result is a finding, never a pass.
 
@@ -546,18 +184,19 @@ Full specification — classification examples per gate, anchor format, the `exa
 
 ## Stage Inputs And Outputs
 
+Each per-screen artifact is named by its kind and lives in `screens/{screen_key}/` (§Folder Map).
+
 | Stage | Reads | Writes |
 |---|---|---|
+| Pre-flight (the parent) | `PROJECT_CONFIG.md`, the registry row, `Known_Issues.md`, the decision queue, `errata.json` (rows accepted and not yet applied), the stack | the pre-flight line; a registry row through gate 1 |
 | 1 | `{{AK_RUN_DIR}}`: `TraceabilityMatrix.csv`, `Evidence.json`, the identifier register, `DecisionQueue.json` | nothing; the scope report is printed, and a G1 finding is filed as a `traceability` row |
-| 2 | The Stage 1 scope report, current backend and frontend sources, `{{TABLE_MAP_DOC}}`, prior G1 traceability rows, the to-be wireframe and the reference screen | `Screen_plans/{screen}.md`, its §4.7 look questions with `decided by` pending |
-| Look questions | The plan's §4.7, the to-be wireframe, the reference screen's screenshot | The answers in §4.7, with who and when (the parent, from the user only) |
-| 3a | Stages 1–2, `{{BACKEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}`, `{{TABLE_MAP_DOC}}`, prior gate rows | Code under `{{BACKEND_ROOT}}`, `Coding_Records/{screen}.md` §Backend and its blocks |
-| 3b | Stages 1–2, `{{FRONTEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}`, backend contract, prior gate rows | Code under `{{FRONTEND_ROOT}}`, `Coding_Records/{screen}.md` §Frontend and its blocks |
-| 4a | Stages 1–3, reference data per `{{REFERENCE_DB_POLICY}}` | `Test_Instruction/{screen}.md` §Backend and its blocks, the result files in `Test_Instruction/{screen_key}/`, API collection artifacts, each parity difference with a proposal (never an approval) |
-| 4b | Stages 1–3, running backend, legacy output samples, the accepted screenshot baselines in git | `Test_Instruction/{screen}.md` §Frontend and its blocks, E2E result files, visual comparison notes, candidate screenshots, the UI sign-off sheet under `.ak/ui-signoff/` and the round in `Test_Instruction/{screen_key}/ui-signoff.json` |
-| UI sign-off | The sheet | The round's `decision`, `by` and `date` in `ui-signoff.json` (the parent, from the user only); on `accepted`, the candidates committed as the baseline, then `screen_record.py --write --only coding` |
-| 5 | All upstream artifacts and whether their blocks are current (`screen_record.py --check`), code, test output, the latest UI sign-off round, all traceability rows for the screen | `Code_Review/{screen}.md` (current state), `Code_Review/{screen}.history.md` (append). The registry status, the issue rows and the `Code_Review/README.md` index row are returned as intended rows; the parent writes them at update gate 3 |
-| 6 | What `screen_record.py` reads: the Stage 5 review, the test results, the latest UI sign-off round and its committed baselines, the registry, the decision queue | `Final_Acceptance/{screen}.md`: the generated block, then the user's decision once they answer, and its index row. **Not** the registry — `verified` is granted at Stage 5 |
+| 2 | The Stage 1 scope report, the errata not yet applied, current backend and frontend sources, `{{TABLE_MAP_DOC}}`, prior G1 traceability rows, the to-be wireframe and the reference screen, a twin's contract when there is one | the contract; a `default` decision per look or business question; an erratum per legacy fact the extraction lacks |
+| 3a | The contract, `{{BACKEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}`, `{{TABLE_MAP_DOC}}`, the screen's decisions, prior gate rows | code under `{{BACKEND_ROOT}}`; a `deviation` decision per departure from the contract; intended issue rows. The parent then writes the coding facts (`evidence/coding.json`) |
+| 3b | The contract (the backend contract and the §4.7 defaults), `{{FRONTEND_RULES_DOC}}`, `{{CONVENTIONS_DOC}}`, the screen's decisions, prior gate rows | code under `{{FRONTEND_ROOT}}`; as 3a |
+| 4a | The contract, the code, reference data per `{{REFERENCE_DB_POLICY}}`, the legacy runtime as `PROJECT_CONFIG.md` §Standing Permissions grants | the tests (`tests.md`) §3 and its generated blocks, the result files, stamp and parity cases in the evidence folder, API collection artifacts; a `difference` decision per parity difference; an erratum per legacy fact measured |
+| 4b | The contract, the code, a running backend, legacy output samples, the committed screenshot baselines | the tests §4 and its generated blocks, E2E result files, candidate screenshots, the round in `evidence/ui-states.json` |
+| 5 | All upstream artifacts and whether their blocks are current (`screen_record.py --check`), the code, the stamped test results, the screen's decisions and open issue rows, all traceability rows for the screen | the code review (`code-review.md`, current state) and `code-review.history.md` (append). The registry status and the issue rows are returned as intended rows; the parent writes them at update gate 3 |
+| Owner review (the parent) | What `owner_review.py` reads: the Phase 4 workflows, the recommendation, the decision register, the latest UI round and the legacy screenshots, the facts, `errata.json` | the owner's page (`owner-review.md`) and, from the owner's answers, `owner-review.json`, the register's answered entries and the errata states; then `errata.py apply`. **Not** the registry: `verified` is granted at Stage 5 |
 
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Failure Handling
@@ -573,21 +212,24 @@ Full specification — classification examples per gate, anchor format, the `exa
 | Evidence sufficiency rule not met | Stop. Report which objects are missing; this is a Stage 0 gap |
 | Table or field missing from the mapping document | Stop. Ask for the mapping to be extended |
 | Needed model exists nowhere | Stop. Follow `{{MISSING_MODEL_ESCALATION}}`; do not create it speculatively |
-| Backfill mode produced code without a request | Reject the changes; re-run the stage document-only; log a process issue |
+| Backfill mode produced code without a request | Reject the changes; re-run the stage without them; log a process issue |
 | Lint fails on untouched files in Backfill | Log a tooling issue; do not block; reviewer decides |
 | Stage 3a or 3b lint red on touched files | Fix in that stage; do not advance |
 | Stage 4a tests red | Fix in 3a, re-run 4a |
 | Stage 4b requires a backend that is not running | Stop 4b, report the blocker; a backend serving Stage 3a's code is a prerequisite |
 | Stage 4b E2E flaky | Re-run once; if still failing, record as a blocker with the exact command rather than weakening the assertion |
-| A visual comparison fails after UI sign-off | A finding with Playwright's diff image. Never `--update-snapshots` to make it pass; a wanted change of look needs a new sign-off round |
-| The user asks for a UI change after Stage 5 approval | Reopen UI sign-off (3b, 4b, a round); then one diff-only review iteration |
+| A visual comparison fails against a recorded round | A finding with Playwright's diff image. Never `--update-snapshots` to make it pass; a wanted change of look needs a new round (3b, 4b) |
+| The owner asks for a change of look on the owner review | One batch to 3b, then 4b and a new round; one diff-only review iteration; `owner_review.py write --force` (§Owner Review) |
+| A question with no safe default during a stage | Stop this screen only; report it in the handoff. Other screens of a batch go on |
+| An action needs a permission `PROJECT_CONFIG.md` §Standing Permissions does not grant | Stop this screen; ask once; write the answer in that section |
 | Reference data unavailable | Record the parity limitation with a rerun command and continue to Stage 5 with that status visible |
 | `screen_record.py --check` reports a stale or missing block | Rerun `--write` for that file at the stage that writes it; never edit inside a block |
 | Gate HIGH finding | Block; prompt `examine` / `defer` / `cancel` |
 | Gate MEDIUM or LOW finding | Continue; file a `traceability` row; reviewer confirms at Stage 5 |
 | `examine` makes no progress after three rounds | Escalate; only `defer` or `cancel` remain |
 | Stage 5 blocker | Return to the appropriate coding stage; re-run affected downstream stages |
-| Stage 5 finding is a business-rule ambiguity | Stop. File a `business` row in `Known_Issues.md`, get the owner's answer, then re-plan from Stage 2 and re-run downstream |
+| Stage 5 finding is a business-rule ambiguity | With a safe default: record it as a decision of kind `default` and go on; the owner answers it on the owner review page. Without one: stop the screen, file a `business` row in `Known_Issues.md`, and re-plan from Stage 2 once it is answered |
+| `owner_review.py read` refuses the page | The page changed after it was written. Write it again and give the owner the new page; never copy the old answers over by hand |
 
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Idempotency
@@ -607,11 +249,11 @@ A stage agent that a usage or rate limit stopped is resumed, not replaced: send 
 
 A Stage 5 blocker sends the pipeline back to a coding stage. Iterations must stay traceable and must not double reviewer cost each pass.
 
-- **Changelogs.** `Coding_Records/{screen}.md` carries an append-only changelog table near the top, and the review's lives in `Code_Review/{screen}.history.md`: iteration, date, trigger, files touched, lint and test results, blockers filed and resolved. Never delete a prior row.
-- **The review file holds the current state.** `Code_Review/{screen}.md` holds the current review only: the findings still open and those the latest iteration closed. Every superseded findings table moves to `Code_Review/{screen}.history.md`, append-only. A file each iteration appends to and the next reads in full grows with every pass; the reviewer reads the history only to look up a finding's earlier disposition by its number.
-- **Diff-only review.** From the second iteration on, the reviewer scopes the review to the files listed in the latest coding-record iteration. Checklist items already passing carry forward, marked as carried. A new blocker may only be filed if the latest changes introduced it or it was genuinely missed earlier — the reviewer states which.
+- **Changelogs.** The review's changelog lives in `code-review.history.md`: iteration, date, trigger, files touched, lint and test results, blockers filed and resolved. Never delete a prior row. The code changes need no changelog of their own: the commit message and the coding facts (`evidence/coding.json`, the files changed since the base) already hold them, and two coders running at once used to number their rows in one shared file.
+- **The review file holds the current state.** The code review (`code-review.md`) holds the current review only: the findings still open and those the latest iteration closed. Every superseded findings table moves to `code-review.history.md`, append-only. A file each iteration appends to and the next reads in full grows with every pass; the reviewer reads the history only to look up a finding's earlier disposition by its number.
+- **Diff-only review.** From the second iteration on, the reviewer scopes the review to the files changed since the previous review (`git diff` from the commit it reviewed, and the files list of the coding facts). Checklist items already passing carry forward, marked as carried. A new blocker may only be filed if the latest changes introduced it or it was genuinely missed earlier — the reviewer states which.
 - **Bounded.** Maximum three review iterations per run, counting Stage 5 iterations driven by review findings. If blockers remain, halt and escalate. An iteration that changes nothing is not a new iteration.
-- **UI rounds are not review iterations.** A request about the look goes through UI sign-off: all of it in one batch to 3b, then 4b and a new sheet. Rounds are the user's loop and have no limit. Sent through review instead, each such request costs a full review iteration and spends the bound on taste.
+- **Owner changes are not review iterations.** A change the owner asks for on the owner review page goes back in one batch (a look change to 3b, then 4b and a new round), then one review iteration over the diff only. Those rounds are the owner's loop and have no limit. Sent through review one request at a time, each would cost a full review iteration and spend the bound on taste.
 
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Abort And Cleanup
@@ -623,9 +265,9 @@ When a run aborts mid-stage, clean up before telling the user it stopped.
 | Aborted in | Cleanup |
 |---|---|
 | Stage 2 | Delete a half-written artifact created in this run; restore from version control if it pre-existed. Write to the registry or issue log only if the cause is system-level |
-| Stage 3a or 3b, Greenfield | List changed and untracked files under the target root. Delete files created in this run; restore files that were edited. Delete or restore the coding record. Report exactly what was reverted |
+| Stage 3a or 3b, Greenfield | List changed and untracked files under the target root. Delete files created in this run; restore files that were edited. Report exactly what was reverted, and the decisions this run recorded |
 | Stage 3a or 3b, Backfill | Code changes should not exist. If they do, revert them and log a process issue recording the violation |
-| Stage 3a or 3b, Refresh | Restore the coding record from version control |
+| Stage 3a or 3b, Refresh | Restore the edited files from version control |
 | Stage 4a or 4b | Restore or delete a half-written test artifact and any partially written API-collection or E2E output. Do not undo fixtures inside the disposable test database. Read-only reference probes need no cleanup |
 | Stage 5 | Restore or delete the review artifact |
 
@@ -647,11 +289,11 @@ On detection: stop the stage, set the track status to `blocked`, open a `Known_I
 
 ## Scope Boundaries
 
-**In scope:** per-screen backend implementation, per-screen frontend implementation, tests for both, the review gate, the acceptance gate, coverage traceability, and the documentation artifacts listed in the pipeline table.
+**In scope:** per-screen backend implementation, per-screen frontend implementation, tests for both, the review gate, the owner review, coverage traceability, and the documentation artifacts listed in the pipeline table.
 
 **Out of scope:**
 
-- Merge governance and post-merge verification. An accepted Stage 6 means *ready to merge*, not *merged*. Who merges, under what branch policy, and how post-merge verification happens stays with the team.
+- Merge governance and post-merge verification. A screen the owner accepted is *ready to merge*, not *merged*. Who merges, under what branch policy, and how post-merge verification happens stays with the team.
 - Infrastructure, deployment, and CI configuration.
 - Legacy database synchronization or reconciliation.
 - Encoding conversion of legacy source files — handled at extraction per `LEGACY_EVIDENCE.md` §4.
@@ -665,16 +307,16 @@ On detection: stop the stage, set the track status to `blocked`, open a `Known_I
 
 | Gate | Position | What the agent checks |
 |---|---|---|
-| **G1 — Evidence Coverage** | End of Stage 1 | **Computed** by `screen_scope.py`: the screen has traceability rows, and every evidence item they cite is in `Evidence.json`. Stage 1 writes no document, so there is no artifact to anchor; whether the evidence objects *applicable* to the screen were actually opened is the evidence sub-check of G2, where the plan's evidence section cites them |
-| **G2 — Rule Coverage** | End of Stage 2 | **Computed** by `screen_scope.py --plan`: every `BR-` in the screen's scope has a row in the plan's Legacy-To-New Mapping section, and every open decision that names the screen is cited in its Gap Matrix. **Agent sub-check (evidence):** the plan's evidence section cites every evidence object applicable to this screen, per the variant row in `LEGACY_EVIDENCE.md` §1 and the object table in §2. Both the backend contract and the frontend contract exist |
-| **G3 — Implementation Coverage** | End of Stage 3b | **API sub-check:** every endpoint in the screen plan's backend contract has code. **UI sub-check:** every row in the screen plan's control inventory has a target component, and every planned interaction has a handler |
+| **G1 — Evidence Coverage** | End of Stage 1 | **Computed** by `screen_scope.py`: the screen has traceability rows, and every evidence item they cite is in `Evidence.json`. Stage 1 writes no document, so there is no artifact to anchor; whether the evidence objects *applicable* to the screen were actually opened is the evidence sub-check of G2, where the contract's evidence section cites them |
+| **G2 — Rule Coverage** | End of Stage 2 | **Computed** by `screen_scope.py --plan`: every `BR-` in the screen's scope has a row in the Legacy-To-New Mapping section of the screen's contract (`screens/{screen_key}/contract.md`), and every open decision that names the screen is cited in its Gap Matrix. **Agent sub-check (evidence):** the contract's evidence section cites every evidence object applicable to this screen, per the variant row in `LEGACY_EVIDENCE.md` §1 and the object table in §2. Both the backend contract and the frontend contract exist |
+| **G3 — Implementation Coverage** | End of Stage 3b | **API sub-check:** every endpoint in the contract's backend part has code. **UI sub-check:** every row in the contract's control inventory has a target component, and every planned interaction has a handler |
 | **G4 — Verification Evidence** | End of Stage 4 | **Computed** by `screen_verify.py` from the result files of `screen_parity.py` (the new output matches the saved legacy output, including the fresh inputs), `screen_canary.py` (a broken line makes the tests fail) and `screen_rule_tests.py` (every rule in scope is named by a test that ran and passed, in the backend result and in the frontend result when it is given). It reads results and re-runs nothing, so run the three scripts after the last code change; `screen_check.py` runs them in order for every screen a project's screen-check file lists, in a container when the project ships an image, after `screen_context.py` has checked the build context. A missing result is a finding, never a pass |
 
 G3 has two sub-checks because the pipeline now covers both tracks. Report them separately — a screen can be fully covered on API and badly covered on UI, and a single combined number hides that.
 
 G4 reads files that other scripts wrote. Where a rule is not in scope for the screen, the person waives it in `screen_rule_tests.py` with a reason, who accepted it and the date (`--waive "BR-X=reason;by=NAME;on=YYYY-MM-DD"`); the gate lists the waiver at LOW and does not re-judge it. A waiver with no reviewer or no date is MEDIUM: nothing records who accepted it. The coverage map's test names are looked up in the test files (`--coverage-map` with `--tests`); a name no file defines is MEDIUM.
 
-A parity difference is accepted the same way, by a person: the tester writes the difference with a proposal and never an `approvedDifference`; the parent asks the owner and records the approval with the owner's name and date. G4 lists an accepted difference at LOW, and that LOW finding's `traceability` row is filed `wont_fix` (the parent writes it), so the acceptance has a record outside the parity file.
+A parity difference is the owner's to accept, after Stage 5, and is not asked during the stage. The tester records it as a decision of kind `difference` in `decisions/register.json`, its cause in one plain sentence, and writes the case's `approvedDifference` as that decision id and `default; the owner answers at the owner review` (`BACKEND_TESTING.md`, parity). G4 lists it at LOW. The decision is its record, so no `traceability` row is filed for it; the owner's answer on the owner review moves the decision to `accepted` or `changed`, and a `changed` one goes back as a fix.
 
 <!-- from TRACEBACK_GATES.md -->
 > Source: TRACEBACK_GATES.md § Severity Ladder
@@ -702,10 +344,10 @@ Anchors for judgment. **When in doubt, classify one level higher** — a reviewe
 
 | Gate | HIGH | MEDIUM | LOW |
 |---|---|---|---|
-| **G1** | No traceability row names the screen, so there is nothing to plan it from. The matrix cites an evidence item for the screen's main form or output that `Evidence.json` does not hold | The matrix cites a secondary item that `Evidence.json` does not hold | `Evidence.json` holds an item the screen's rows never cite, and the plan's evidence section does not need it |
+| **G1** | No traceability row names the screen, so there is nothing to plan it from. The matrix cites an evidence item for the screen's main form or output that `Evidence.json` does not hold | The matrix cites a secondary item that `Evidence.json` does not hold | `Evidence.json` holds an item the screen's rows never cite, and the contract's evidence section does not need it |
 | **G2 evidence** | The screen's main form or report export was never opened. The primary legacy output sample was never compared. In a split design, the data file was never examined. For `accdb`, data macros on a written table were never inspected | A sub-form, helper module, or secondary output file was not opened. A sub-dialog screenshot was not compared. A QueryDef used by the form was not read | An optional variant of an output sample was not compared when the main one was. A shared utility module is referenced by other screens but not clearly tied to this one |
-| **G2** | A rule describing a calculation, total, lock, or destructive side effect has no mapping row. The frontend contract is missing entirely. The control inventory is absent | A rule describing a non-destructive side effect (refresh, redirect, focus) is unmapped. An accepted difference is not acknowledged in the gap matrix | An open business decision is unmapped because it is still open rather than forgotten. An out-of-slice nice-to-have is unmapped |
-| **G3 API** | A planned endpoint has no route registered. A planned write endpoint (create, update, delete) is entirely absent | An optional endpoint was deferred with no deferral note in the screen plan. A serializer field for a non-critical column is missing | An endpoint appears in narrative prose but not in the contract table, so it is unclear whether it was ever in scope |
+| **G2** | A rule describing a calculation, total, lock, or destructive side effect has no mapping row. The frontend contract is missing entirely. The control inventory is absent | A rule describing a non-destructive side effect (refresh, redirect, focus) is unmapped. A recorded difference is not cited, by its decision id, in the gap matrix | An open business decision is unmapped because it is still open rather than forgotten. An out-of-slice nice-to-have is unmapped |
+| **G3 API** | A planned endpoint has no route registered. A planned write endpoint (create, update, delete) is entirely absent | An optional endpoint was deferred with no issue row naming the deferral. A serializer field for a non-critical column is missing | An endpoint appears in narrative prose but not in the contract table, so it is unclear whether it was ever in scope |
 | **G3 UI** | A control that accepts input or triggers an action has no component. A planned validation is absent on both client and server. The screen's primary action (search, register, print, export) has no handler | A read-only display control is missing. A planned empty or error state is not implemented. Keyboard behavior recorded as preserved is not implemented | A cosmetic control (decorative label, spacer) is missing. A tooltip or help text is absent |
 | **G4** | The parity result says NO PARITY. A rule's test failed. A canary survived: no test depends on a line that matters. The rule-test result is missing. A screen that produces output has no parity result | A rule is NOT RUN, CLAIMED or UNTESTED. A canary was inconclusive or had no baseline, or none was run. The fresh-input minimum was not met. A result file cannot be read | A difference a person accepted, or a waived rule: listed so the reviewer sees the reason |
 
@@ -770,7 +412,7 @@ which the phase documents reference but do not embed, even on a project with `Ev
 **An interview has to be written down to be citable, and that is the point rather than a
 limitation.** `ak`'s rule EC-01 makes `DOCUMENT` and `INTERVIEW` the only classes that can
 carry a claim about meaning, usage or intent - no volume of schema, code or definition text
-substitutes - so these are the anchors the most consequential claims in a screen plan rest
+substitutes - so these are the anchors the most consequential claims in a screen's contract rest
 on. An answer that exists only in somebody's memory has no anchor, cannot be checked at G2,
 and reads identically to a guess. Record it in `{{EVIDENCE_INTERVIEW_DIR}}` with the person
 and the date, then cite the file.
@@ -805,10 +447,136 @@ In a multi-screen batch, subagents never prompt directly — they report to the 
 `examine` does **not** restart the stage. It performs a targeted repair:
 
 1. Open the specific item named in the finding.
-2. Update the upstream artifact — the screen plan's evidence section, mapping or control inventory, or the code — using the anchor format.
+2. Update the upstream artifact — the contract's evidence section, mapping or control inventory, or the code — using the anchor format.
 3. Re-run only the failing sub-check for that item. New findings surfaced by the repair are filed separately and prompted on the next iteration.
 4. When the item is clear, mark any provisional issue row `resolved` with a close date and continue.
 
 Record in the stage report: `examine completed for finding #N — {one line on what was added}`.
 
 If three rounds of `examine` do not resolve the finding, escalate; only `defer` and `cancel` remain.
+
+<!-- from TRACEBACK_GATES.md -->
+> Source: TRACEBACK_GATES.md § Mode-Aware Behavior
+
+## Mode-Aware Behavior
+
+`MASTER_WORKFLOW.md` resolves three modes. Gates behave differently under each.
+
+| Mode | Gate behavior |
+|---|---|
+| **Greenfield** | Full check, normal threshold. Most HIGH findings appear here because no prior pass examined the evidence |
+| **Backfill** | Full check, HIGH threshold calibrated higher. The relevant G3 sub-check is usually a no-op because the code already exists — G3 reporting zero findings for that track is expected, not suspicious. G1 and G2 produce the value in this mode by catching documentation gaps against shipped code |
+| **Refresh** | Fast-pass on the diff since the artifact's freshness header date: evidence files modified after it, rules added since, endpoints and components added since. If the freshness header is missing, fall back to a full check |
+
+G3 respects each track's own mode. With `be_mode: Backfill, fe_mode: Greenfield`, the API sub-check fast-passes while the UI sub-check runs a full check.
+
+<!-- from TRACEBACK_GATES.md -->
+> Source: TRACEBACK_GATES.md § Cross-Gate Visibility
+
+## Cross-Gate Visibility
+
+Every gate writes to `Known_Issues.md` with `type: traceability`. Later gates read those rows during their own pre-check, which the pre-flight issue-log grep already covers.
+
+- G2 reads G1 findings. If G1 deferred an evidence item as MEDIUM, G2 still attempts to map the rules that item might hold — and upgrades to HIGH if a calculation rule turns up inside.
+- G3 reads G1 and G2 findings to build a cumulative picture across both tracks.
+- The reviewer reads all of them; Stage 5 is the canonical confirmation point.
+
+An item missed at G1 therefore resurfaces at G2 as an unmapped-rule risk and at review as an implementation-risk question. It cannot quietly disappear.
+
+<!-- from TRACEBACK_GATES.md -->
+> Source: TRACEBACK_GATES.md § What Gates Do Not Do
+
+## What Gates Do Not Do
+
+- Gates check **coverage**, never correctness. "Does the endpoint exist?" — not "is its output right?" Correctness belongs to Stage 4 tests and the Stage 5 parity review. Output parity is computed outside the gates by `screen_parity.py`, which compares saved legacy output with the new output byte for byte; the review reads its `PARITY.json`.
+- Only HIGH blocks. MEDIUM and LOW never stop the pipeline.
+- Gates do not replace review. They move detection of one subset — coverage — earlier. The reviewer still performs the full correctness pass, plus an independent coverage re-check so a gate omission is caught.
+
+<!-- from TRACEBACK_GATES.md -->
+> Source: TRACEBACK_GATES.md § Output Format
+
+## Output Format
+
+Each gate appends a short report to the stage summary:
+
+```text
+Stage 3b complete.
+  - Code: the frontend files the screen's evidence folder lists (evidence/coding.json), against the contract §4
+  - Gate G3 (Implementation Coverage)
+    API: 0 HIGH, 1 MEDIUM, 0 LOW
+      MEDIUM #1: export endpoint deferred, no issue row for the deferral → issue row added
+    UI:  1 HIGH, 2 MEDIUM, 0 LOW
+      HIGH  #1: "print preview" button has no handler → awaiting decision
+      MEDIUM #2: empty-result state not implemented → issue row added
+      MEDIUM #3: keyboard Enter-to-next-field recorded as preserved, not implemented → issue row added
+  - Next: awaiting decision on HIGH #1 before Stage 4a
+```
+
+<!-- from LEGACY_EVIDENCE.md -->
+> Source: LEGACY_EVIDENCE.md § 6.1 The Enriched Tier — When Stage 0 Is A Five-Phase Analysis
+
+### 6.1 The Enriched Tier — When Stage 0 Is A Five-Phase Analysis
+
+Items 5–7 above are stated generically because Stage 0's producer is unspecified. When the
+producer is a five-phase legacy analysis (this plugin is designed to run after one), those three
+optional items exist concretely, and become the **primary** Stage 1 input rather than a bonus:
+
+| Optional item above | Concrete artifact | Format |
+|---|---|---|
+| 5. Draft screen inventory | Phase2 §1 "Screen, Form, and Report Inventory"; per-screen purpose and what differs in Phase2 §3 (`### {FORM_ID} — {FORM_NAME}`); fields, controls and events in `ScreenCatalogue.md` | phase document |
+| 6. Dependency map | `TraceabilityMatrix.csv` (`traceability-row`: `screen`, `vba_event`, `processing`, `data_target`, `output`, `evidence_ids`) | schema-defined CSV |
+| 7. Extraction coverage report | `coverage.json` (`extracted` / `skipped` / `failed` / `unsupported` per object type), `failures/extraction-failures.json` | schema-defined JSON |
+
+Three more artifacts have no generic-contract equivalent above, because nothing in a manual or
+tool-agnostic handoff produces them:
+
+- **`Evidence.json`** (`evidenceItem`, schema-defined) — a hash-anchored evidence register.
+  `TRACEBACK_GATES.md` §Anchor Format cites its `id` in preference to a hand-built anchor
+  whenever it is present.
+- **`*_DecisionQueue.json`** (written by `$ak decisions`) — every open question, unknown and risk
+  the phases raised: who can answer, what it blocks, and what the pipeline proceeds on meanwhile.
+  Pre-flight step 8 reads it per screen through `scripts/screen_decisions.py`. Absent when the
+  project never ran `$ak decisions`; the pre-flight line says so.
+- **`run-state.json` → `phase_gates`** — per-phase `PENDING | READY | PUBLISHED | REJECTED`. A workspace built phase by phase writes no `run-state.json`; there `$ak conformance` on its `output/` is the gate (`MASTER_WORKFLOW.md` pre-flight step 5).
+  Pre-flight reads this before Stage 1 rather than judging evidence sufficiency by eye.
+
+**Precedence when both exist:** the enriched artifacts are the source Stage 1 reads; raw
+export directories (`{{EVIDENCE_CODE_DIR}}` etc.) remain the source for what the phases reference
+but do not embed — report output samples for Stage 4 format comparison, screenshots for Stage
+3b / G3 parity. Neither replaces §7's evidence sufficiency rule; a screen with `phase_gates:
+phase2 = PUBLISHED` but no matching raw output sample still has nothing to compare a Stage 4
+export against.
+
+State in the pre-flight report which tier was used for this screen. A run that silently fell
+back from the enriched tier to the generic minimum looks identical to one that had the
+stronger signal, and that silent equivalence is the failure this note exists to prevent.
+
+<!-- from LEGACY_EVIDENCE.md -->
+> Source: LEGACY_EVIDENCE.md § 6.5 When A Stage Measures The Legacy Differently: Errata
+
+### 6.5 When A Stage Measures The Legacy Differently: Errata
+
+The extraction is what was believed before any screen was built; a screen run measures the legacy runtime. When the two disagree, the measurement wins, and the extraction has to be told. On a live project an extraction decision said two list screens sort by store code, then product code. Their screen runs measured something else: the query has no ORDER BY, the order is date, code, then name in Shift_JIS order, and Jet groups names that differ only in case, width, kana or trailing spaces. That measurement lived only in the docs folder, and the next screen's planner read the extraction first.
+
+- **Record.** A stage that measures or proves a legacy fact that contradicts or extends an extraction document, register or decision runs `errata.py record --docs <docs> --id ERR-{screen_key}-<n> --screen {screen_key} --extraction-id <id> --believed ... --measured ... --evidence <the case file, the capture>` (plus `--patch` when the registers can take the correction by script; `MASTER_WORKFLOW.md` §Errata). The row lands in the project's `errata.json` as `proposed`. The stage that measured the fact already holds it, so the row costs a few thousand tokens; do not edit the extraction itself. While two stage agents of one screen run at once, return the command in the handoff and the parent runs it.
+- **Only the legacy.** An erratum is a fact about the legacy system. A choice for the new system is a decision (`adr.py record`); a bug or a task left to do is an issue. A decision may cite an erratum id in `--rests-on`.
+- **Cite, do not restate.** The contract's legacy baseline cites extraction ids for what the extraction already holds, and writes out only what is new, each new fact with its errata id.
+- **Read before planning.** Pre-flight warns on rows `accepted` and not yet applied (`errata.py list --docs <docs> --state accepted`): plan from the erratum, not from the superseded extraction text. The owner answers each `proposed` row on the owner review, and the parent then runs `errata.py apply` (`MASTER_WORKFLOW.md` §Errata).
+- **Capturing from the legacy runtime has an effect**: it opens the legacy application, may lock its files and writes files. It is granted once for the project in `PROJECT_CONFIG.md` §Standing Permissions, not asked per screen. When that section does not grant it, ask once and record the answer there.
+
+<!-- from CONVENTIONS.md -->
+> Source: CONVENTIONS.md § 1. Naming And Formatting
+
+## 1. Naming And Formatting
+
+- `snake_case` for Python identifiers and for JSON field names.
+- Field naming, matched to the target schema:
+  - business codes end in `{{CODE_FIELD_SUFFIX}}`
+  - boolean flags end in `{{BOOL_FIELD_SUFFIX}}`
+  - datetimes end in `{{TIME_FIELD_SUFFIX}}`
+- Model `Meta` sets `db_table`, `verbose_name`, and `ordering`.
+- `verbose_name` in `{{VERBOSE_NAME_LANG}}`; `help_text` in `{{HELP_TEXT_LANG}}`.
+- Foreign keys use a protective delete policy by default. A cascading delete is a deliberate decision that must appear in the screen's contract, because it changes what a user's delete action destroys.
+- Import order: standard library, then Django and DRF, then third-party, then local — one blank line between groups.
+- Maximum line length `{{MAX_LINE_LENGTH}}`.
+- Master models inherit `{{MODEL_BASE_CLASS}}` where the project defines one.

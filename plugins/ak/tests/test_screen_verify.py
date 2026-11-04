@@ -271,3 +271,24 @@ def test_a_repeated_canary_flag_keeps_every_file(tmp_path):
 
     findings = json.loads(proc.stdout)["findings"]
     assert proc.returncode == 1 and severities(findings) == ["HIGH"] and "m.py:5" in findings[0]["text"]
+
+
+def test_a_difference_waiting_for_the_owner_is_medium_and_names_the_decision(tmp_path):
+    parity = {"verdict": "PARITY PENDING", "problems": [],
+              "cases": [{"id": "P01", "state": "same"}, {"id": "P02", "state": "differs-proposed", "proposedDifference": "D-xx-7"}]}
+    _, findings, _ = gate(tmp_path, parity=parity, rules=GOOD_RULES, canaries=[GOOD_CANARY])
+    assert len(findings) == 1 and findings[0]["severity"] == "MEDIUM"
+    assert "D-xx-7" in findings[0]["text"] and "waiting for the owner review" in findings[0]["text"] and "P02" in findings[0]["text"]
+
+
+def test_a_pending_verdict_with_no_other_problem_is_not_high(tmp_path):
+    parity = {"verdict": "PARITY PENDING", "problems": [], "cases": [{"id": "P01", "state": "differs-proposed", "proposedDifference": "D-xx-7"}]}
+    _, findings, _ = gate(tmp_path, parity=parity, rules=GOOD_RULES, canaries=[GOOD_CANARY])
+    assert "HIGH" not in severities(findings)
+
+
+def test_a_real_failure_beside_a_proposal_is_still_high(tmp_path):
+    parity = {"verdict": "NO PARITY", "problems": ["1 case(s) differ"],
+              "cases": [{"id": "P01", "state": "differs"}, {"id": "P02", "state": "differs-proposed", "proposedDifference": "D-xx-7"}]}
+    _, findings, _ = gate(tmp_path, parity=parity, rules=GOOD_RULES, canaries=[GOOD_CANARY])
+    assert "HIGH" in severities(findings) and "MEDIUM" in severities(findings)

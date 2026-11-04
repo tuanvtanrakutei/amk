@@ -412,7 +412,7 @@ def test_a_missing_template_source_is_an_error(tmp_path):
 # ---- the real cards
 
 CARDS = PACKAGE / "modernize" / "cards"
-STAGE_CARDS = ("plan", "code-be", "code-fe", "test-be", "test-fe", "review", "accept")
+STAGE_CARDS = ("plan", "code-be", "code-fe", "test-be", "test-fe", "review")
 
 
 def real_report() -> dict:
@@ -445,10 +445,13 @@ def test_a_stage_card_holds_none_of_the_parents_orchestration():
         assert f"## {heading}" in parent, heading
 
 
-def test_a_stage_card_carries_its_readme_template_and_not_the_index():
-    expect = {"plan": "Screen_plans_README.md", "code-be": "Coding_Records_README.md", "code-fe": "Coding_Records_README.md",
-              "test-be": "Test_Instruction_README.md", "test-fe": "Test_Instruction_README.md",
-              "review": "Code_Review_README.md", "accept": "Final_Acceptance_README.md"}
+def test_a_stage_card_carries_its_artifact_template_and_not_the_index():
+    # One template per artifact of a screen's folder (A140). The coders write no artifact of their own,
+    # so their cards carry no template; the owner review is the parent's, so the parent card carries it.
+    expect = {"plan": "screen_contract.md", "test-be": "screen_tests.md", "test-fe": "screen_tests.md",
+              "review": "screen_code_review.md", "parent": "screen_owner_review.md"}
+    for name in ("code-be", "code-fe"):
+        assert "> Source: templates/" not in real_card(name), name
     for name, template in expect.items():
         text = real_card(name)
         assert f"> Source: templates/{template} §" in text, name
@@ -461,8 +464,8 @@ def test_a_stage_card_carries_its_readme_template_and_not_the_index():
 # stage "to be safe" grows the cards back into the manuals. The reviewer checks code against nearly
 # every rule, so its budget is the exception rather than the target. A card over budget is not too
 # big to read (it has parts); it is a card that took sections its stage does not act on.
-BUDGET = {"plan": 0.40, "code-be": 0.37, "code-fe": 0.33, "test-be": 0.41, "test-fe": 0.33,
-          "review": 0.62, "accept": 0.08, "parent": 0.30}
+BUDGET = {"plan": 0.43, "code-be": 0.37, "code-fe": 0.33, "test-be": 0.41, "test-fe": 0.33,
+          "review": 0.62, "parent": 0.37}
 
 
 def test_every_card_stays_within_its_share_of_the_sources():

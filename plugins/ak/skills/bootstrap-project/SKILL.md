@@ -64,6 +64,25 @@ directory:
 | `Known_Issues_Archive.md` | `{{DOCS_DIR}}/Known_Issues_Archive.md` (starts empty by design) |
 | `External_Dependencies.md` | `{{DOCS_DIR}}/External_Dependencies.md` (starts empty: asks of other teams) |
 | `DOCS_README.md` | `{{DOCS_DIR}}/README.md` |
+| `screens_README.md` | `{{DOCS_DIR}}/screens/README.md` |
+
+A screen's documents live in one folder named by its key, `{{DOCS_DIR}}/screens/{screen_key}/`: the
+contract, the tests, the evidence folder, the code review, the owner review and its assets. The stage
+that first writes each file creates the folder; bootstrap creates only `screens/` and its README. The
+method of each file is the plugin's template (`screen_contract.md`, `screen_tests.md`,
+`screen_code_review.md`, `screen_owner_review.md`), cut into the stage cards and read from the plugin, so
+a release reaches every project. `screens/README.md` holds only what is the project's own.
+
+The project level gains two more homes, created by the scripts that write them, never by hand:
+`{{DOCS_DIR}}/decisions/` (the ADRs, and `register.json`, every decision of the modernization, written
+by `adr.py record`) and `{{DOCS_DIR}}/errata.json` (what a screen run measured about the legacy that
+corrects the extraction, written by `errata.py record`).
+
+**A project already in the stage-folder layout** keeps its stage READMEs, and these are the copies
+`template_sync.py` compares with the plugin's (a new project does not get them):
+
+| Template | Becomes |
+|---|---|
 | `Screen_plans_README.md` | `{{DOCS_DIR}}/Screen_plans/README.md` |
 | `Coding_Records_README.md` | `{{DOCS_DIR}}/Coding_Records/README.md` |
 | `Test_Instruction_README.md` | `{{DOCS_DIR}}/Test_Instruction/README.md` |
@@ -71,13 +90,14 @@ directory:
 | `Final_Acceptance_README.md` | `{{DOCS_DIR}}/Final_Acceptance/README.md` |
 | `Bug_Reports_README.md` | `{{DOCS_DIR}}/Bug_Reports/README.md` |
 
-The seven READMEs (`DOCS_README.md` and the six stage folders') are the method, the same for every
-project, plus one index section of the project's own ("Current ..."). Right after copying them, make
-them thin: `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/template_sync.py" --docs {{DOCS_DIR}} --thin`.
-A thin README keeps the index and an empty "Project overrides" section and points at the plugin's
-template, so a later release reaches the project instead of leaving a copy behind. On an existing
-project, run it without `--thin` first: a copy that differs from the template is listed section by
-section, and whether a difference is an outdated copy or a deliberate change is the user's call.
+`DOCS_README.md` is the method, the same for every project, plus the project's own sections. Right
+after copying it, make it thin: `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/template_sync.py" --docs {{DOCS_DIR}} --thin`.
+A thin README keeps the project's own sections and an empty "Project overrides" section and points at
+the plugin's template, so a later release reaches the project instead of leaving a copy behind. On a new
+project the script also lists the stage READMEs above as `missing`: that is expected, since the new
+layout has none. On an existing project, run it without `--thin` first: a copy that differs from the
+template is listed section by section, and whether a difference is an outdated copy or a deliberate
+change is the user's call.
 
 **Do not copy the pipeline manuals** (`MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md`,
 `LEGACY_EVIDENCE.md`, `BACKEND_CODING.md`, `BACKEND_TESTING.md`, `FRONTEND_CODING.md`,
@@ -97,7 +117,7 @@ the skills read a project copy before the plugin's. A project bootstrapped befor
 holds copies it never edited: compare each with the plugin's, and with the user's ok delete
 the ones that are unchanged.
 
-Create the seven per-screen folders named above if they do not exist. Write the five values
+Create `screens/` if it does not exist; no stage folders. Write the five values
 from Step 1 (`DOCS_DIR`, `AK_RUN_DIR`, `PROJECT_NAME`, `SUBSYSTEM_CODE`, `LEGACY_VARIANT`),
 and `KIT_VERSION`, directly into their own rows of `PROJECT_CONFIG.md`. The rest are proposed in Step 2b, never
 written silently: this is the file whose whole job is to never contain a guess.
@@ -128,6 +148,12 @@ as the suggested answer. Wait for one reply:
 
 Never write a row the repository did not answer and the user did not give: an unfilled
 `{{...}}` makes a later stage stop and ask, a wrong value makes it write to the wrong place.
+
+**Standing permissions.** Ask once, in the same reply, for `PROJECT_CONFIG.md` §Standing
+Permissions: whether an agent may capture from the legacy runtime, and start, restart and stop the
+dev stack. A grant there holds for every screen. On a measured run the owner was asked such
+permissions screen by screen, in the middle of a stage; a permission asked once at bootstrap
+removes that wait. Write only what the user answered.
 
 **Then resolve the copied documents.** For every row now filled, replace its `{{KEY}}` in
 the documents this skill copied (not in `PROJECT_CONFIG.md`, and not in the plugin's own

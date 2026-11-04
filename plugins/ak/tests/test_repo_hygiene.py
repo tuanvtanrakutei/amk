@@ -171,3 +171,17 @@ def test_never_modifies_repo_and_lf_output(tmp_path):
     assert "\r" not in r.stdout and "git rm --cached" in r.stdout
     assert "\r" not in SCRIPT.read_text() or False
     assert b"\r\n" not in SCRIPT.read_bytes()
+
+
+def test_fixture_in_docs_reads_the_evidence_folder_of_the_new_layout(tmp_path):
+    files = {f"docs/screens/scr/evidence/case{i}.txt": "x\n" for i in range(21)}
+    files["docs/screens/other/evidence/inputs/a.json"] = "{}\n"
+    files["docs/screens/small/evidence/one.txt"] = "x\n"
+    files["docs/screens/scr/contract.md"] = "# plan\n"
+    files["docs/screens/third/assets/cases_1.json"] = "{}\n"   # not the evidence folder
+    for i in range(30):
+        files[f"docs/screens/res/evidence/k{i}.backend.junit.xml"] = "<x/>\n"
+    repo = make(tmp_path, files)
+    paths = {f["path"] for f in kinds(repo)["fixture-in-docs"]}
+    assert paths == {"docs/screens/scr/evidence", "docs/screens/other/evidence"}
+    assert "fixture-in-docs" not in kinds(repo, "--docs", "elsewhere")

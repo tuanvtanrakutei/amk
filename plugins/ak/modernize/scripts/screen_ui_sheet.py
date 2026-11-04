@@ -36,7 +36,8 @@ the only evidence of what a person was shown, so it never goes inside the e2e ou
 rerun wipes that folder. A warning is printed when `--out` sits in a folder named `test-results`.
 
 `--record FILE` writes the machine record of the round into FILE, a JSON list of rounds (the
-screen's `Test_Instruction/<key>/ui-signoff.json`). A round is
+screen's `Test_Instruction/<key>/ui-signoff.json`, or `screens/<key>/evidence/ui-states.json` in the
+new layout: `screen_paths.ui_states()` says which). A round is
 {"screen", "round", "states": {state: sha256 of the candidate PNG}, "files": {state: file name},
 "shots": DIR relative to the repository root, "against", "sheet"}; a removed state has no entry.
 `--round` defaults to one more than the last round already in FILE (1 for a new file). A round of

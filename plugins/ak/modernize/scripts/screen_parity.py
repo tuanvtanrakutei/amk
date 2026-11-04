@@ -15,7 +15,8 @@ output from the same input; this script compares the two files. Input:
                 "mask": [{"bytes": "0-18", "why": "run timestamp"},
                          {"regex": "\\\\d{4}-\\\\d{2}-\\\\d{2} \\\\d{2}:\\\\d{2}", "why": "print time"}],
                 "tolerance": {"rel": 1e-9, "abs": 0, "why": "last-digit rounding"},
-                "approvedDifference": "optional: why a person accepted a difference"}]}
+                "approvedDifference": "optional: why a person accepted a difference",
+                "proposedDifference": "optional: the id of the decision that waits for the owner"}]}
 
 Paths are relative to the cases file's folder and may not leave it unless --allow-outside is
 given. `bytes` ranges are 0-based and inclusive; `regex` runs on the bytes read as latin-1.
@@ -25,7 +26,14 @@ difference is, and a span of a different length still compares equal. A case is:
   same             identical after masking
   differs          different; the first difference is recorded
   differs-approved different, and the case carries a reason a person gave for accepting it
+  differs-proposed different, and the case names the decision (`proposedDifference`) that holds the
+                   difference until the owner answers it; not a pass and not a failure
   missing          a file is absent, unreadable, too large or outside the folder: never a pass
+
+`approvedDifference` is a person's acceptance and keeps that meaning: write it only when a person
+accepted the difference. A tester who records a difference as a decision during a stage writes
+`proposedDifference` with the decision's id instead; once the owner accepts the decision, the owner
+review writes `approvedDifference` on the case. A case with both is `differs-approved`.
 
 A tolerance lets numbers written with a decimal point or an exponent differ in the last digits
 (another compiler, another math library). Every other byte, every integer and every dotted run
@@ -42,9 +50,13 @@ case used, covering K kinds. Without the options nothing is required and the cou
 Self-check: before the verdict the comparator is run on a copy with one byte added; if that
 does not differ, the comparator is broken and the result is a failure.
 
+Verdict: `PARITY` when every case is same or differs-approved and nothing else is wrong; `PARITY PENDING`
+when every case is same, differs-approved or differs-proposed, at least one is differs-proposed and
+nothing else is wrong; `NO PARITY` otherwise.
+
 Exit status: 0 only when at least one case was compared, none is missing or differs (an
 approved difference is allowed), the self-check passed and some compared output was not empty;
-1 otherwise; 2 when the input cannot be used. Writes the result file and nothing else.
+1 otherwise, a pending verdict included; 2 when the input cannot be used. Writes the result file and nothing else.
 
 Stdlib only, so it runs in a project that has installed nothing.
 """
@@ -263,6 +275,9 @@ def judge(cases: list[dict[str, Any]], root: Path, default_tol: dict[str, Any] |
         approved = case.get("approvedDifference")
         if approved is not None:
             approved = reason(approved, f"case {cid}: an approvedDifference")
+        proposed = case.get("proposedDifference")
+        if proposed is not None:
+            proposed = reason(proposed, f"case {cid}: a proposedDifference (the decision id)")
         origin = case.get("origin", "recorded")
         if origin not in ("recorded", "fresh"):
             raise InputError(f"case {cid}: 'origin' is 'recorded' or 'fresh'")
@@ -297,9 +312,12 @@ def judge(cases: list[dict[str, Any]], root: Path, default_tol: dict[str, Any] |
         if same:
             rec.update(state="same", **({"detail": detail} if detail else {}))
         else:
-            rec.update(state="differs-approved" if approved else "differs", firstDifference=detail)
+            state = "differs-approved" if approved else "differs-proposed" if proposed else "differs"
+            rec.update(state=state, firstDifference=detail)
             if approved:
                 rec["approvedDifference"] = approved
+            elif proposed:
+                rec["proposedDifference"] = proposed
         results.append(rec)
     return results
 
@@ -359,8 +377,8 @@ def build(cases_path: Path, allow_outside: bool, min_fresh: int = 0, min_kinds: 
     ok, note = self_check(results)
     for rec in results:
         rec.pop("_masked", None)
-    counts = {s: sum(1 for r in results if r["state"] == s) for s in ("same", "differs", "differs-approved", "missing")}
-    compared = counts["same"] + counts["differs"] + counts["differs-approved"]
+    counts = {s: sum(1 for r in results if r["state"] == s) for s in ("same", "differs", "differs-approved", "differs-proposed", "missing")}
+    compared = counts["same"] + counts["differs"] + counts["differs-approved"] + counts["differs-proposed"]
     nonempty = any(r["state"] != "missing" and not r["empty"] for r in results)
     problems = []
     if not compared:
@@ -375,9 +393,10 @@ def build(cases_path: Path, allow_outside: bool, min_fresh: int = 0, min_kinds: 
         problems.append("comparator self-check failed: " + note)
     fresh, fresh_problems = fresh_report(results, min_fresh, min_kinds)
     problems += fresh_problems
+    verdict = "NO PARITY" if problems else "PARITY PENDING" if counts["differs-proposed"] else "PARITY"
     return {
         "legacy": doc.get("legacy"), "new": doc.get("new"),
-        "verdict": "PARITY" if not problems else "NO PARITY",
+        "verdict": verdict,
         "problems": problems, "counts": counts, "selfCheck": {"passed": ok, "note": note},
         "freshInputs": fresh, "cases": results,
     }
@@ -406,13 +425,14 @@ def main(argv: list[str] | None = None) -> int:
     if not args.quiet:
         for r in pack["cases"]:
             extra = r.get("detail") if isinstance(r.get("detail"), str) else ""
-            if r["state"] in ("differs", "differs-approved"):
+            if r["state"] in ("differs", "differs-approved", "differs-proposed"):
                 extra = f"first difference at byte {r['firstDifference']['offset']}"
-            print(f"{r['state']:<17}{r['id']}  {extra}".rstrip())
+            print(f"{r['state']:<18}{r['id']}  {extra}".rstrip())
         fr = pack["freshInputs"]
         if fr["counted"] or fr["required"]:
             print(f"fresh inputs: {fr['counted']} counted, kinds: {', '.join(fr['kinds']) or 'none'}")
-        print(f"{pack['verdict']}: " + ("; ".join(pack["problems"]) or f"{pack['counts']['same']} same"))
+        pending = pack["counts"]["differs-proposed"]
+        print(f"{pack['verdict']}: " + ("; ".join(pack["problems"]) or (f"{pending} difference(s) wait for the owner review" if pending else f"{pack['counts']['same']} same")))
     return 0 if pack["verdict"] == "PARITY" else 1
 
 

@@ -5,6 +5,142 @@
 > This card has 4 parts: `review.md`, `review.2.md`, `review.3.md`, `review.4.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from BACKEND_CODING.md -->
+> Source: BACKEND_CODING.md § 9. Standard API Response
+
+## 9. Standard API Response
+
+All endpoints return through `{{RESPONSE_CLASS}}`. Do not use the raw framework response, and do not call a generic low-level error helper directly — use the typed helper for the situation so the status contract stays enforceable.
+
+### 9.1 Outcome To Status Mapping
+
+| Business outcome | HTTP | Helper |
+|---|---|---|
+| Success with data | 200 | `success(data, pagination=None, meta=None)` |
+| Resource created | 201 | `created(data=None, meta=None)` |
+| Succeeded, no body | 204 | `no_content()` |
+| Malformed request parameter, not serializer-level | 400 | `bad_request(details, message?)` |
+| Missing or invalid credentials | 401 | `unauthorized(message?)` |
+| Authenticated but not permitted | 403 | `forbidden(message?)` |
+| Resource does not exist | 404 | `not_found(message?)` |
+| Method not allowed on this URL | 405 | `method_not_allowed(message?)` |
+| Business constraint violated | 409 | `conflict(message?)` |
+| Serializer validation failed | 422 | `validation_error(details, message?)` |
+| Unexpected server error | 500 | `internal_error(message?)` |
+| Declared but not implemented | 501 | `not_implemented(message?)` |
+| Dependency unreachable | 503 | `service_unavailable(message?)` |
+
+### 9.2 Rules
+
+1. **Serializer errors are 422, not 400.** Reserve 400 for query-parameter and path-parameter parsing failures that never reach a serializer.
+2. **404 means the addressed resource does not exist.** A filter that matches nothing is 200 with `data: []`. Returning 404 there makes an empty result indistinguishable from a broken URL.
+3. **409 covers business conflicts** — unique-constraint violations, an attempt to delete a protected referenced row, an optimistic-lock mismatch. Map them explicitly; letting them reach the client as 500 hides a rule the user needs to know about.
+4. **503 is for downstream outages** — file share unreachable, reference database timing out, an integration endpoint down. It is not for "no data found".
+5. **500 is the catch-all for the genuinely unexpected.** Log the original exception; never swallow it.
+
+<!-- from BACKEND_CODING.md -->
+> Source: BACKEND_CODING.md § 9.3 Required Pattern: One Service-Error Handler Per Module
+
+### 9.3 Required Pattern: One Service-Error Handler Per Module
+
+Each module exposes a single private function mapping its service exceptions to responses. Views call it from their `except` block.
+
+```python
+def _handle_{domain}_service_error(exc: Exception):
+    if isinstance(exc, {Domain}ValidationError):
+        return ApiResponse.validation_error(exc.details, message=exc.message)
+    if isinstance(exc, {Domain}BusinessError):
+        return ApiResponse.bad_request(exc.details or {}, message=exc.message)
+    if isinstance(exc, {Domain}NotFoundError):
+        return ApiResponse.not_found(exc.message)
+    if isinstance(exc, {Domain}ConflictError):
+        return ApiResponse.conflict(message=exc.message)
+    return ApiResponse.internal_error(message=str(exc))
+```
+
+Do not map exceptions inline across several endpoints in the same module. Inline mapping diverges as endpoints are added, and inconsistent status codes across one screen's endpoints is the usual result.
+
+### 9.4 Anti-Patterns To Flag In Review
+
+- Importing the raw framework response class in a view module, even unused — it is a dead import that invites misuse.
+- Calling the generic low-level error helper instead of a typed one.
+- 400 for serializer validation failures.
+- 404 for an empty list result.
+- Letting an integrity or protected-delete error reach the client as 500.
+- Inline `isinstance` chains in views instead of the module handler.
+
+<!-- from BACKEND_CODING.md -->
+> Source: BACKEND_CODING.md § 10. Query Performance And Transactions
+
+## 10. Query Performance And Transactions
+
+### 10.1 Avoid N+1 Queries
+
+Any list endpoint whose serializer reads a related object must eager-load that relation, or each row triggers another query.
+
+- `select_related('fk_field')` for forward foreign keys and one-to-one relations.
+- `prefetch_related('reverse_or_m2m')` for reverse foreign keys and many-to-many.
+- Chain both when needed.
+
+Apply them to the base queryset **before** pagination, never after slicing.
+
+Reviewers flag any list serializer that traverses `obj.related.field` with no matching eager load.
+
+### 10.2 Transactions On Write Paths
+
+Wrap multi-step writes in `transaction.atomic` at the **service** layer.
+
+```python
+from django.db import transaction
+
+class EntryService:
+    def register(self, payload):
+        with transaction.atomic():
+            header = self._create_header(payload)
+            self._create_lines(header, payload.lines)
+            self._update_related(header)
+            return header
+```
+
+- Required when a write touches more than one model, or mutates a row plus an audit trail.
+- Not required for read-only endpoints or a single-row update with no side effect.
+- Do not decorate the whole view. The service is the correct boundary, so error handling and response mapping stay outside the transaction.
+- Use `transaction.on_commit` for post-commit side effects such as writing a file or notifying another system. An external side effect inside the transaction can block or corrupt the rollback path.
+
+<!-- from BACKEND_CODING.md -->
+> Source: BACKEND_CODING.md § 10.4 "The Latest Row" Needs A Total Order
+
+### 10.4 "The Latest Row" Needs A Total Order
+
+Any query that narrows a set to one row — `.first()`, `.last()`, `.latest()`, `LIMIT 1` — must order by something **unique**. Ordering on a timestamp alone does not qualify, and the failure is silent: on a tie the database is free to return either row, and no error is raised.
+
+This is not a rare edge case when the timestamp is a creation stamp. A field populated by the ORM at insert time takes its value from the application clock, whose resolution is coarser than the time needed to insert consecutive rows. Measured on a real project: two rows written back to back received an **identical** timestamp about **70%** of the time, and the "latest" query then returned the wrong row in about **80%** of attempts once the table held other rows.
+
+- **Always append the surrogate primary key as the tie-breaker** — `order_by("-created_at", "-id")`. An auto-increment key is monotonic, so it resolves every tie in true insertion order.
+- **Do not test the tie by inserting two rows and hoping.** A test written that way passes most of the time, which is worse than failing: it certifies the bug. Force the collision — write both rows, then update them to share one timestamp — and assert the newer one still wins.
+- **Note where the risk concentrates.** A near-empty table often returns physical insertion order by accident, so a small test dataset hides the defect while a populated production table exposes it. The environment that looks safe is the one that is lying.
+- The same rule applies to `Meta.ordering` and to any pagination that orders on a non-unique column, where a tie causes rows to repeat or vanish across pages.
+
+<!-- from BACKEND_CODING.md -->
+> Source: BACKEND_CODING.md § 11. OpenAPI Documentation
+
+## 11. OpenAPI Documentation
+
+Every endpoint carries a schema annotation so the generated schema and its UI are usable by the frontend and by QA.
+
+### 11.1 Required Annotations
+
+Per view or method, declare: a tag grouping by module, a globally unique operation id, a summary that names the screen, a description, every query and path parameter, and a response entry for each status code the endpoint can return, tied to a serializer.
+
+Keep the screen name in a module-level constant and interpolate it, so the summary cannot drift from the screen it documents.
+
+### 11.2 Rules
+
+- Tags group by business module, so the UI is navigable by someone who thinks in screens rather than in code layout.
+- Operation ids are snake_case and prefixed by module and screen key.
+- List every status code the endpoint really returns. An endpoint documented as only 200 will be integrated as if errors cannot happen.
+- Request body schema comes from the request serializer; required parameters must not be omitted.
+
+<!-- from BACKEND_CODING.md -->
 > Source: BACKEND_CODING.md § 12. Permissions And Authentication
 
 ## 12. Permissions And Authentication
@@ -26,7 +162,7 @@ The answer decides the severity, and the two cases are far apart:
 | Authentication enforced project-wide | Any **authenticated** user can invoke it regardless of their granted permissions | Privilege escalation between roles. Real, because per-action codes exist precisely so that view rights and delete rights differ |
 | No baseline enforced | The handler has neither authentication nor authorization | Unauthenticated access to whatever it exposes |
 
-Record which case applies in the screen plan, so a later reader does not have to infer it — and do not describe a gap as unauthenticated access when the deployed configuration authenticates.
+Record which case applies in the screen's contract, so a later reader does not have to infer it — and do not describe a gap as unauthenticated access when the deployed configuration authenticates.
 
 <!-- from BACKEND_CODING.md -->
 > Source: BACKEND_CODING.md § 12.2 Development Bypasses Must Live In Configuration, Not In Code
@@ -172,9 +308,13 @@ finding nothing proves nothing at all. Absence is only established by a complete
 
 ## 13. Documenting A Coding Decision
 
-Decisions made while coding go into `Coding_Records/{screen}.md`, not only into code comments. See its README for which section takes what.
+A coder writes no record of its own. What changed and whether lint passed are facts: `screen_record.py --write --only coding` writes them to the evidence folder (`screens/{screen_key}/evidence/coding.json`) from git and the result files, and the commit message is the changelog. What is left is judgement, and each kind has one home:
 
-Findings that affect more than one screen are promoted to `Known_Issues.md`.
+- A deviation from the contract is a decision: `adr.py record --kind deviation`, with the reason as the answer and the contract section it departs from as the question (`MASTER_WORKFLOW.md` §No Owner Question During A Stage). A reviewer who finds a deviation with no decision reads it as an accident.
+- An item deferred to later work, or a defect found while coding, is an issue: return it as an intended `Known_Issues.md` row, and the parent writes it.
+- A legacy fact you measured that contradicts or extends the extraction is an erratum (`MASTER_WORKFLOW.md` §Errata).
+
+A code comment may explain a line, but it is never the only record of a decision: nobody reads the code to find what the owner has to answer.
 
 ## 14. What This File Is Not
 
@@ -182,7 +322,7 @@ Findings that affect more than one screen are promoted to `Known_Issues.md`.
 - Not the backend test method — that is `BACKEND_TESTING.md`.
 - Not language-level style — that is `CONVENTIONS.md`.
 - Not the workflow — that is `MASTER_WORKFLOW.md`.
-- Not the per-screen contract — that is `Screen_plans/{screen}.md`.
+- Not the per-screen contract — that is the screen's contract (`screens/{screen_key}/contract.md`).
 - Not the architecture and scope constraints — that is `{{ARCHITECTURE_DOC}}`.
 
 On a workflow conflict the workflow document wins. On a scope conflict the architecture document wins. On a style conflict this file wins for backend-specific matters. Record any conflict in `Known_Issues.md` so the divergent document gets fixed rather than quietly ignored.
@@ -219,11 +359,19 @@ Classify every test, then push it as far toward UNIT as the logic under test all
 
 For PARITY tier, do **not** mock the artifact generation. The point of that tier is that the real code produced the real bytes.
 
-**Compare the bytes with a script, not by eye.** Save the legacy output once, produce the new output from the same input, list both in a `cases.json` and run `screen_parity.py` on it. It compares every byte, masks only the spans you name (each with a reason), accepts last-digit rounding of decimal numbers only inside a declared tolerance, and records any difference a person accepted with the reason. A missing file, an empty output or a run that compared nothing is a failure, never a pass. Keep `PARITY.json` with the test evidence; the Stage 5 review reads it instead of judging parity from a screenshot or a sample.
+**Compare the bytes with a script, not by eye.** Save the legacy output once, produce the new output from the same input, list both in a `cases.json` and run `screen_parity.py` on it. It compares every byte, masks only the spans you name (each with a reason), accepts last-digit rounding of decimal numbers only inside a declared tolerance, and records any difference that carries a reason (`approvedDifference`). A missing file, an empty output or a run that compared nothing is a failure, never a pass. Keep `PARITY.json` in the screen's evidence folder; the Stage 5 review reads it instead of judging parity from a screenshot or a sample.
 
 **Add inputs nobody used.** A sample set that only matches on the cases its author chose says little. After the recorded cases match, write at least ten more inputs that were not in the sample set and run them through the legacy system and the new one: boundaries (smallest, largest, one past each limit), the empty input, an oversize one, malformed records, rows in a different order, and the encodings the operator's own tools produce. List each as a case with `"origin": "fresh"`, the `"input"` file it ran on and its `"kind"`, and run `screen_parity.py --min-fresh 10 --min-kinds 4`. A fresh case counts once, only when it was compared and no other case ran on the same input bytes; ten inputs of one kind do not meet the minimum of kinds. A fresh input whose output differs is a finding, not a case to drop.
 
-**The tester never approves a difference.** `approvedDifference` in `cases.json` is a person's acceptance, so the tester leaves it out: write each difference in the test instruction with a proposal (keep the legacy behavior, or accept the new one, and why) and return the list to the parent. The parent asks the owner once, a numbered list of every difference of the screen, then writes each approval into its case with the owner's name and date (`"approvedDifference": "<reason>; accepted by <name> on <YYYY-MM-DD>"`), has parity, G4 and `screen_record.py --only test` rerun, and writes a `traceability` row in `Known_Issues.md` marked `wont_fix` for each accepted difference. G4 reports an accepted difference at LOW; that row is its record, so the reviewer finds it closed rather than missing.
+**A difference is a decision for the owner, recorded, not asked.** Nobody is asked during the stage: on a measured run the owner was asked about parity differences three times at 4a, and later took the default of every question that had one. So for each difference the tester:
+
+1. records a decision of kind `difference`: `adr.py record --docs <docs> --id D-{screen_key}-<n> --kind difference --screens {screen_key} --question "<case>: the new output differs from the legacy" --answer "<the cause, in one plain sentence>" --evidence <the parity case file>`. A cause the owner cannot read ("byte 412 differs") is not a cause. For a difference of order only, write "same rows, other order", and name the order each side uses;
+2. writes the case's `approvedDifference` as that decision id and `default; the owner answers at the owner review` (`"approvedDifference": "D-<key>-3: default; the owner answers at the owner review"`). Never write it as the owner's approval: no name, no date. `screen_parity.py` fails a case that differs without the field, and G4 calls that NO PARITY, a HIGH finding that would stop the screen on a question only the owner can answer;
+3. reruns parity, G4 and `screen_record.py --write --only test`.
+
+G4 then lists the difference at LOW, the reviewer sees its reason, and the owner review shows it with its cause (`MASTER_WORKFLOW.md` §Owner Review). The decision is its record; no issue row is written for it. If the owner answers `change:`, the parent removes the `approvedDifference` and the difference goes back as a fix with the rest of the owner's changes. A difference whose cause is a legacy fact the extraction does not hold (an order the extraction states otherwise, a grouping it never names) is also an erratum: `errata.py record` with the case file as its evidence (`MASTER_WORKFLOW.md` §Errata).
+
+**Running the legacy system has an effect** (it opens the legacy runtime, may lock its files, and writes captures). It is granted once for the project in `PROJECT_CONFIG.md` §Standing Permissions. When that section does not grant it, ask once, record the answer there, and do not ask again per screen.
 
 <!-- from BACKEND_TESTING.md -->
 > Source: BACKEND_TESTING.md § Format Portability
@@ -299,11 +447,11 @@ threshold by one, a comparison) and runs the suite again. The real code is never
 
 Choose the line from the screen's rules, not from the code that is easiest to change. Break the line that applies a value, not the constant that holds it: a test that imports the constant builds its expectation from it, so changing the constant moves the test with it and the canary SURVIVES without showing a weak test. One canary
 on one rule says nothing about the other rules: run one for each calculation or validation the
-screen plan marks as critical.
+screen's contract marks as critical.
 
 ## What Every Screen Must Cover
 
-Derive the case list from the screen plan's backend contract — every endpoint and side effect
+Derive the case list from the contract's backend part — every endpoint and side effect
 appears exactly once in the tier classification. Beyond that, these are always in scope:
 
 - **Per endpoint**: the success path, and its primary validation-failure path.
@@ -326,9 +474,11 @@ appears exactly once in the tier classification. Beyond that, these are always i
 
 ## Recording Results
 
-Results go into `Test_Instruction/{screen}.md` §Backend — the same artifact the frontend track
-uses for §Frontend. One file per screen means the Stage 5 reviewer reads one place and the
-registry's `status_be` has a single evidence source.
+The result files go into the screen's evidence folder (`screens/{screen_key}/evidence/`), and the
+case list into the screen's tests (`screens/{screen_key}/tests.md`) §Backend, the same file the
+frontend track uses for §Frontend. Every status line in the tests is generated by
+`screen_record.py --write --only test`; write none by hand. One place per screen means the Stage 5
+reviewer reads one place and the registry's `status_be` has a single evidence source.
 
 Every finding carries: case id, expected, actual, root cause where known, impact, and suggested
 fix. A finding without an expected-versus-actual pair is an opinion.
@@ -338,10 +488,10 @@ fix. A finding without an expected-versus-actual pair is an opinion.
 
 ## Relationship To The Pipeline
 
-- Runs as Stage 4a, before Stage 4b — the frontend track needs a working backend to test against.
+- Runs as Stage 4a, beside Stage 4b once both coding stages have closed: 4b needs a running backend, not 4a's results. 4a's suites take the stack lock because they use the shared test database.
 - Its results are one of the inputs the Stage 5 reviewer checks.
 - It does not set `status_be` — only a Stage 5 approval does that.
-- Findings that affect more than one screen are promoted to `Known_Issues.md`.
+- Findings that affect more than one screen, and defects left open, are returned as intended `Known_Issues.md` rows; the parent writes them.
 
 <!-- from FRONTEND_CODING.md -->
 > Source: FRONTEND_CODING.md § 1. Project Layout
@@ -367,7 +517,7 @@ One screen owns one directory under `{{FE_PAGE_DIR}}`. Shared pieces move up onl
 ## 2. Routing
 
 - All screens mount under `{{FE_ROUTE_BASE}}`.
-- The route path for a screen comes from the screen plan's frontend contract, not invented at coding time.
+- The route path for a screen comes from the contract's frontend contract, not invented at coding time.
 - A screen reachable only from a parent screen is still a real route; deep-linking to it must work, because operators bookmark screens.
 
 <!-- from FRONTEND_CODING.md -->
@@ -378,7 +528,7 @@ One screen owns one directory under `{{FE_PAGE_DIR}}`. Shared pieces move up onl
 **Components never call HTTP directly.** Every request goes through a typed module in `{{FE_API_DIR}}`.
 
 - One module per backend resource, exporting one function per endpoint.
-- Request and response types live in `{{FE_TYPES_DIR}}` and **mirror the backend contract** in the screen plan. If the backend returns `snake_case`, the type declares `snake_case` — do not silently rename fields in the client, because a renamed field breaks the traceability chain from legacy column to rendered cell.
+- Request and response types live in `{{FE_TYPES_DIR}}` and **mirror the backend contract** in the contract. If the backend returns `snake_case`, the type declares `snake_case` — do not silently rename fields in the client, because a renamed field breaks the traceability chain from legacy column to rendered cell.
 - Every function's return type is explicit. No `any` at the boundary; parse or narrow instead.
 - Error shape follows the backend's standard error payload. Do not invent a second error format on the client.
 - **A shared interceptor never turns a failure into a value.** One that resolves a 500 or a network error with `undefined` (or an empty object) makes every call site read "no data" where it should read "failed", and a screen then shows its empty state over an outage. The failure reaches the caller as an error: let the interceptor reject, or have the API function check the status and throw its own. A browser case that answers the screen's request with a 500 must end in the error state.
@@ -394,7 +544,7 @@ Use `{{FE_QUERY_LIB}}` for all server data.
 - **Query keys** are stable arrays that include every parameter affecting the result: `['orderInquiry', { storeCode, dateFrom, dateTo, cursor }]`. A key missing a filter causes stale data to be served after the user changes that filter — a defect that looks like a backend bug.
 - **Never hand-roll caching** with a store or a `useEffect`. Cache invalidation belongs to the query library.
 - **Mutations invalidate explicitly.** After a create, update, or delete, invalidate the affected query keys. If the legacy screen refreshed its grid after saving, the modern screen must too — that refresh is observable behavior, not an implementation detail.
-- **Cursor pagination** (see `{{BACKEND_RULES_DOC}}`) has no total count and no page numbers. The UI therefore offers next and previous, or infinite scroll — never a numbered pager. If the legacy screen showed a record count, that requirement belongs in the screen plan as a gap to resolve, not as a client-side count of the current page.
+- **Cursor pagination** (see `{{BACKEND_RULES_DOC}}`) has no total count and no page numbers. The UI therefore offers next and previous, or infinite scroll — never a numbered pager. If the legacy screen showed a record count, that requirement belongs in the contract as a gap to resolve, not as a client-side count of the current page.
 
 <!-- from FRONTEND_CODING.md -->
 > Source: FRONTEND_CODING.md § 5. Global State
@@ -420,7 +570,7 @@ Copying server data into a store is the most common source of screens that displ
 
 Use `{{FE_FORM_LIB}}`.
 
-- The validation schema mirrors the backend's validation rules and the legacy field rules recorded in the screen plan.
+- The validation schema mirrors the backend's validation rules and the legacy field rules recorded in the contract.
 - **Client validation never replaces server validation.** It exists to give fast feedback. The server remains authoritative, and the client must render server-side field errors returned by the API.
 - Required-field marking, input masks, and maximum lengths come from the legacy field properties captured during evidence extraction — not from a developer's assumption about what looks reasonable.
 - Numeric fields that represent money or quantity use a decimal-safe representation end to end. Do not let a value pass through a JavaScript number where precision matters; keep it as a string in the payload if the backend expects a string.
@@ -430,22 +580,22 @@ Use `{{FE_FORM_LIB}}`.
 
 ## 7. Legacy UI Parity
 
-This is the section that decides whether operators accept the new screen. Access forms carry behavior that is invisible in a screenshot and easy to drop. Each item below is either **preserved** or **an accepted difference recorded in the screen plan** — never silently changed.
+This is the section that decides whether operators accept the new screen. Access forms carry behavior that is invisible in a screenshot and easy to drop. Each item below is either **preserved** or **a difference recorded as a decision and cited in the contract** — never silently changed.
 
 | Legacy Access behavior | Why it matters | Modern handling |
 |---|---|---|
-| **Enter moves to the next control** | Access default. Operators type entire records without touching the mouse. Web default submits the form instead | Decide explicitly. If preserved, implement key handling per the screen plan; if changed, record it as an accepted difference — this one generates complaints |
+| **Enter moves to the next control** | Access default. Operators type entire records without touching the mouse. Web default submits the form instead | Decide explicitly. If preserved, implement key handling per the contract; if changed, record it as a decision of kind `difference` — this one generates complaints |
 | **Explicit tab order** | Data-entry speed depends on it; the visual order and the tab order often differ | Reproduce the recorded tab order; do not rely on DOM order alone |
-| **Default focus on open** | The first field is often not the first control | Set focus per the screen plan |
+| **Default focus on open** | The first field is often not the first control | Set focus per the contract |
 | **Locked versus Disabled** | Access distinguishes them: locked is readable and copyable, disabled is greyed out and skipped in tab order | Do not collapse both into `disabled`; a locked field stays focusable and selectable |
 | **Default values on a new record** | Business rules hide here (today's date, current user's store, a status code) | Implement from the recorded field defaults, not from what seems sensible |
 | **Combo box limit-to-list** | Rejects values outside the list; the message text is part of the behavior | Match the constraint and the message |
-| **Record navigation and record counter** | Bound forms show position within a result set | Reproduce only if the screen plan says operators used it; otherwise record the difference |
+| **Record navigation and record counter** | Bound forms show position within a result set | Reproduce only if the contract says operators used it; otherwise record the difference as a decision of kind `difference` |
 | **Continuous or datasheet view** | A repeating row grid where each row is fully editable | Implies an editable grid, not a read-only table with an edit modal — choosing a modal is a behavior change |
 | **Dirty-record warning on navigate away** | Prevents silent loss of typed data | Implement an unsaved-changes guard |
 | **Message box text** | Operators recognize and act on exact wording; support scripts quote it | Preserve the text through `{{I18N_LIB}}`; a reworded message is a behavior change |
 | **Print preview** | Access opened a preview window before printing | Decide between an in-browser preview and a direct download, and record the choice |
-| **Keyboard shortcuts and function keys** | Legacy screens often bind F-keys to actions | Reproduce what the screen plan lists; note any browser conflict as a gap |
+| **Keyboard shortcuts and function keys** | Legacy screens often bind F-keys to actions | Reproduce what the contract lists; note any browser conflict as a gap |
 
 If any of these is unclear from the evidence, it is an open question for Stage 2, not a decision to make while coding.
 
@@ -466,7 +616,7 @@ For screens whose purpose is a report, export, or print:
 
 ## 9. Tables And Grids
 
-- Column order, headers, and alignment follow the legacy output or form layout recorded in the screen plan.
+- Column order, headers, and alignment follow the legacy output or form layout recorded in the contract.
 - Totals and subtotals appear where the legacy screen placed them. Moving a total row from bottom to top is a behavior change.
 - Sorting: only where the legacy screen allowed it. Adding sortable columns everywhere sounds like an improvement and quietly diverges from a report whose row order is part of its meaning.
 - Number, date, and currency formatting comes from the legacy display format, not the browser locale default.
@@ -483,7 +633,7 @@ Every screen that loads data implements all four, explicitly:
 3. **Error** — renders the server's message where one is supplied, with a retry affordance. Never swallow an error into an empty state; that turns a backend fault into a silent wrong answer.
 4. **Refreshing** — a reload of data already on screen: a page change, a page-size change, a filter applied again, a refetch on re-entry. The rows shown stay until the new ones arrive, the region is marked busy (`aria-busy`, dimmed), and the loading state does **not** replace it. Replacing it makes the table flicker on every page change and loses the user's place.
 
-The usual cause of a flickering table is a hook that treats every fetch as a first load: it empties the rows and reports loading whenever a request is in flight. With `{{FE_QUERY_LIB}}` keep the previous result while the next one loads (TanStack Query: `placeholderData: keepPreviousData`), report loading only while nothing has arrived yet (`isPending`), and derive refreshing from a fetch in flight over data already shown (`isFetching && !isPending`). Decide what a data-dependent action (print, export) does while refreshing, and say it in the screen plan.
+The usual cause of a flickering table is a hook that treats every fetch as a first load: it empties the rows and reports loading whenever a request is in flight. With `{{FE_QUERY_LIB}}` keep the previous result while the next one loads (TanStack Query: `placeholderData: keepPreviousData`), report loading only while nothing has arrived yet (`isPending`), and derive refreshing from a fetch in flight over data already shown (`isFetching && !isPending`). Decide what a data-dependent action (print, export) does while refreshing, and say it in the contract.
 
 The most common defects at G3 UI are a missing empty state on a search screen and a list that flickers on page change.
 
@@ -525,145 +675,4 @@ Before closing Stage 3b:
 
 - `{{FE_LINT_CMD}}` passes on touched files.
 - Type checking passes; no new `any` at an API boundary.
-- Every control listed in the screen plan's control inventory has a component, and every planned interaction has a handler — this is what G3's UI sub-check verifies.
-
-<!-- from FRONTEND_CODING.md -->
-> Source: FRONTEND_CODING.md § 15. Project-Specific Patterns
-
-## 15. Project-Specific Patterns
-
-This document states **principles**. It deliberately does not name components, hooks, or directory layouts, because those differ per project and go stale the moment a component is renamed.
-
-Concrete patterns live in the project and are declared as `{{FE_PATTERN_DOCS}}` in `PROJECT_CONFIG.md` §4. Expect them to cover:
-
-- which shared component to use for each field type, and its exact props contract
-- where a screen-private form or table hook lives, versus what belongs in shared hooks
-- how validation and message strings are organized and named
-- table column sizing conventions, virtualization thresholds, row memoization
-- the project's own hook names for behaviors this document only describes in principle — for example, whichever hook implements Enter-advances-focus (§7) and date-range synchronization
-
-**Division of authority.** On a project-specific detail — a component name, a file location, a props signature — the project pattern document wins. On pipeline behavior and legacy-parity obligations, this document wins. If the two genuinely conflict on the same question, that is a documentation defect: record it in `Known_Issues.md` rather than picking one silently.
-
-If `{{FE_PATTERN_DOCS}}` is `n/a` for a project, this document is the only frontend standard in force, and a reviewer should expect component choices to vary between screens until patterns are written down.
-
-`{{UI_DESIGN_DOC}}` is the third project document: the patterns say how a screen is built, it says what a screen looks like. A conflict between them is a documentation defect, recorded in `Known_Issues.md`.
-
-Authoring `{{FE_PATTERN_DOCS}}` from nothing is harder than editing an existing one.
-`templates/FRONTEND_API_PATTERNS_TEMPLATE.md` and `templates/FRONTEND_UI_PATTERNS_TEMPLATE.md`
-are fill-in-the-blank starting points — not auto-copied at bootstrap, since a greenfield
-project has no screens yet to extract patterns from. Copy them by hand once enough screens
-exist that a real pattern, not a guess, can be written down.
-
-<!-- from FRONTEND_CODING.md -->
-> Source: FRONTEND_CODING.md § 15.1 Read The Reference Screen Before Building A New One
-
-### 15.1 Read The Reference Screen Before Building A New One
-
-`{{FE_REFERENCE_SCREEN}}` names a screen already built and reviewed on this project. Open it before starting Stage 3b and follow its shape.
-
-A written pattern document says what to do; a reference screen shows what it looks like when done, including the parts nobody wrote down. Prose cannot convey how the pieces are wired, and a new screen built only from principles reliably diverges in small ways that each look reasonable and together make the codebase inconsistent.
-
-Take from it: file layout, where the screen-private hook sits and what it returns, how the form or table is split between container and presentation, how loading, empty and error states are rendered, and how messages are organized. Deviate only where this screen genuinely differs, and say so in `Coding_Records/{screen}.md` — an undocumented deviation reads as an accident to the reviewer.
-
-If `{{FE_REFERENCE_SCREEN}}` is `n/a`, no screen has been reviewed yet. Say so in the coding record; the screen you are building becomes the reference and is worth extra care for that reason. Stage 5 offers to name it once it approves.
-
-<!-- from FRONTEND_CODING.md -->
-> Source: FRONTEND_CODING.md § 15.2 Use `{{PACKAGE_MANAGER}}`, Not Whichever One Is Installed
-
-### 15.2 Use `{{PACKAGE_MANAGER}}`, Not Whichever One Is Installed
-
-Run every frontend command through `{{PACKAGE_MANAGER}}`. Two managers in one repository produce two lock files, and the second one silently resolves a different dependency tree — a class of bug that reproduces on one machine and nowhere else.
-
-This applies to running scripts too, not just installing. If a command in this document or in `PROJECT_CONFIG.md` is written for a different manager than the project declares, the declaration wins and the command is the defect.
-
-<!-- from FRONTEND_CODING.md -->
-> Source: FRONTEND_CODING.md § 16. What This File Is Not
-
-## 16. What This File Is Not
-
-- Not the backend contract — that is the screen plan §3 and `{{BACKEND_RULES_DOC}}`.
-- Not the workflow — that is `MASTER_WORKFLOW.md`.
-- Not the test specification — that is `Test_Instruction/README.md` §Frontend, executed at Stage 4b.
-- Not the frontend test method — that is `FRONTEND_TESTING.md`.
-- Not language-level style (naming, types, formatting) — that is `{{CONVENTIONS_DOC}}`.
-- Not the project's concrete component patterns — see §15.
-
-Where this file conflicts with `{{CONVENTIONS_DOC}}` on a frontend-specific matter, this file wins. Where it conflicts with the screen plan on observable behavior, the screen plan wins — and if the screen plan looks wrong, that is a Stage 2 correction, not a coding-time improvisation.
-
-<!-- from FRONTEND_TESTING.md -->
-> Source: FRONTEND_TESTING.md § Source Of Truth, In Priority Order
-
-## Source Of Truth, In Priority Order
-
-1. `Test_Instruction/{screen}.md` — the specification, if it exists
-2. `Screen_plans/{screen}.md` — the frontend contract: control inventory, interactions, validation
-3. Legacy evidence — the exported form, report, and VBA, read with `{{SOURCE_ENCODING}}`
-4. Current code — last resort. When used, say so explicitly: *expected behavior derived from the current implementation; no specification comparison performed.* That sentence is the difference between a test that verifies a requirement and one that merely freezes today's behavior.
-
-<!-- from FRONTEND_TESTING.md -->
-> Source: FRONTEND_TESTING.md § The Three Tiers
-
-## The Three Tiers
-
-Classify every assertion, then push it as far up the automation ladder as it will go.
-
-| Tier | Covers | Method | Case id |
-|---|---|---|---|
-| **UI** | Anything the DOM can observe: rendering, field labels, validation messages, button states, toggles, dialogs, loading and empty states, focus and keyboard behavior, presence of a preview frame | End-to-end browser test via `{{FE_E2E_TEST_CMD}}` | `TC-{SCREEN}-UI-NN` |
-| **AUTO** | The **content** behind a report or export: call the real running backend and assert the JSON, then download the real artifact and **parse** it. Column names and order, cell types, blank columns, row sort order, grouping, filter-driven exclusions, totals | End-to-end test plus programmatic parsing of the downloaded file | `TC-{SCREEN}-AUTO-NN` |
-| **MAN** | Only what needs human eyes on rendered output: glyph rendering, subtitle and date format strings, header and footer text placement, physical print layout | Manual, with exact steps and the legacy sample to compare | `TC-{SCREEN}-MAN-NN` |
-
-### The Rule That Matters Most
-
-**Do not default report and export cases to manual.** The data feeding a PDF or spreadsheet is fully testable against the live backend. Reserve manual checks for pixels.
-
-This is where most teams quietly lose their test suite. Marking a column-order check as "operator verifies visually" feels reasonable once; after twenty screens it is a hundred manual steps nobody will ever run again, and the column order regresses unnoticed. Parsing a spreadsheet takes a few lines and holds forever.
-
-If a tier-3 case could be answered by parsing a file or asserting a JSON field, it is a tier-2 case that has been misfiled.
-
-<!-- from FRONTEND_TESTING.md -->
-> Source: FRONTEND_TESTING.md § Mocking Principle
-
-## Mocking Principle
-
-Mock only as much as is needed to keep the page from crashing, and no more. Over-mocking produces a test that passes against a fiction.
-
-| Target | Treatment |
-|---|---|
-| Master-data lookups that only populate dropdowns | Mock empty so the form renders |
-| The screen's main data endpoint | Empty for the no-data path; one minimal row for the has-data path |
-| Export endpoint | Mock a tiny binary only when the assertion is that the call fired |
-| Fonts and other assets the renderer needs | **Never mock.** Mocking them breaks the very rendering being tested |
-| A popup or new window | Assert its URL, then close it immediately. Do not wait for its content to finish rendering |
-
-For AUTO tier, do **not** mock the backend. The point of that tier is that the real service produced the real content.
-
-<!-- from FRONTEND_TESTING.md -->
-> Source: FRONTEND_TESTING.md § What Every Screen Must Cover
-
-## What Every Screen Must Cover
-
-Derive the case list from the screen plan's control inventory and interaction table — every row appears exactly once in the tier classification. Beyond that, these are always in scope:
-
-- **Render**: title, section headings, field labels, default values on open, required-field marking, action buttons present and correctly enabled or disabled.
-- **Validation**: each required field empty produces the specified message, per action button.
-- **Four states**: loading, empty result, error and refreshing — each visually distinct. An empty state rendered as a blank region is the single most common frontend defect this pipeline catches.
-- **Transitions, not only end states**: hold back the response of a page change (and of every other reload of data on screen) and assert what is shown while it is pending — the previous rows, the busy marker, no loading line. A test that waits for the new page and checks it passes just as well on a table that flickered on the way. Check the case fails against a hook that empties the rows while fetching.
-- **Legacy parity behaviors** the screen plan marked preserved: keyboard navigation, focus order, locked versus disabled fields, message wording.
-- **Output path**: for a report or export screen, the request fires with the right parameters, and the returned artifact's content matches the legacy baseline.
-- **State screenshots**: a picture of every visible state, compared with the accepted one (Visual Baseline below).
-
-<!-- from FRONTEND_TESTING.md -->
-> Source: FRONTEND_TESTING.md § Visual Baseline
-
-## Visual Baseline
-
-An assertion on the DOM passes on a screen that looks wrong, and a screen judged only from code and DOM assertions is first seen in pictures by the person who has to accept it. So the end-to-end spec also photographs the screen and compares the pictures with the accepted ones.
-
-- **What is captured.** `toHaveScreenshot` of the screen in each visible state: first load with data, empty result, error, refreshing (the response held back, as in the transition case above), and each dialog or panel the plan's interaction table opens. One file per state, `<screen_key>-<state>.png`.
-- **Only inside the end-to-end container**, the image `{{FE_E2E_TEST_CMD}}` runs in. Fonts and rendering differ per host, so a baseline made on one host fails on every other.
-- **Stable input.** Mask the regions that change by themselves (today's date, a timestamp, a clock), and take the data from the fixtures the UI tier already uses.
-- **Candidates and baseline.** `{{FE_E2E_TEST_CMD}}` with Playwright's `--update-snapshots` writes candidates into the working tree. The accepted baseline is what git holds: a candidate becomes one only when UI sign-off accepts it and it is committed with the screen's code.
-- **Never to turn a test green.** After sign-off, do not run `--update-snapshots` to make a failing visual test pass; that is the visual form of weakening an assertion. A visual change after sign-off needs a new sign-off round.
-- **Cases and findings.** Visual cases are UI-tier cases (`TC-{SCREEN}-UI-NN`). A failed comparison is a finding, with the diff image Playwright writes as its actual.
-- **For the coder.** Each state must settle and hold still: no animation still running once it is shown, and a region that changes by itself is an element of its own, so the test can mask it without masking its neighbours.
+- Every control listed in the contract's control inventory has a component, and every planned interaction has a handler — this is what G3's UI sub-check verifies.

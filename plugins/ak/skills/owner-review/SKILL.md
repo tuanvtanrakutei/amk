@@ -15,6 +15,21 @@ It runs between the investigation (phases 1-5 done) and the first screen, and ag
 the review queue holds high items. Drafting an ADR is judgement about consequences across
 screens: run it on the strongest model.
 
+**Before a run, once per kind of screen.** No owner question is asked while a screen is built: a
+stage applies a stated default, records it in `decisions/register.json`, and goes on. That is safe
+only where a wrong default is cheap. A decision whose wrong default would rerun Stages 3a to 5, such
+as the write and validation rules of the first entry screen, is taken here, before the first screen
+of its kind is planned: as an ADR, or as a register entry recorded `proposed`
+(`adr.py record --docs <docs> --id ... --kind design --screens <keys or all> --question ... --answer <the recommendation> --state proposed`).
+Bring the register's `proposed` entries to the owner with the ADRs.
+
+**Not this skill: the owner review of one screen.** After Stage 5 the parent (`modernize-screen`)
+writes the screen's owner review with `owner_review.py write`, a page the owner answers in place,
+and reads the answers back with `owner_review.py read --by <owner>`, which records each default
+answered (`adr.py answer`) and each erratum agreed or not. Do not ask a screen's defaults here one
+by one. What this skill does list is the errata rows still `proposed` (`errata.py list --docs <docs>
+--state proposed`): corrections a screen run made to the extraction, waiting for a person to agree.
+
 ## Steps
 
 1. **Refresh the decision queue** from the registers: `$ak decisions --app-root <workspace>`
@@ -47,7 +62,8 @@ screens: run it on the strongest model.
    a workflow an ADR changes reads better as a diagram (`archify`, or `diagrams:diagram`) than as prose.
 7. **Record only what the owner said.** An ADR: `adr.py decide --docs <docs> --adr ADR-NNN --status accepted --by <name> --note "<the owner's words>"`.
    A queue item: the command its card's *How to record* names (`$ak decisions --decide ...`,
-   `--assume ... --if-wrong ... --by ...`). Then rerun steps 4 and 5 so the page shows what is left.
+   `--assume ... --if-wrong ... --by ...`). A register entry: `adr.py answer --docs <docs> --id <id> --by <name> --accept`,
+   or `--change "<the owner's answer>"`. Then rerun steps 4 and 5 so the page shows what is left.
 
 ## Rules
 
@@ -56,5 +72,5 @@ screens: run it on the strongest model.
   the card until someone decides.
 - An ADR cites evidence ids, and an option without a consequence is not an option.
 - A decision is recorded once, where its card says. Do not copy it into a phase document, a
-  screen plan or `Known_Issues.md`; those cite the ADR or the queue item by id.
+  screen's contract or `Known_Issues.md`; those cite the ADR, the register entry or the queue item by id.
 - Report what is left: the count line after recording, and the high items still open.

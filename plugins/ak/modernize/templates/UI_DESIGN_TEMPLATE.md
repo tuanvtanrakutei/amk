@@ -9,7 +9,7 @@ Extends: nothing. A project copies this file and fills it; agents read the proje
 
 What a screen of this system **looks like**. `{{FE_PATTERN_DOCS}}` say how a screen is
 **built**; the extraction's wireframes (`{APP_ID}_Wireframes.html`) say what a given screen
-**contains**. Where they disagree: a decision recorded in a screen plan wins, then this file,
+**contains**. Where they disagree: a decision recorded for the screen (`decisions/register.json`, cited by its contract's §4.7 Look) wins, then this file,
 then the component library's default.
 
 ## 1. Principles

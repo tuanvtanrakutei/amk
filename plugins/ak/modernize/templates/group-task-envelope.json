@@ -30,7 +30,7 @@
   "_comment_screen_order": "Registry priority, then registry row order. Screens of a group run one after the other.",
   "screen_order": ["OrderEntry", "OrderList"],
 
-  "_comment_stages": "What a group runs. Stage 5 is not here: a review goes to a FRESH agent, never the one that coded, and a frontend track stops after 4b for the user's UI sign-off, which the parent collects once for the whole batch. The parent then runs ui_sign_off, 5 and 6 (parallelism.json after_group).",
+  "_comment_stages": "What a group runs. Stage 5 is not here: a review goes to a FRESH agent, never the one that coded. After it the parent writes each screen's owner review; nobody asks the owner during a stage. parallelism.json after_group names the steps a group does not run: 5 and owner_review.",
   "stages": ["1", "2", "3a", "3b", "4a", "4b"],
   "stops_after": "4b",
   "_comment_frozen": "True only when every screen of the group is named in --frozen-backend; then 3a and 3b may run concurrently.",
@@ -48,16 +48,16 @@
     "C:/work/input/screenshots/"
   ],
 
-  "_comment_write_paths": "Per screen: Screen_plans, Coding_Records, Test_Instruction (the file and the {screen_key} folder of result files), Code_Review (the review and its .history.md), Final_Acceptance, Bug_Reports, and API_COLLECTION_DIR/{screen_key}/ when the project has one. Per module: BACKEND_ROOT/<module>/, FE_PAGE_DIR/<module>/, FE_API_DIR/<module>/. Plus the project's GROUP_EXTRA_WRITE_PATHS (an e2e folder, shared constants) and the batch's handoffs folder. A path a stage needs that is not listed is a BLOCKED report, never a decision.",
+  "_comment_write_paths": "Per screen: the artifacts of its folder, screens/{screen_key}/ (contract.md, tests.md, the evidence/ folder, code-review.md and its .history.md, owner-review.md and owner-review.json, the assets/ folder), resolved by screen_paths.py so a screen still in the old stage-folder layout gets its old paths; and API_COLLECTION_DIR/{screen_key}/ when the project has one. Per module: BACKEND_ROOT/<module>/, FE_PAGE_DIR/<module>/, FE_API_DIR/<module>/. Plus the project's GROUP_EXTRA_WRITE_PATHS (an e2e folder, shared constants) and the batch's handoffs folder. A path a stage needs that is not listed is a BLOCKED report, never a decision.",
   "write_paths": [
-    "C:/work/shop/docs/Screen_plans/OrderEntry.md",
-    "C:/work/shop/docs/Coding_Records/OrderEntry.md",
-    "C:/work/shop/docs/Test_Instruction/OrderEntry.md",
-    "C:/work/shop/docs/Test_Instruction/order-entry/",
-    "C:/work/shop/docs/Code_Review/OrderEntry.md",
-    "C:/work/shop/docs/Code_Review/OrderEntry.history.md",
-    "C:/work/shop/docs/Final_Acceptance/OrderEntry.md",
-    "C:/work/shop/docs/Bug_Reports/OrderEntry.md",
+    "C:/work/shop/docs/screens/order-entry/contract.md",
+    "C:/work/shop/docs/screens/order-entry/tests.md",
+    "C:/work/shop/docs/screens/order-entry/evidence/",
+    "C:/work/shop/docs/screens/order-entry/code-review.md",
+    "C:/work/shop/docs/screens/order-entry/code-review.history.md",
+    "C:/work/shop/docs/screens/order-entry/owner-review.md",
+    "C:/work/shop/docs/screens/order-entry/owner-review.json",
+    "C:/work/shop/docs/screens/order-entry/assets/",
     "C:/work/shop/backend/.api/order-entry/",
     "C:/work/shop/backend/app/order/",
     "C:/work/shop/frontend/src/pages/order/",
@@ -65,7 +65,7 @@
     "C:/work/shop/.ak/batches/20261027T101500Z/handoffs/"
   ],
 
-  "_comment_forbidden": "Returned to the parent as intended rows in the handoff; two agents editing either file corrupts it quietly.",
+  "_comment_forbidden": "Returned to the parent as intended rows in the handoff; two agents editing either file corrupts it quietly. The decision register and errata.json are shared the same way: a group returns its adr.py record and errata.py record commands in the handoff (intended_records) and the parent runs them.",
   "forbidden_writes": [
     "C:/work/shop/docs/Screens_Registry.md",
     "C:/work/shop/docs/Known_Issues.md"
@@ -96,7 +96,7 @@
     "Run 3a and 3b concurrently only when backend_contract_frozen is true.",
     "Run only the commands in commands_allowed, and only in check or read mode where the command has such a mode. Never run a formatter or a --fix flag over a whole change list.",
     "Run the commands of stages 4a and 4b through stack_lock.wrap: the wrap list, then the command. The groups share one backend container and its test database, so two suites must not overlap.",
-    "Stop each screen after stops_after (4b). On a frontend track return the UI sign-off sheet's path as sheet_path and the intended rows; do not start Stage 5 or 6. The parent starts a fresh reviewer after the user's sign-off.",
+    "Stop each screen after stops_after (4b). On a frontend track return the UI states record's path as sheet_path, and the intended rows and records; do not start Stage 5. The parent starts a fresh reviewer, then writes the owner review.",
     "On a HIGH gate finding, stop that screen, record it in the handoff, and continue with the next screen. Do not prompt the user.",
     "Write one handoff per screen at handoff_path (replace {screen_key}): stages completed, artifacts written, gate verdicts, commands run, intended registry row, intended issue rows, HIGH findings, blockers, sheet_path, and status. complete means the screen reached stops_after."
   ]

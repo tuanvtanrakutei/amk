@@ -50,7 +50,7 @@ class Batch:
             "groups": [{"id": g, "module": g, "screens": [s for s, _ in screens],
                         "envelope": f"envelope-{g}.json", "handoffs_dir": "handoffs"}
                        for g, screens in GROUPS.items()],
-            "held": [], "group_stages": STAGES, "after_group": ["ui_sign_off", "5", "6"],
+            "held": [], "group_stages": STAGES, "after_group": ["5", "owner_review"],
         }
         self.save_batch()
 
@@ -142,7 +142,7 @@ def test_the_page_lists_sections_in_the_documented_order(batch, capsys):
     headings = [line for line in out.out.splitlines() if line.startswith("## ")]
     assert [h.split(" (")[0] for h in headings] == [
         "## Blockers", "## HIGH findings", "## UI sign-off", "## Ready for review",
-        "## Intended registry rows", "## Intended issue rows", "## Screens"]
+        "## Intended registry rows", "## Intended issue rows", "## Intended records", "## Screens"]
     assert code == 0
     assert out.out.rstrip().splitlines()[-1].startswith("All 3 screen(s) are complete")
 
@@ -600,3 +600,91 @@ def test_the_good_handoff_validates():
     schema = json.loads((PACKAGE / "schemas" / "screen-handoff.schema.json").read_text(encoding="utf-8"))
 
     assert collect_batch.validate(good_handoff(), schema) == []
+
+
+# --- intended_records ---------------------------------------------------------------------
+
+ADR_CMD = "adr.py record --docs docs --id D-1 --kind default --screens order_entry --question q --answer a"
+ERR_CMD = "errata.py record --docs docs --id ERR-order_entry-1 --screen order_entry --extraction-id X1"
+
+
+def test_intended_records_are_grouped_by_screen_with_decisions_before_errata(batch, capsys):
+    batch.all_complete()
+    batch.handoff("OrderList", intended_records=[
+        "errata.py record --docs docs --id ERR-order_list-1 --screen order_list --extraction-id X2",
+        "python ${CLAUDE_PLUGIN_ROOT}/modernize/scripts/adr.py record --docs docs --id D-2 --kind design "
+        "--screens order_list,order_entry --question q --answer a"])
+    batch.handoff("OrderEntry", intended_records=[ERR_CMD, ADR_CMD])
+
+    code, report = collect(batch, capsys)
+
+    assert code == 0 and report["blockers"] == []
+    assert [(r["screen"], r["script"]) for r in report["intended_records"]] == [
+        ("OrderEntry", "adr"), ("OrderEntry", "errata"), ("OrderList", "adr"), ("OrderList", "errata")]
+    page = collect_batch.render(report)
+    assert page.index("### OrderEntry (order)") < page.index(f"`{ADR_CMD}`") < page.index(f"`{ERR_CMD}`")
+    assert page.index("### OrderList (order)") > page.index(f"`{ERR_CMD}`")
+
+
+def test_no_intended_records_prints_none(batch, capsys):
+    batch.all_complete()
+
+    _, report = collect(batch, capsys)
+
+    assert report["intended_records"] == []
+    assert "## Intended records" in collect_batch.render(report)
+
+
+@pytest.mark.parametrize("command, why", [
+    ("rm -rf docs", "not an `adr.py record`"),
+    ("adr.py decide --docs docs --adr ADR-1 --status accepted --by x", "not an `adr.py record`"),
+    ("errata.py apply --docs docs", "not an `adr.py record`"),
+    ("adr.py record --docs docs --id D-1 --kind default --screens elsewhere --question q --answer a",
+     "elsewhere, not a screen of this batch"),
+    ("adr.py record --docs docs --id D-1 --kind default --screens all --question q --answer a",
+     "all, not a screen of this batch"),
+    ("errata.py record --docs docs --id E-1 --extraction-id X", "names no screen key"),
+    ("errata.py record --docs docs --screen 'order_entry", "names no screen key"),
+])
+def test_a_malformed_record_is_a_blocker_and_is_not_listed(batch, capsys, command, why):
+    batch.all_complete()
+    batch.handoff("OrderEntry", intended_records=[command, ADR_CMD])
+
+    code, report = collect(batch, capsys)
+
+    assert code == 1
+    assert kinds(report) == ["invalid record"]
+    blocker = report["blockers"][0]
+    assert blocker["screen"] == "OrderEntry" and why in blocker["detail"]
+    assert [r["command"] for r in report["intended_records"]] == [ADR_CMD]   # the valid one still lists
+
+
+def test_intended_records_of_the_wrong_shape_are_blockers(batch, capsys):
+    batch.all_complete()
+    batch.handoff("OrderEntry", intended_records="adr.py record --screens order_entry")
+    batch.handoff("OrderList", intended_records=[42, ""])
+
+    code, report = collect(batch, capsys)
+
+    assert code == 1 and kinds(report) == ["invalid record"] * 3
+    assert report["intended_records"] == []
+    assert "not a list" in report["blockers"][0]["detail"]
+
+
+def test_a_screen_name_is_as_good_as_its_key_in_a_record(batch, capsys):
+    batch.all_complete()
+    batch.handoff("OrderEntry", intended_records=["errata.py record --docs docs --screen OrderEntry --id E-1"])
+
+    code, report = collect(batch, capsys)
+
+    assert code == 0 and len(report["intended_records"]) == 1
+
+
+def test_collecting_runs_no_record_command(batch, capsys, tmp_path):
+    marker = tmp_path / "ran"
+    batch.all_complete()
+    batch.handoff("OrderEntry", intended_records=[f"adr.py record --screens order_entry --id {marker}"])
+
+    collect(batch, capsys)
+
+    assert not marker.exists() and not list(tmp_path.rglob("register.json"))

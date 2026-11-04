@@ -30,11 +30,18 @@ this script writes, and prose points at the block:
                                  computed recommendation. The page is generated; only the user's
                                  decision below it is typed, and this script never rewrites that.
 
+These are the old layout's names. Every path goes through `screen_paths.artifact()`, so a screen with
+a `screens/<screen_key>/` folder has them as `tests.md` (the test blocks), `owner-review.md` (the
+acceptance page) and `evidence/` (the results). It has no coding record: the status, files and
+decisions facts are written as JSON, the same measurements, to `evidence/coding.json`, which --write
+creates and --check compares (blocks `status`, `files`, `decisions`).
+
 Inputs, each optional but `--docs` and `--screen`; a block whose input is missing says
 `not measured: ...` in one line and never guesses:
 
   --docs     the project's docs folder: Screens_Registry.md gives the screen's key and track statuses
-  --results  the screen's results. Default Test_Instruction/<screen_key>/ when it exists, else
+  --results  the screen's results. Default the screen's evidence folder (`screens/<screen_key>/evidence/`,
+             or Test_Instruction/<screen_key>/ in the old layout), else, in the old layout,
              Test_Instruction/check/. Two layouts are read from any folder: `backend.junit.xml`,
              `rule-tests.json`, `g4.json`, `parity.json`, `canary-*.json`, and the layout
              `screen_check.py` writes, `<key>.<suite>.junit.xml`, `<key>.rule-tests.json`,
@@ -43,8 +50,8 @@ Inputs, each optional but `--docs` and `--screen`; a block whose input is missin
              `REV...HEAD`, the staged and unstaged changes and the files not yet tracked
   --ak       the extraction's register folder: `screen_decisions.py` says what is open
 
-The UI line of the acceptance block comes from Test_Instruction/<screen_key>/ui-signoff.json when that
-file exists (a list of rounds, written by `screen_ui_sheet.py --record`; the last round is the latest;
+The UI line of the acceptance block comes from the evidence folder's `ui-states.json` (old layout:
+Test_Instruction/<screen_key>/ui-signoff.json) when that file exists (a list of rounds, written by `screen_ui_sheet.py --record`; the last round is the latest;
 `decision`, `by` and `date` are added after the user answers), else from the section 4.6 table of
 Test_Instruction/<screen>.md. When the latest round is accepted, each state's baseline PNG is read
 out of the commit at HEAD (the round records the snapshot folder and file names) and its sha256
@@ -78,6 +85,8 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 PACKAGE = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+import screen_paths as sp  # noqa: E402  (a sibling script: where each artifact of a screen lives)
 
 OPEN = re.compile(r"^\s*<!--\s*ak:facts\s+([A-Za-z0-9_-]+)\s*-->\s*$")
 CLOSE = re.compile(r"^\s*<!--\s*/ak:facts\s*-->\s*$")
@@ -89,11 +98,11 @@ G4_ORDER = ("HIGH", "MEDIUM", "LOW")
 CLOSED = {"closed", "resolved", "fixed", "done"}
 CAP = 20
 
-# (--only value, folder, blocks in file order); ANCHORS: the heading word (any level) each block goes under
+# (--only value, screen_paths kind, blocks in file order); ANCHORS: the heading word (any level) each block goes under
 RECORDS = (
-    ("coding", "Coding_Records", ("status", "files", "decisions")),
-    ("test", "Test_Instruction", ("results", "rules", "g4", "canaries", "parity")),
-    ("accept", "Final_Acceptance", ("acceptance",)),
+    ("coding", "coding-record", ("status", "files", "decisions")),
+    ("test", "tests", ("results", "rules", "g4", "canaries", "parity")),
+    ("accept", "owner-review", ("acceptance",)),
 )
 ANCHORS = {"status": ("Summary",), "files": ("Summary",), "decisions": ("Summary",),
            "results": ("Summary",), "rules": ("Verification", "Summary"),
@@ -226,16 +235,23 @@ def started(status: str) -> bool:
 
 # ---------------------------------------------------------------- results
 
-def results_dir(docs: Path, key: str, given: Path | None) -> Path | None:
+def results_dir(docs: Path, screen: str, key: str, given: Path | None) -> Path | None:
     if given is not None:
         if not given.is_dir():
             raise Problem(f"--results {given} is not a folder")
         return given
-    for name in (key, "check"):
-        candidate = docs / "Test_Instruction" / name
-        if candidate.is_dir():
-            return candidate
-    return None
+    folder = sp.artifact(docs, screen, key, "evidence")
+    if folder is not None and folder.is_dir():
+        return folder
+    check = docs / "Test_Instruction" / "check"   # the shared folder of the old layout; a new screen has its own
+    return check if not (docs / sp.SCREENS / key).is_dir() and check.is_dir() else None
+
+
+def results_missing(docs: Path, screen: str, key: str) -> str:
+    """What `--results` defaults to, for a message, in the screen's layout."""
+    if sp.layout(docs, screen, key) == "screens":
+        return f"screens/{key}/evidence/" + ("" if (docs / sp.SCREENS / key).is_dir() else " or Test_Instruction/check/")
+    return f"Test_Instruction/{key}/ or Test_Instruction/check/"
 
 
 def pick(folder: Path, key: str, stem: str) -> Path | None:
@@ -424,9 +440,10 @@ def write_stamp(args: argparse.Namespace) -> Path:
     if not docs.is_dir():
         raise Problem(f"--docs {docs} is not a folder")
     key = registry_row(docs, norm(args.screen))["screen_key"]
-    folder = results_dir(docs, key, args.results)
+    screen = norm(args.screen)
+    folder = results_dir(docs, screen, key, args.results)
     if folder is None:
-        raise Problem(f"no Test_Instruction/{key}/ or Test_Instruction/check/ to put the stamp in")
+        raise Problem(f"no {results_missing(docs, screen, key)} to put the stamp in")
     repo = repo_root(docs, args.repo)
     code, out, err = git(repo, "rev-parse", "HEAD")
     if code:
@@ -492,9 +509,9 @@ def norm_severity(text: str) -> str:
     return {"followup": "follow-up", "shouldfix": "should-fix"}.get(s, s)
 
 
-def read_review(docs: Path, screen: str) -> dict[str, Any] | None:
-    path = docs / "Code_Review" / f"{screen}.md"
-    if not path.is_file():
+def read_review(docs: Path, screen: str, key: str) -> dict[str, Any] | None:
+    path = sp.artifact(docs, screen, key, "code-review")
+    if path is None or not path.is_file():
         return None
     lines = read_text(path).split("\n")
     verdict = None
@@ -561,14 +578,16 @@ def check_baselines(docs: Path, repo: Path | None, entry: dict[str, Any]) -> dic
 
 
 def read_ui(docs: Path, screen: str, key: str, repo: Path | None) -> dict[str, Any] | None:
-    """The latest UI round: from Test_Instruction/<key>/ui-signoff.json when it exists, else the section 4.6 table.
+    """The latest UI round: from the screen's UI state record when it exists, else the section 4.6 table.
 
-    Adds `baselines`: the committed-baseline check of the latest round when that round is accepted."""
-    path = docs / "Test_Instruction" / key / "ui-signoff.json"
+    Adds `source` (`ui-states` or `ui-signoff`) and `baselines`: the committed-baseline check of the latest round.
+    A round in `ui-states.json` is checked whatever its decision: the tester writes it without one, and the owner
+    decides the look in the owner review. A round in `ui-signoff.json` is checked only when it is accepted."""
+    path = ui_path(docs, screen, key)
     if not path.is_file():
-        ui = read_ui_table(docs, screen)
+        ui = read_ui_table(docs, screen, key)
         if ui is not None:
-            ui["baselines"] = {"state": "not measured", "checked": 0, "differ": [], "why": f"no Test_Instruction/{key}/ui-signoff.json (round table only)"}
+            ui["baselines"] = {"state": "not measured", "checked": 0, "differ": [], "why": f"no {show(path, docs)} (round table only)"}
         return ui
     data = read_json(path)
     if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
@@ -577,16 +596,21 @@ def read_ui(docs: Path, screen: str, key: str, repo: Path | None) -> dict[str, A
         return None
     last = data[-1]
     ui: dict[str, Any] = {"round": plain(str(last.get("round", ""))), "decision": plain(str(last.get("decision", ""))),
-                          "by": plain(str(last.get("by", "")))}
-    if ui["decision"].lower() == "accepted":
+                          "by": plain(str(last.get("by", ""))), "source": "ui-states" if path.name == "ui-states.json" else "ui-signoff"}
+    if ui["source"] == "ui-states" or ui["decision"].lower() == "accepted":
         ui["baselines"] = check_baselines(docs, repo, last)
     else:
         ui["baselines"] = {"state": "not measured", "checked": 0, "differ": [], "why": f"round {ui['round'] or '-'} is not accepted"}
     return ui
 
 
-def read_ui_table(docs: Path, screen: str) -> dict[str, Any] | None:
-    path = docs / "Test_Instruction" / f"{screen}.md"
+def ui_path(docs: Path, screen: str, key: str) -> Path:
+    """`ui-states.json` in the evidence folder (`ui-signoff.json` in the old one); where it is or is to be."""
+    return sp.ui_states(sp.artifact(docs, screen, key, "evidence"))
+
+
+def read_ui_table(docs: Path, screen: str, key: str) -> dict[str, Any] | None:
+    path = sp.artifact(docs, screen, key, "tests")
     if not path.is_file():
         return None
     lines = read_text(path).split("\n")
@@ -609,14 +633,21 @@ def read_ui_table(docs: Path, screen: str) -> dict[str, Any] | None:
 RECORDED_BASE = re.compile(r"git diff (\S+)\.\.\.HEAD and the working tree")
 
 
-def recorded_base(docs: Path, screen: str) -> str:
+def recorded_base(docs: Path, screen: str, key: str) -> str:
     """The revision the coding record's files block was last written against, or "".
 
     A run with no --base used to turn that block into `not measured: no --base`, so a --check made
     without the flag reported a block written with it as stale, and a coder rerunning --write
     erased the measurement the parent had made.
     """
-    path = docs / "Coding_Records" / f"{screen}.md"
+    path = sp.artifact(docs, screen, key, "coding-record")
+    if path is None:   # the new layout keeps the facts as JSON
+        try:
+            files = (coding_json_read(coding_json_path(docs, screen, key)) or {}).get("files")
+        except Problem:
+            return ""
+        base = files.get("base") if isinstance(files, dict) else None
+        return base if isinstance(base, str) else ""
     if not path.is_file():
         return ""
     try:
@@ -633,21 +664,22 @@ def gather(args: argparse.Namespace, need: set[str]) -> dict[str, Any]:
         raise Problem(f"--docs {docs} is not a folder")
     row = registry_row(docs, norm(args.screen))
     key = row["screen_key"]
-    folder = results_dir(docs, key, args.results)
+    folder = results_dir(docs, norm(args.screen), key, args.results)
+    missing = results_missing(docs, norm(args.screen), key)
     facts: dict[str, Any] = {"docs": docs, "screen": norm(args.screen), "key": key, "row": row, "folder": folder,
-                             "where": show(folder, docs) if folder else f"Test_Instruction/{key}/ or Test_Instruction/check/ (neither exists)",
+                             "where": show(folder, docs) if folder else f"{missing} ({'neither exists' if ' or ' in missing else 'does not exist'})",
                              "results": read_results(folder, key), "plugin": plugin_version(),
                              "files": None, "decisions": None, "review": None, "ui": None, "evidence": None}
     if need & {"test", "accept"}:
         facts["evidence"] = read_evidence(docs, folder, args.repo, suite_order(facts["results"]["suites"]))
-    base = args.base or (recorded_base(docs, facts["screen"]) if "coding" in need else "")
+    base = args.base or (recorded_base(docs, facts["screen"], key) if "coding" in need else "")
     facts["base"] = base
     if "coding" in need:
         facts["files"] = changed_files(docs, args.repo, base)
     if need & {"coding", "accept"}:
         facts["decisions"] = read_decisions(args.ak, facts["screen"])
     if "accept" in need:
-        facts["review"] = read_review(docs, facts["screen"])
+        facts["review"] = read_review(docs, facts["screen"], key)
         facts["ui"] = read_ui(docs, facts["screen"], key, args.repo)
     return facts
 
@@ -678,10 +710,23 @@ def many(n: int, one: str, plural: str | None = None) -> str:
     return f"{n} {one}" if n == 1 else f"{n} {plural or one + 's'}"
 
 
+def review_name(f: dict[str, Any]) -> str:
+    """The Stage 5 verdict's file, as the screen's layout names it (docs-relative)."""
+    return show(sp.artifact(f["docs"], f["screen"], f["key"], "code-review"), f["docs"])
+
+
+def parity_pending(facts: dict[str, Any]) -> int:
+    """How many parity cases differ and wait for the owner (`differs-proposed`), from parity.json."""
+    p = facts["results"]["parity"]
+    counts = p["data"].get("counts") if p and isinstance(p["data"].get("counts"), dict) else {}
+    value = counts.get("differs-proposed", 0)
+    return value if isinstance(value, int) and value > 0 else 0
+
+
 def recommend(facts: dict[str, Any]) -> tuple[str, str]:
     review = facts["review"]
     if review is None:
-        return "not computed", f"no Code_Review/{facts['screen']}.md to read"
+        return "not computed", f"no {review_name(facts)} to read"
     counts = {s: sum(1 for f in review["open"] if f["severity"] == s) for s in SEVERITIES}
     other = sum(1 for f in review["open"] if f["severity"] not in SEVERITIES)
     g4 = g4_counts(facts) or {s: 0 for s in G4_ORDER}
@@ -696,8 +741,11 @@ def recommend(facts: dict[str, Any]) -> tuple[str, str]:
     if re.match(r"(changes requested|blocked)", verdict):
         why.append(f"the review verdict is `{review['verdict']}`")
     ui = facts["ui"]
-    if ui and ui["decision"].lower() == "accepted" and ui.get("baselines", {}).get("state") == "mismatch":
-        why.append("committed baselines differ from the accepted ones")
+    if ui and ui.get("baselines", {}).get("state") == "mismatch":
+        if ui.get("source") == "ui-states":
+            why.append("committed baselines differ from the latest round's")
+        elif ui["decision"].lower() == "accepted":
+            why.append("committed baselines differ from the accepted ones")
     if why:
         return "fix required", "; ".join(why)
     evidence = facts["evidence"]
@@ -710,7 +758,8 @@ def recommend(facts: dict[str, Any]) -> tuple[str, str]:
     if isinstance(decisions, dict) and decisions.get("blocking"):
         why.append(many(len(decisions["blocking"]), "blocking decision"))
     ui = facts["ui"]
-    if started(facts["row"].get("status_fe", "")) and (ui is None or ui["decision"].lower() != "accepted"):
+    decided_later = bool(ui) and ui.get("source") == "ui-states"   # the owner review decides the look
+    if started(facts["row"].get("status_fe", "")) and not decided_later and (ui is None or ui["decision"].lower() != "accepted"):
         why.append("the latest UI round is not accepted" if ui else "no UI round is signed off")
     if why:
         return "business decision required", "; ".join(why)
@@ -722,11 +771,15 @@ def recommend(facts: dict[str, Any]) -> tuple[str, str]:
         why.append(many(other, "open finding of another severity", "open findings of another severity"))
     if g4["MEDIUM"] or g4["LOW"]:
         why.append(f"{g4['MEDIUM']} MEDIUM and {g4['LOW']} LOW G4 findings")
+    pending = parity_pending(facts)
+    if pending:
+        why.append(many(pending, "parity difference waits", "parity differences wait") + " for the owner review")
     if isinstance(decisions, dict) and decisions.get("defaults"):
         why.append(many(len(decisions["defaults"]), "default the screen proceeds on", "defaults the screen proceeds on"))
+    look = ["the look is decided in the owner review"] if decided_later else []
     if why:
-        return "approve with follow-ups", "; ".join(why)
-    return "approve", "no open finding, no G4 finding, no default, every suite passed"
+        return "approve with follow-ups", "; ".join(why + look)
+    return "approve", "; ".join(["no open finding, no G4 finding, no default, every suite passed"] + look)
 
 
 # ---------------------------------------------------------------- the blocks
@@ -908,14 +961,18 @@ def block_parity(f: dict[str, Any]) -> list[str]:
     d = p["data"]
     counts = d.get("counts") if isinstance(d.get("counts"), dict) else {}
     same, differs, accepted, missing = (counts.get(k, 0) for k in ("same", "differs", "differs-approved", "missing"))
+    waiting = counts.get("differs-proposed", 0) if isinstance(counts.get("differs-proposed", 0), int) else 0
     body = [f"Verdict: {d.get('verdict') or 'none'}.", ""]
-    body += table(["Compared", "Same", "Differ", "Accepted", "Missing"], [[same + differs + accepted, same, differs, accepted, missing]])
+    body += table(["Compared", "Same", "Differ", "Accepted", "Missing"], [[same + differs + accepted + waiting, same, differs, accepted, missing]])
+    if waiting:
+        body += ["", f"Waiting for the owner review: {waiting} (counted in Compared, not in Differ or Accepted)."]
     fresh = d.get("freshInputs")
     if isinstance(fresh, dict) and ("counted" in fresh or "required" in fresh):
         body += ["", f"Fresh inputs: {fresh.get('counted', 0)} counted, {fresh.get('required', 0)} required."]
     for problem in d.get("problems") or []:
         body.append(f"- Problem: {one_line(problem)}")
-    odd = [f"- {c.get('state')}: {c.get('id')}" for c in d.get("cases") or [] if isinstance(c, dict) and c.get("state") not in (None, "same")]
+    odd = [f"- {c.get('state')}: {c.get('id')}" + (f" ({c['proposedDifference']})" if c.get("state") == "differs-proposed" and c.get("proposedDifference") else "")
+           for c in d.get("cases") or [] if isinstance(c, dict) and c.get("state") not in (None, "same")]
     if odd:
         body += [""] + capped(odd)
     return header(p["file"]) + body
@@ -928,14 +985,14 @@ def severity_line(counts: dict[str, int]) -> str:
 def block_acceptance(f: dict[str, Any]) -> list[str]:
     value, rule = recommend(f)
     review = f["review"]
-    inputs = [f"Code_Review/{f['screen']}.md", f"Test_Instruction/{f['screen']}.md", "Screens_Registry.md"]
+    inputs = [review_name(f), show(sp.artifact(f["docs"], f["screen"], f["key"], "tests"), f["docs"]), "Screens_Registry.md"]
     suites = f["results"]["suites"]
     inputs += [suites[n]["file"] for n in suite_order(suites)]
     if f["results"]["g4"]:
         inputs.append(f["results"]["g4"]["file"])
     body = [f"- **Recommendation**: {value} ({rule.replace('|', '/')})", "", "### Stage 5 review", ""]
     if review is None:
-        body.append(f"not measured: no Code_Review/{f['screen']}.md")
+        body.append(f"not measured: no {review_name(f)}")
     else:
         counts = {s: sum(1 for x in review["open"] if x["severity"] == s) for s in SEVERITIES}
         for s in sorted({x["severity"] for x in review["open"]} - set(SEVERITIES)):
@@ -956,18 +1013,21 @@ def block_acceptance(f: dict[str, Any]) -> list[str]:
     counts = g4_counts(f)
     body += ["", ("G4 findings: " + severity_line(counts) + ".") if counts is not None else f"G4: not measured: no g4.json in {f['where']}"]
     ui = f["ui"]
+    later = bool(ui) and ui.get("source") == "ui-states" and not ui["decision"]
+    which = "latest" if later else "accepted"
     body += ["", "### UI sign-off", "",
-             f"Round {ui['round'] or '-'}: {ui['decision'] or 'pending'} (by {ui['by'] or '-'})." if ui else "no round"]
+             (f"Round {ui['round'] or '-'}: recorded by the tester; the look is decided in the owner review." if later
+              else f"Round {ui['round'] or '-'}: {ui['decision'] or 'pending'} (by {ui['by'] or '-'}).") if ui else "no round"]
     if ui:
         base = ui.get("baselines") or {"state": "not measured", "why": "not read"}
         if base["state"] == "match":
-            body += ["", f"Committed baselines: the {many(base['checked'], 'state')} of the accepted round match what git HEAD holds."]
+            body += ["", f"Committed baselines: the {many(base['checked'], 'state')} of the {which} round match what git HEAD holds."]
         elif base["state"] == "mismatch":
-            body += ["", "Committed baselines differ from the accepted ones:", ""] + [f"- {d}" for d in base["differ"]]
+            body += ["", "Committed baselines differ from the latest round's:" if later else "Committed baselines differ from the accepted ones:", ""] + [f"- {d}" for d in base["differ"]]
         else:
             body += ["", f"Committed baselines: not measured: {base['why']}"]
     else:
-        body += ["", f"Committed baselines: not measured: no Test_Instruction/{f['key']}/ui-signoff.json"]
+        body += ["", f"Committed baselines: not measured: no {show(ui_path(f['docs'], f['screen'], f['key']), f['docs'])}"]
     body += ["", "### Decisions you accept with the screen", ""]
     d = f["decisions"]
     if d is None:
@@ -992,6 +1052,60 @@ RENDER = {"status": block_status, "files": block_files, "decisions": block_decis
 
 def generate(facts: dict[str, Any], names: tuple[str, ...]) -> dict[str, list[str]]:
     return {n: RENDER[n](facts) for n in names}
+
+
+# ---------------------------------------------------------------- the coding facts of a new-layout screen
+
+CODING_JSON = "coding.json"
+
+
+def coding_json_path(docs: Path, screen: str, key: str) -> Path:
+    return sp.artifact(docs, screen, key, "coding-facts") or sp.artifact(docs, screen, key, "evidence") / CODING_JSON
+
+
+def coding_json_read(path: Path) -> dict[str, Any] | None:
+    """The coding facts already written, or None when there is no file."""
+    if not path.is_file():
+        return None
+    data = read_json(path)
+    if not isinstance(data, dict):
+        raise Problem(f"{path.name} is not a JSON object")
+    return data
+
+
+def coding_facts(f: dict[str, Any]) -> dict[str, Any]:
+    """The facts the status, files and decisions blocks carry, as data. Same measurements, no prose."""
+    row, d = f["row"], f["decisions"]
+    changed, why = f["files"]
+    files = {"not_measured": why} if changed is None else {"base": f["base"], "changed": dict(sorted(changed.items()))}
+    if d is None:
+        decisions: dict[str, Any] = {"not_measured": "no --ak, the decision queue was not read"}
+    elif "error" in d:
+        decisions = {"not_measured": d["error"]}
+    else:
+        decisions = {"blocking": d["blocking"], "defaults": d["defaults"]}
+    return {"status": {"backend": row.get("status_be") or "-", "frontend": row.get("status_fe") or "-", "plugin": f["plugin"]},
+            "files": files, "decisions": decisions}
+
+
+def apply_coding(old: dict[str, Any] | None, wanted: dict[str, Any]) -> tuple[str | None, dict[str, str]]:
+    """The new text of coding.json (None when nothing changes) and the state of each block.
+
+    The plugin that wrote the status is a fact about the writing, as in the markdown block: it alone never makes it stale."""
+    data = dict(old or {})
+    state: dict[str, str] = {}
+    for name, value in wanted.items():
+        if old is None or name not in old:
+            state[name] = "missing"
+        else:
+            def facts(v: Any) -> Any:
+                return {k: x for k, x in v.items() if k != "plugin"} if name == "status" and isinstance(v, dict) else v
+            state[name] = "current" if facts(old[name]) == facts(value) else "stale"
+        if state[name] != "current":
+            data[name] = value
+    if all(s == "current" for s in state.values()):
+        return None, state
+    return json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n", state
 
 
 # ---------------------------------------------------------------- the files
@@ -1073,14 +1187,14 @@ def page(screen: str, body: list[str]) -> str:
     return "\n".join([f"# {screen} — Final Acceptance", "", *block_lines("acceptance", body), "", *PAGE_TAIL]) + "\n"
 
 
-def plan_not_refreshed(docs: Path, screen: str, row: dict[str, str]) -> tuple[int, str]:
+def plan_not_refreshed(docs: Path, screen: str, key: str, row: dict[str, str]) -> tuple[int, str]:
     """(mapping rows still `planned`, a one-line note) once the code they plan has been written.
 
     A decision made at Stage 4a or 4b (an accepted parity difference, a size the owner chose) is not
     in the plan unless someone puts it there, and the plan then reads as if nothing were built. The
     reviewer found it on a measured run, and it cost the run both its should-fix findings.
     """
-    path = docs / "Screen_plans" / f"{screen}.md"
+    path = sp.artifact(docs, screen, key, "contract")
     tracks = [row.get("status_be", ""), row.get("status_fe", "")]
     if not path.is_file() or not any(t in ("implemented", "verified") for t in tracks) \
             or any(t in ("partial", "blocked") for t in tracks):
@@ -1109,25 +1223,32 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     planned: list[tuple[str, Path, str | None, dict[str, list[str]]]] = []
     optional = {"parity"} if facts["results"]["parity"] is None else set()
     notes: list[str] = []
-    for which, folder, names in RECORDS:
-        if which not in only:
-            continue
-        path = docs / folder / f"{screen}.md"
-        text = read_text(path) if path.is_file() else None
-        planned.append((which, path, text, generate(facts, names)))
     outcome: list[dict[str, str]] = []
     writes: list[tuple[Path, str]] = []
+    for which, kind, names in RECORDS:
+        if which not in only:
+            continue
+        path = sp.artifact(docs, screen, facts["key"], kind)
+        if path is None:   # no coding record in the new layout: its facts are JSON in the evidence folder
+            path = coding_json_path(docs, screen, facts["key"])
+            new, state = apply_coding(coding_json_read(path), coding_facts(facts))
+            outcome += [{"file": show(path, docs), "block": n, "state": s} for n, s in state.items()]
+            if new is not None:
+                writes.append((path, new))
+            continue
+        text = read_text(path) if path.is_file() else None
+        planned.append((which, path, text, generate(facts, names)))
     for which, path, text, wanted in planned:
         rel = show(path, docs)
         if text is None:
-            review = docs / "Code_Review" / f"{screen}.md"
-            if which == "accept" and args.write and review.is_file():
+            review = sp.artifact(docs, screen, facts["key"], "code-review")
+            if which == "accept" and args.write and review is not None and review.is_file():
                 writes.append((path, page(screen, wanted["acceptance"])))
                 outcome.append({"file": rel, "block": "acceptance", "state": "created"})
             else:
                 outcome.append({"file": rel, "block": "*", "state": "absent"})
                 if which == "accept" and args.write:
-                    notes.append(f"{rel} not created: no Code_Review/{screen}.md")
+                    notes.append(f"{rel} not created: no {review_name(facts)}")
             continue
         new, state = apply(text, wanted, optional, rel)
         outcome += [{"file": rel, "block": n, "state": s} for n, s in state.items()]
@@ -1139,7 +1260,7 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             path.write_bytes(text.encode("utf-8"))
         names = {"stale": "rewritten", "missing": "inserted"}
         outcome = [dict(o, state=names.get(o["state"], o["state"])) for o in outcome]
-    plan_rows, plan_note = plan_not_refreshed(docs, screen, facts["row"])
+    plan_rows, plan_note = plan_not_refreshed(docs, screen, facts["key"], facts["row"])
     if plan_note:
         notes.append(plan_note)
     summary = summarise(facts, outcome, notes, args)
@@ -1193,7 +1314,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--docs", "--docs-dir", dest="docs", required=True, type=Path, help="the project's docs folder")
     ap.add_argument("--screen", required=True, help="the `screen` value of the registry, verbatim")
-    ap.add_argument("--results", type=Path, help="the screen's results (default Test_Instruction/<screen_key>/, else Test_Instruction/check/)")
+    ap.add_argument("--results", type=Path, help="the screen's results (default its evidence folder: screens/<screen_key>/evidence/, or Test_Instruction/<screen_key>/, then Test_Instruction/check/, in the old layout)")
     ap.add_argument("--repo", type=Path, help="the git repository (default: the one holding --docs)")
     ap.add_argument("--base", help="the revision the files block compares against: REV...HEAD plus the working tree")
     ap.add_argument("--ak", "--queue", dest="ak", type=Path, help="the extraction's register folder, for the decision queue")

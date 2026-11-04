@@ -50,7 +50,7 @@ One screen owns one directory under `{{FE_PAGE_DIR}}`. Shared pieces move up onl
 ## 2. Routing
 
 - All screens mount under `{{FE_ROUTE_BASE}}`.
-- The route path for a screen comes from the screen plan's frontend contract, not invented at coding time.
+- The route path for a screen comes from the contract's frontend contract, not invented at coding time.
 - A screen reachable only from a parent screen is still a real route; deep-linking to it must work, because operators bookmark screens.
 
 <!-- /card -->
@@ -60,7 +60,7 @@ One screen owns one directory under `{{FE_PAGE_DIR}}`. Shared pieces move up onl
 **Components never call HTTP directly.** Every request goes through a typed module in `{{FE_API_DIR}}`.
 
 - One module per backend resource, exporting one function per endpoint.
-- Request and response types live in `{{FE_TYPES_DIR}}` and **mirror the backend contract** in the screen plan. If the backend returns `snake_case`, the type declares `snake_case` — do not silently rename fields in the client, because a renamed field breaks the traceability chain from legacy column to rendered cell.
+- Request and response types live in `{{FE_TYPES_DIR}}` and **mirror the backend contract** in the contract. If the backend returns `snake_case`, the type declares `snake_case` — do not silently rename fields in the client, because a renamed field breaks the traceability chain from legacy column to rendered cell.
 - Every function's return type is explicit. No `any` at the boundary; parse or narrow instead.
 - Error shape follows the backend's standard error payload. Do not invent a second error format on the client.
 - **A shared interceptor never turns a failure into a value.** One that resolves a 500 or a network error with `undefined` (or an empty object) makes every call site read "no data" where it should read "failed", and a screen then shows its empty state over an outage. The failure reaches the caller as an error: let the interceptor reject, or have the API function check the status and throw its own. A browser case that answers the screen's request with a 500 must end in the error state.
@@ -75,7 +75,7 @@ Use `{{FE_QUERY_LIB}}` for all server data.
 - **Query keys** are stable arrays that include every parameter affecting the result: `['orderInquiry', { storeCode, dateFrom, dateTo, cursor }]`. A key missing a filter causes stale data to be served after the user changes that filter — a defect that looks like a backend bug.
 - **Never hand-roll caching** with a store or a `useEffect`. Cache invalidation belongs to the query library.
 - **Mutations invalidate explicitly.** After a create, update, or delete, invalidate the affected query keys. If the legacy screen refreshed its grid after saving, the modern screen must too — that refresh is observable behavior, not an implementation detail.
-- **Cursor pagination** (see `{{BACKEND_RULES_DOC}}`) has no total count and no page numbers. The UI therefore offers next and previous, or infinite scroll — never a numbered pager. If the legacy screen showed a record count, that requirement belongs in the screen plan as a gap to resolve, not as a client-side count of the current page.
+- **Cursor pagination** (see `{{BACKEND_RULES_DOC}}`) has no total count and no page numbers. The UI therefore offers next and previous, or infinite scroll — never a numbered pager. If the legacy screen showed a record count, that requirement belongs in the contract as a gap to resolve, not as a client-side count of the current page.
 
 <!-- /card -->
 <!-- card: s3b s5 -->
@@ -99,7 +99,7 @@ Copying server data into a store is the most common source of screens that displ
 
 Use `{{FE_FORM_LIB}}`.
 
-- The validation schema mirrors the backend's validation rules and the legacy field rules recorded in the screen plan.
+- The validation schema mirrors the backend's validation rules and the legacy field rules recorded in the contract.
 - **Client validation never replaces server validation.** It exists to give fast feedback. The server remains authoritative, and the client must render server-side field errors returned by the API.
 - Required-field marking, input masks, and maximum lengths come from the legacy field properties captured during evidence extraction — not from a developer's assumption about what looks reasonable.
 - Numeric fields that represent money or quantity use a decimal-safe representation end to end. Do not let a value pass through a JavaScript number where precision matters; keep it as a string in the payload if the backend expects a string.
@@ -108,22 +108,22 @@ Use `{{FE_FORM_LIB}}`.
 <!-- card: s2 s3b s4b s5 -->
 ## 7. Legacy UI Parity
 
-This is the section that decides whether operators accept the new screen. Access forms carry behavior that is invisible in a screenshot and easy to drop. Each item below is either **preserved** or **an accepted difference recorded in the screen plan** — never silently changed.
+This is the section that decides whether operators accept the new screen. Access forms carry behavior that is invisible in a screenshot and easy to drop. Each item below is either **preserved** or **a difference recorded as a decision and cited in the contract** — never silently changed.
 
 | Legacy Access behavior | Why it matters | Modern handling |
 |---|---|---|
-| **Enter moves to the next control** | Access default. Operators type entire records without touching the mouse. Web default submits the form instead | Decide explicitly. If preserved, implement key handling per the screen plan; if changed, record it as an accepted difference — this one generates complaints |
+| **Enter moves to the next control** | Access default. Operators type entire records without touching the mouse. Web default submits the form instead | Decide explicitly. If preserved, implement key handling per the contract; if changed, record it as a decision of kind `difference` — this one generates complaints |
 | **Explicit tab order** | Data-entry speed depends on it; the visual order and the tab order often differ | Reproduce the recorded tab order; do not rely on DOM order alone |
-| **Default focus on open** | The first field is often not the first control | Set focus per the screen plan |
+| **Default focus on open** | The first field is often not the first control | Set focus per the contract |
 | **Locked versus Disabled** | Access distinguishes them: locked is readable and copyable, disabled is greyed out and skipped in tab order | Do not collapse both into `disabled`; a locked field stays focusable and selectable |
 | **Default values on a new record** | Business rules hide here (today's date, current user's store, a status code) | Implement from the recorded field defaults, not from what seems sensible |
 | **Combo box limit-to-list** | Rejects values outside the list; the message text is part of the behavior | Match the constraint and the message |
-| **Record navigation and record counter** | Bound forms show position within a result set | Reproduce only if the screen plan says operators used it; otherwise record the difference |
+| **Record navigation and record counter** | Bound forms show position within a result set | Reproduce only if the contract says operators used it; otherwise record the difference as a decision of kind `difference` |
 | **Continuous or datasheet view** | A repeating row grid where each row is fully editable | Implies an editable grid, not a read-only table with an edit modal — choosing a modal is a behavior change |
 | **Dirty-record warning on navigate away** | Prevents silent loss of typed data | Implement an unsaved-changes guard |
 | **Message box text** | Operators recognize and act on exact wording; support scripts quote it | Preserve the text through `{{I18N_LIB}}`; a reworded message is a behavior change |
 | **Print preview** | Access opened a preview window before printing | Decide between an in-browser preview and a direct download, and record the choice |
-| **Keyboard shortcuts and function keys** | Legacy screens often bind F-keys to actions | Reproduce what the screen plan lists; note any browser conflict as a gap |
+| **Keyboard shortcuts and function keys** | Legacy screens often bind F-keys to actions | Reproduce what the contract lists; note any browser conflict as a gap |
 
 If any of these is unclear from the evidence, it is an open question for Stage 2, not a decision to make while coding.
 
@@ -142,7 +142,7 @@ For screens whose purpose is a report, export, or print:
 <!-- card: s2 s3b s4b s5 -->
 ## 9. Tables And Grids
 
-- Column order, headers, and alignment follow the legacy output or form layout recorded in the screen plan.
+- Column order, headers, and alignment follow the legacy output or form layout recorded in the contract.
 - Totals and subtotals appear where the legacy screen placed them. Moving a total row from bottom to top is a behavior change.
 - Sorting: only where the legacy screen allowed it. Adding sortable columns everywhere sounds like an improvement and quietly diverges from a report whose row order is part of its meaning.
 - Number, date, and currency formatting comes from the legacy display format, not the browser locale default.
@@ -158,7 +158,7 @@ Every screen that loads data implements all four, explicitly:
 3. **Error** — renders the server's message where one is supplied, with a retry affordance. Never swallow an error into an empty state; that turns a backend fault into a silent wrong answer.
 4. **Refreshing** — a reload of data already on screen: a page change, a page-size change, a filter applied again, a refetch on re-entry. The rows shown stay until the new ones arrive, the region is marked busy (`aria-busy`, dimmed), and the loading state does **not** replace it. Replacing it makes the table flicker on every page change and loses the user's place.
 
-The usual cause of a flickering table is a hook that treats every fetch as a first load: it empties the rows and reports loading whenever a request is in flight. With `{{FE_QUERY_LIB}}` keep the previous result while the next one loads (TanStack Query: `placeholderData: keepPreviousData`), report loading only while nothing has arrived yet (`isPending`), and derive refreshing from a fetch in flight over data already shown (`isFetching && !isPending`). Decide what a data-dependent action (print, export) does while refreshing, and say it in the screen plan.
+The usual cause of a flickering table is a hook that treats every fetch as a first load: it empties the rows and reports loading whenever a request is in flight. With `{{FE_QUERY_LIB}}` keep the previous result while the next one loads (TanStack Query: `placeholderData: keepPreviousData`), report loading only while nothing has arrived yet (`isPending`), and derive refreshing from a fetch in flight over data already shown (`isFetching && !isPending`). Decide what a data-dependent action (print, export) does while refreshing, and say it in the contract.
 
 The most common defects at G3 UI are a missing empty state on a search screen and a list that flickers on page change.
 
@@ -196,7 +196,7 @@ Before closing Stage 3b:
 
 - `{{FE_LINT_CMD}}` passes on touched files.
 - Type checking passes; no new `any` at an API boundary.
-- Every control listed in the screen plan's control inventory has a component, and every planned interaction has a handler — this is what G3's UI sub-check verifies.
+- Every control listed in the contract's control inventory has a component, and every planned interaction has a handler — this is what G3's UI sub-check verifies.
 
 <!-- /card -->
 <!-- card: s3b s5 -->
@@ -232,9 +232,9 @@ exist that a real pattern, not a guess, can be written down.
 
 A written pattern document says what to do; a reference screen shows what it looks like when done, including the parts nobody wrote down. Prose cannot convey how the pieces are wired, and a new screen built only from principles reliably diverges in small ways that each look reasonable and together make the codebase inconsistent.
 
-Take from it: file layout, where the screen-private hook sits and what it returns, how the form or table is split between container and presentation, how loading, empty and error states are rendered, and how messages are organized. Deviate only where this screen genuinely differs, and say so in `Coding_Records/{screen}.md` — an undocumented deviation reads as an accident to the reviewer.
+Take from it: file layout, where the screen-private hook sits and what it returns, how the form or table is split between container and presentation, how loading, empty and error states are rendered, and how messages are organized. Deviate only where this screen genuinely differs, and record it as a decision (`adr.py record --kind deviation`, `MASTER_WORKFLOW.md` §No Owner Question During A Stage): an undocumented deviation reads as an accident to the reviewer.
 
-If `{{FE_REFERENCE_SCREEN}}` is `n/a`, no screen has been reviewed yet. Say so in the coding record; the screen you are building becomes the reference and is worth extra care for that reason. Stage 5 offers to name it once it approves.
+If `{{FE_REFERENCE_SCREEN}}` is `n/a`, no screen has been reviewed yet. Say so in your handoff; the screen you are building becomes the reference and is worth extra care for that reason. Stage 5 offers to name it once it approves.
 
 <!-- /card -->
 <!-- card: s3b s4b s5 -->
@@ -248,12 +248,12 @@ This applies to running scripts too, not just installing. If a command in this d
 <!-- card: s3b s5 -->
 ## 16. What This File Is Not
 
-- Not the backend contract — that is the screen plan §3 and `{{BACKEND_RULES_DOC}}`.
+- Not the backend contract — that is the screen's contract (`screens/{screen_key}/contract.md`) §3 and `{{BACKEND_RULES_DOC}}`.
 - Not the workflow — that is `MASTER_WORKFLOW.md`.
-- Not the test specification — that is `Test_Instruction/README.md` §Frontend, executed at Stage 4b.
+- Not the test specification — that is the screen's tests (`screens/{screen_key}/tests.md`) §Frontend, written and run at Stage 4b.
 - Not the frontend test method — that is `FRONTEND_TESTING.md`.
 - Not language-level style (naming, types, formatting) — that is `{{CONVENTIONS_DOC}}`.
 - Not the project's concrete component patterns — see §15.
 
-Where this file conflicts with `{{CONVENTIONS_DOC}}` on a frontend-specific matter, this file wins. Where it conflicts with the screen plan on observable behavior, the screen plan wins — and if the screen plan looks wrong, that is a Stage 2 correction, not a coding-time improvisation.
+Where this file conflicts with `{{CONVENTIONS_DOC}}` on a frontend-specific matter, this file wins. Where it conflicts with the contract on observable behavior, the contract wins — and if the contract looks wrong, that is a Stage 2 correction, not a coding-time improvisation.
 <!-- /card -->

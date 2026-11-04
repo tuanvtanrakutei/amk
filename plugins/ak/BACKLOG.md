@@ -14,6 +14,15 @@ that it should now work.
 
 ### A141 - a simple list screen took 77 minutes, and most of it was waiting on a sequence that need not be one
 
+**Done 2026-11-04 in part** (#165):
+- items 1, 3, 4, 6 and 7, and item 2 as a manual rule;
+- item 5 through A140;
+- item 8 through A137.
+
+Not yet measured on a screen run. A further cost found while doing it: each stage card is 85-176 KB, the
+review card alone 60% of the manuals, and an agent carries its card for its whole run. Cutting the cards is
+the next lever.
+
 **Measured 2026-11-02 on a live project's fourth list screen** (no join, no print, the twin of a verified
 one), on 2.30.1. The run took 77 minutes and 1.19M agent tokens (1.46M as reported, because one resumed
 agent counted its context again). Of the 77 minutes, 55 were agent time, run strictly one after another:
@@ -69,7 +78,14 @@ when a twin list screen meets the target.
 
 ### A140 - one folder per screen, four artifacts named for what they do; stale prose was the costliest gap
 
-**Decided with the user 2026-11-02; not started.** Principle: facts are generated, decisions are
+**Done 2026-11-04** (`screen_paths.py`, scripts, hooks, manuals, templates, cards, agents, skills). Every
+script and hook resolves a screen's files through `screen_paths.artifact()`, which reads the new layout first
+and the stage folders second. A new screen always gets `screens/<key>/`. The coding facts are
+`evidence/coding.json` (kind `coding-facts`). `template_sync.py` picks the README set by layout.
+`validate_docs.py` accepts either layout. Not done: the generated case list of `tests.md` (it keeps a
+hand-written coverage map with generated statuses), and `migrate_screen_layout.py`.
+
+**Decided with the user 2026-11-02.** Principle: facts are generated, decisions are
 registered, and prose is written only where there is reasoning. On two measured runs the costliest gaps
 were stale prose: after a decision, a parent corrected 7 places by hand and the reviewer still found 3
 more. Every prose status line is one more thing to refresh, and one more thing an agent reads.
@@ -138,7 +154,14 @@ A133 designed it) moves an archive when a project wants one layout.
 
 ### A139 - a screen run measured the legacy differently from the extraction, and the extraction was never told
 
-**Found 2026-11-02 comparing a live project's docs folder with its extraction output; not started.** There
+**Done 2026-11-04** (`errata.py`: `record`, `list`, `apply`, `check`, `pending`). `apply` writes two patch
+kinds through the registers' own writer, with a backup: `evidence-add` (schema-checked) and
+`question-close`. Then it runs `$ak facts` and `$ak conformance`. Two kinds stay with a person, because no
+register holds them safely: `decision-note` (the decision queue is regenerated from the registers) and
+`runtime-fidelity` (a capture overwrites the file whole). Not done: the batched prose rewrite is a manual
+step.
+
+**Found 2026-11-02 comparing a live project's docs folder with its extraction output.** There
 was almost no copied text between the two: at most 1.6% of a document's eight-word runs. The problem was a
 contradiction instead.
 
@@ -198,7 +221,10 @@ than a snapshot of what was believed before any screen was built.
 
 ### A138 - the tables a script parses are markdown, and every parse is a guess at their shape
 
-**Proposed 2026-11-02 with the user; not started.** Measured on a live project's docs folder: the test
+**Decision register done 2026-11-04** (`adr.py record`, `answer`, `load_register`, `register_for_screen`;
+`index` and `check` read `decisions/register.json`). **Not done:** the three tables as JSON.
+
+**Proposed 2026-11-02 with the user.** Measured on a live project's docs folder: the test
 evidence is already JSON (270 files: results, canaries, parity cases, the sign-off record), and the
 markdown is about 340 KB, nearly all of it read by agents, not people. Three files are tables a script
 parses with regular expressions: `Screens_Registry.md`, `Known_Issues.md` (with its archive) and
@@ -248,7 +274,17 @@ writes the JSON from an existing project's markdown, and both formats readable f
 
 ### A137 - the owner was asked six times during one screen, and answered one of them without looking
 
-**Decided with the user 2026-11-02; not started.** On the run A136 describes, the owner was asked six
+**Done 2026-11-04** (`owner_review.py write`, `read` and `check`, the manuals, and `review_queue.py`'s
+`owner review` kind).
+- A parity difference waiting for the owner is `proposedDifference`: the case state is
+  `differs-proposed`, the verdict `PARITY PENDING`, and G4 reports a MEDIUM naming the decision.
+- `read` sets `approvedDifference` when the owner accepts the decision.
+- `screen_record.py` no longer wants a UI round decision for a `ui-states.json` round. It checks the
+  committed baselines against the latest round.
+- `collect_batch.py` lists the records a group returns. The steps after a group are `5` and
+  `owner_review`.
+
+**Decided with the user 2026-11-02.** On the run A136 describes, the owner was asked six
 question sets while the screen was being built: the look and business questions before 3b, the parity
 differences at 4a (two more rounds to explain the first), a print size at 4b, the UI sign-off, and the
 acceptance. The sign-off was answered `accepted` without the sheet being opened. The acceptance page

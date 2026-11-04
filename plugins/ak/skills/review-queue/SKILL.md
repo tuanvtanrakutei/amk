@@ -1,6 +1,6 @@
 ---
 name: review-queue
-description: "Write the project's review queue - one page of everything that waits on a person: open decisions, unacknowledged errata, plan rows nobody decided, unsigned manual tests, screens waiting for acceptance, issue rows that need a decision, asks of other teams not yet delivered, with due dates. Writes docs/Review_Queue.md and docs/review_queue.json and nothing else. Trigger when the user or an owner asks what needs them, what is waiting on a person, what to decide today, or wants the queue refreshed. Examples: \"/ak:review-queue\", \"what is waiting on me\", \"what needs a decision today\", \"refresh the review queue\"."
+description: "Write the project's review queue - one page of everything that waits on a person: open decisions, unacknowledged errata, plan rows nobody decided, unsigned manual tests, issue rows that need a decision, asks of other teams not yet delivered, with due dates. Writes docs/Review_Queue.md and docs/review_queue.json and nothing else. Trigger when the user or an owner asks what needs them, what is waiting on a person, what to decide today, or wants the queue refreshed. Examples: \"/ak:review-queue\", \"what is waiting on me\", \"what needs a decision today\", \"refresh the review queue\"."
 ---
 
 # Review Queue
@@ -36,11 +36,10 @@ nothing. Exit 2 means it could not run.
 | Kind | Source | Waits while |
 |---|---|---|
 | decision | `{APP}_DecisionQueue.json` (`$ak decisions`) | an item is blocking, proceeding on a default, waiting behind another, or answered by the customer and not recorded |
-| decision | `Coding_Records/{screen}.md` 7.1 Pending Answers | a row is not `answered` |
 | erratum | `{APP}_Errata.json` | an entry has no `acknowledged_by` |
-| plan approval | `Screen_plans/{screen}.md` §5 `open-decision`, §6 `open` | the row cites no decision-queue item |
-| test sign-off | `Test_Instruction/{screen}.md` §4.4 Tier 3 | `Verified by` is empty |
-| review | `Final_Acceptance/{screen}.md` | User decision is `pending` |
+| plan approval | the screen's contract (`screens/{screen_key}/contract.md`) §5 `open-decision`, §6 `open` | the row cites no decision-queue item |
+| test sign-off | the screen's tests (`screens/{screen_key}/tests.md`) Tier 3 rows | `Verified by` is empty |
+| review | a screen verified before the one-folder layout: its acceptance page | User decision is `pending` |
 | issue | `Known_Issues.md` Active Log | `open` and `business` or `legacy-bug`, or `traceability` `open (HIGH)`, and not a pointer to a queue item |
 | issue | `Screens_Registry.md` | a track is `blocked` and nothing above names the screen |
 | external | `External_Dependencies.md` | a row's State is not `done`: an ask of another team or system |
@@ -53,7 +52,6 @@ not listed: the owner cannot act on them.
 From the source's own severity or blocking flag:
 
 - decision from the queue: high with no default or a HIGH severity, medium for MEDIUM, low otherwise;
-- pending answer in a coding record: high, because the track is blocked;
 - erratum: its severity, medium when it has none;
 - plan approval and test sign-off: medium;
 - review: high unless the recommendation is approve or approve with follow-ups;
@@ -72,6 +70,16 @@ its own: a `to-send` row with a `Due` is overdue after it, with no start date. A
 deadline needs a start; with neither, there is no due. The JSON
 carries only the two dates; the page's Status column says `overdue` or `due YYYY-MM-DD`,
 counted as of `--as-of`.
+
+The script reads each screen's files through `screen_paths.py`, so a screen verified before the
+one-folder layout is read where its files are; such a screen may still show a pending answer in its
+old coding record.
+
+What it does not list yet: a screen waiting for its owner review after Stage 5. That page is
+answered in place, and the screen waits while `owner-review.json` beside it holds no `final`;
+`owner_review.py check --docs <docs> --screen <screen>` says whether the page exists and is current,
+and `/ak:screen-status` shows the wait. Neither are the decisions a stage recorded as `default` in
+`decisions/register.json`: the owner answers them on the screen's owner review, not here.
 
 ## Report
 

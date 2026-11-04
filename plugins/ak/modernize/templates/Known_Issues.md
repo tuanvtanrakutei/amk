@@ -2,16 +2,19 @@
 
 > **Template.** Copy to `{{DOCS_DIR}}/Known_Issues.md`.
 
-The cross-screen log. Issues belonging to one screen live in that screen's own artifact; this file holds what spans several screens, the system as a whole, or must outlive a single change.
+The project's issue log: every bug and every task left to do, whether it belongs to one screen or spans several. A screen keeps no bug file or deferred-items list of its own, so an issue has one home and one number. Decisions and legacy facts are not issues: a choice for the new system is a decision (`decisions/register.json`), and a measured fact about the legacy that corrects the extraction is an erratum (`errata.json`).
 
 ## What Goes Where
 
 | Issue | Home |
 |---|---|
-| Legacy defect affecting one screen | `Coding_Records/{screen}.md` §Discovered during coding |
-| Business rule unclear for one screen | The extraction's decision queue when it raised it (a question, or a risk's disposition); otherwise a `business` row here. Either way the screen plan's gap matrix cites it |
-| Design ambiguity for one screen | `Screen_plans/{screen}.md` gap matrix |
-| Review finding on one screen | `Code_Review/{screen}.md` findings |
+| Defect found in one screen, at any stage | **here**, `Affects` naming the screen |
+| Item deferred while coding a screen | **here**, with the trigger that reopens it |
+| Business rule unclear for one screen | The extraction's decision queue when it raised it (a question, or a risk's disposition); a default the stage applied is a decision in `decisions/register.json`; a question with no safe default is a `business` row here. The contract's gap matrix cites the id |
+| A difference from the legacy, accepted or proposed | `decisions/register.json`, kind `difference` — not here |
+| A deviation from the screen's contract | `decisions/register.json`, kind `deviation` — not here |
+| A legacy fact that contradicts the extraction | `errata.json` — not here |
+| Review finding on one screen | The screen's code review (`screens/{screen_key}/code-review.md`) findings; a follow-up the review defers comes here |
 | **Legacy defect pattern repeating across screens** | **here** |
 | **Tooling or infrastructure issue affecting several modules** | **here** |
 | **Decision that changes a system-wide rule** | **here** |
@@ -89,13 +92,14 @@ Tied to pipeline events, not to whim.
 | Trigger | What happens here |
 |---|---|
 | Gate G1, G2, G3, or G4 finds a gap | New `traceability` row with a severity suffix |
-| Coding stage end | New rows for blocking questions, and promotion of cross-screen findings |
+| Coding stage end | New rows for blocking questions, deferred items and defects found while coding |
+| Test stage end | New rows for defects the tests found that are not fixed in this run |
 | Review verdict | New rows for systemic follow-ups; closure of rows this change resolved |
 | Pipeline abort from a cross-screen cause | New `environment`, `data`, or `tech-stack` row |
 | User assigns an owner | Status `open` → `in_progress`, owner filled |
 | User defers or declines | Status → `deferred` or `wont_fix`, with a reason |
 
-Forbidden: adding a row that describes a single-screen issue; closing a row without naming what resolved it; two agents writing this file at once — the parent agent queues those writes.
+Forbidden: adding a row for a decision or an erratum (each has its own register); closing a row without naming what resolved it; two agents writing this file at once — stage agents return intended rows and the parent agent writes them.
 
 ## How Agents Use This File
 
@@ -108,7 +112,7 @@ This is what stops the same legacy defect being rediscovered and re-argued on ev
 The log grows. When it passes roughly 150 rows or becomes slow to search:
 
 1. Move rows that are `resolved` or `wont_fix` with a close date older than 90 days into `Known_Issues_Archive.md`.
-2. **Keep the original row numbers.** Cross-references in old changes and coding records must still resolve.
+2. **Keep the original row numbers.** Cross-references in old changes, reviews and code comments must still resolve.
 3. Never archive `open`, `in_progress`, or `deferred` rows regardless of age. A deferred row is tracking work that has not happened, so it belongs in the active log until it does.
 4. Archive in its own change, not bundled with screen work, and note the row range moved.
 
@@ -119,4 +123,5 @@ The log grows. When it passes roughly 150 rows or becomes slow to search:
 | `MASTER_WORKFLOW.md` | Reads this log at pre-flight; defines the gates that write to it |
 | `TRACEBACK_GATES.md` | Severity semantics for `traceability` rows |
 | `Screens_Registry.md` | Source of the screen and module identifiers used in rows |
-| `Coding_Records/{screen}.md`, `Code_Review/{screen}.md` | Promote cross-screen findings here |
+| `decisions/register.json`, `errata.json` | Where decisions and legacy facts go instead of here |
+| `screens/{screen_key}/code-review.md` | Reads the screen's open rows; returns the rows to open or close at update gate 3 |

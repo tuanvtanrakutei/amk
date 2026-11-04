@@ -191,7 +191,7 @@ def test_a_missing_case_is_not_approved_away(tmp_path):
 def test_one_failing_case_fails_the_run(tmp_path):
     files = {**pair("P01", b"a", b"a"), **pair("P02", b"a", b"b")}
     code, pack, _ = run(tmp_path, [case("P01"), case("P02")], files)
-    assert code == 1 and pack["counts"] == {"same": 1, "differs": 1, "differs-approved": 0, "missing": 0}
+    assert code == 1 and pack["counts"] == {"same": 1, "differs": 1, "differs-approved": 0, "differs-proposed": 0, "missing": 0}
 
 
 def test_duplicate_or_missing_ids_are_refused(tmp_path):
@@ -316,4 +316,43 @@ def test_the_requirement_is_off_unless_asked_for(tmp_path):
 ])
 def test_a_malformed_fresh_case_is_refused(tmp_path, extra):
     code, pack, _ = run(tmp_path, [case(**extra)], pair("P01", b"a", b"a"))
+    assert code == 2 and pack is None
+
+
+def test_a_proposed_difference_is_pending_not_a_pass_and_not_a_failure(tmp_path):
+    cases = [case(proposedDifference="D-xx-3"), case("P02")]
+    code, pack, _ = run(tmp_path, cases, {**pair("P01", b"1", b"2"), **pair("P02", b"x", b"x")})
+    assert state(pack) == "differs-proposed" and pack["cases"][0]["proposedDifference"] == "D-xx-3"
+    assert pack["verdict"] == "PARITY PENDING" and pack["problems"] == []
+    assert pack["counts"]["differs-proposed"] == 1 and pack["counts"]["differs"] == 0
+    assert code == 1
+
+
+def test_a_pending_verdict_gives_way_to_a_real_failure(tmp_path):
+    cases = [case(proposedDifference="D-xx-3"), case("P02")]
+    code, pack, _ = run(tmp_path, cases, {**pair("P01", b"1", b"2"), **pair("P02", b"x", b"y")})
+    assert pack["verdict"] == "NO PARITY" and state(pack, "P02") == "differs"
+
+
+def test_pending_with_an_approved_case_and_an_approval_wins_over_a_proposal(tmp_path):
+    cases = [case(proposedDifference="D-xx-3", approvedDifference="D-xx-3: accepted by Ana, 2026-01-02"),
+             case("P02", proposedDifference="D-xx-4")]
+    files = {**pair("P01", b"1", b"2"), **pair("P02", b"1", b"2")}
+    _, pack, _ = run(tmp_path, cases, files)
+    assert state(pack) == "differs-approved" and state(pack, "P02") == "differs-proposed"
+    assert pack["verdict"] == "PARITY PENDING"
+
+
+def test_a_proposal_does_not_hide_a_missing_file(tmp_path):
+    _, pack, _ = run(tmp_path, [case(proposedDifference="D-xx-3")], {"P01.old": b"x"})
+    assert state(pack) == "missing" and pack["verdict"] == "NO PARITY"
+
+
+def test_a_same_case_ignores_its_proposal(tmp_path):
+    _, pack, _ = run(tmp_path, [case(proposedDifference="D-xx-3")], pair("P01", b"a", b"a"))
+    assert state(pack) == "same" and pack["verdict"] == "PARITY"
+
+
+def test_a_blank_proposal_is_refused(tmp_path):
+    code, pack, _ = run(tmp_path, [case(proposedDifference=" ")], pair("P01", b"1", b"2"))
     assert code == 2 and pack is None

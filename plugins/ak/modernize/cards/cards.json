@@ -1,9 +1,8 @@
 {
   "version": 1,
   "part_bytes": 55000,
-  "sources": ["templates/Screen_plans_README.md", "templates/Coding_Records_README.md",
-              "templates/Test_Instruction_README.md", "templates/Code_Review_README.md",
-              "templates/Final_Acceptance_README.md", "templates/Bug_Reports_README.md",
+  "sources": ["templates/screen_contract.md", "templates/screen_tests.md",
+              "templates/screen_code_review.md", "templates/screen_owner_review.md",
               "MASTER_WORKFLOW.md", "TRACEBACK_GATES.md", "LEGACY_EVIDENCE.md", "CONVENTIONS.md",
               "BACKEND_CODING.md", "BACKEND_TESTING.md", "FRONTEND_CODING.md", "FRONTEND_TESTING.md",
               "PHASE_OUTPUT_GUIDE.md"],
@@ -14,7 +13,6 @@
     "test-be": {"stages": ["s4a"]},
     "test-fe": {"stages": ["s4b"]},
     "review":  {"stages": ["s5"]},
-    "accept":  {"stages": ["s6"]},
     "parent":  {"stages": ["pre", "orch"]}
   }
 }

@@ -2,7 +2,7 @@
 """Check, and propose, the rule ids of a screen the extraction's register holds no rule for.
 
     python3 screen_rule_ids.py --registry Screens_Registry.md --screen <name>
-        [--plan Screen_plans/<screen>.md] [--ak <register dir>] [--prefix LOC] [--strict] [--json]
+        [--plan <the screen's plan>] [--ak <register dir>] [--prefix LOC] [--strict] [--json]
 
 Rules get their ids from the extraction when it found them: a register entry `BR-ORD-01`. A screen
 the extraction never traced, or one it traced without finding a rule, still has rules, and they
@@ -279,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--registry", required=True, type=Path, help="Screens_Registry.md")
     ap.add_argument("--screen", required=True, help="the `screen` value of the registry, verbatim")
-    ap.add_argument("--plan", type=Path, help="Screen_plans/<screen>.md: also check its mapping rows")
+    ap.add_argument("--plan", type=Path, help="the screen's plan (Screen_plans/<screen>.md, or screens/<key>/contract.md): also check its mapping rows")
     ap.add_argument("--ak", "--queue", dest="ak", type=Path,
                     help="the extraction's register folder, to tell register ids from minted ones; default: "
                     "AK_RUN_DIR from the environment, else from PROJECT_CONFIG.md beside the registry")

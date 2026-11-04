@@ -4,6 +4,10 @@
     python3 adr.py new    --docs DIR --title "..." [--from-item ID --ak DIR] [--screens A,B] [--evidence X,Y]
     python3 adr.py decide --docs DIR --adr ADR-NNN --status accepted|rejected|superseded --by NAME
                           [--date YYYY-MM-DD] [--note TEXT] [--by-adr ADR-MMM]
+    python3 adr.py record --docs DIR --id D-... --question ... --answer ... --kind default|difference|deviation|design
+                          --screens KEY,KEY|all [--evidence X,Y] [--rests-on X,Y] [--if-wrong T] [--cost T]
+                          [--adr ADR-NNN] [--state default|proposed]
+    python3 adr.py answer --docs DIR --id D-... --by NAME [--date YYYY-MM-DD] (--accept | --change TEXT) [--note TEXT]
     python3 adr.py index  --docs DIR [--check]
     python3 adr.py check  --docs DIR [--ak DIR] [--json]
 
@@ -31,12 +35,28 @@ The file is authored and committed; the header is the only part a program reads:
           written under `## Decision`: the owner's words, quoted by whoever records them. This script
           never makes up the decision text. `--status superseded` needs `--by-adr`, the newer ADR,
           which must exist.
-  index   writes `decisions/README.md` (generated, `Audience: person`): one table. `--check` writes
-          nothing and exits 1 when the file is missing or stale.
+  record  adds an entry to `decisions/register.json` (below), state `default` unless `--state proposed`.
+          Refuses (exit 1) an id already there. It never sets `decided_by`, `date` or `note`.
+  answer  only for an entry in state `default` or `proposed`: `--accept` makes it `accepted`; `--change TEXT`
+          makes it `changed`, TEXT becomes `answer` and the old answer is kept in `note` after `--note`.
+          Sets `decided_by` and `date`. It records what the owner said; it never invents it.
+  index   writes `decisions/README.md` (generated, `Audience: person`): the ADR table, then the register
+          grouped by state, waiting entries (proposed, default) first. `--check` writes nothing and exits 1
+          when the file is missing or stale.
   check   header fields present and in vocabulary; accepted, rejected and superseded name who and
           when; a proposed one does not; superseded names an existing ADR; numbers unique and equal
           to the file name; the five sections present; Screens are registry values or `all`; with
-          `--ak`, every Evidence id resolves in the registers there.
+          `--ak`, every Evidence id resolves in the registers there. Also the register: every field present
+          and in vocabulary, ids unique, accepted/changed name who and when and default/proposed do not,
+          `adr` names an existing file, `screens` are `screen_key` values of the registry or `all`.
+
+The register, `decisions/register.json`, holds every decision of the modernization, large or small, beside
+the ADRs (an ADR is the long form of one entry, linked by `adr`). `{"version": 1, "decisions": [...]}`, each:
+id, question, answer, state (default | proposed | accepted | changed), kind (default: a stage applied it
+and goes on; difference: an accepted difference from the legacy, evidence is the parity case file;
+deviation: a change from the screen's contract; design: anything else), screens (keys or `all`), evidence,
+rests_on (extraction decision or errata ids, never their text), adr, decided_by, date, note, if_wrong,
+cost_to_change. Other scripts read it with `load_register(docs)` and `register_for_screen(docs, key)`.
 
 Exit status: 0 done / clean, 1 findings (check) or a stale index (index --check) or a refused
 change (decide), 2 when an input cannot be used.
@@ -190,8 +210,9 @@ def load_adrs(docs: Path) -> list[Adr]:
     return sorted(found, key=lambda a: (a.file_number, a.path.name))
 
 
-def registry_screens(docs: Path) -> set[str] | None:
-    """Screen names of `Screens_Registry.md` Active Screens, or None when there is no registry."""
+def registry_screens(docs: Path, header: str = "screen") -> set[str] | None:
+    """Values of the `header` column (`screen`, or `screen_key`) of `Screens_Registry.md` Active Screens.
+    None when there is no registry (or, for `screen_key`, no such column)."""
     path = docs / "Screens_Registry.md"
     if not path.is_file():
         return None
@@ -206,11 +227,11 @@ def registry_screens(docs: Path) -> set[str] | None:
             continue
         cells = [norm(c).replace("`", "") for c in line.strip().strip("|").split("|")]
         if column is None:
-            column = next((i for i, c in enumerate(cells) if c.casefold() == "screen"), None)
+            column = next((i for i, c in enumerate(cells) if c.casefold() == header), None)
         elif column < len(cells) and cells[column] and not set(cells[column]) <= set("-: ") \
                 and "{{" not in cells[column]:
             names.add(cells[column])
-    return names
+    return names if (column is not None or header == "screen") else None
 
 
 # --- the register side (--ak) ---------------------------------------------------------
@@ -448,25 +469,231 @@ def cmd_decide(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- the decisions register: `<docs>/decisions/register.json` ----------------------------
+
+REGISTER = "register.json"
+STATES = ("default", "proposed", "accepted", "changed")
+KINDS = ("default", "difference", "deviation", "design")
+WAITING = ("proposed", "default")
+RENDER_ORDER = ("proposed", "default", "changed", "accepted")
+ENTRY_KEYS = ("id", "question", "answer", "state", "kind", "screens", "evidence", "rests_on", "adr",
+              "decided_by", "date", "note", "if_wrong", "cost_to_change")
+LIST_KEYS = ("screens", "evidence", "rests_on")
+TEXT_KEYS = ("question", "answer")
+OPTIONAL_TEXT = ("decided_by", "date", "note", "if_wrong", "cost_to_change")
+
+
+def register_path(docs: Path) -> Path:
+    return decisions_dir(docs) / REGISTER
+
+
+def load_register(docs: Path) -> list[dict[str, Any]]:
+    """Every entry of `<docs>/decisions/register.json`, in file order. No file is no entries.
+    Raises CannotRun when the file is not a `{"version": 1, "decisions": [...]}` object."""
+    path = register_path(docs)
+    if not path.is_file():
+        return []
+    data = read_json(path)
+    if not isinstance(data, dict) or not isinstance(data.get("decisions"), list):
+        raise CannotRun(f'{path} is not {{"version": 1, "decisions": [...]}}')
+    return [e for e in data["decisions"] if isinstance(e, dict)]
+
+
+def register_for_screen(docs: Path, screen_key: str) -> list[dict[str, Any]]:
+    """The entries that name `screen_key`, and those for `all` screens."""
+    return [e for e in load_register(docs)
+            if isinstance(e.get("screens"), list) and (screen_key in e["screens"] or "all" in e["screens"])]
+
+
+def _ordered(entry: dict[str, Any]) -> dict[str, Any]:
+    out = {key: entry.get(key) for key in ENTRY_KEYS}
+    out.update({k: v for k, v in entry.items() if k not in out})
+    return out
+
+
+def save_register(docs: Path, entries: list[dict[str, Any]]) -> None:
+    text = json.dumps({"version": 1, "decisions": [_ordered(e) for e in entries]}, ensure_ascii=False, indent=2)
+    write_text(register_path(docs), text + "\n")
+
+
+def cmd_record(args: argparse.Namespace) -> int:
+    docs = args.docs
+    if not docs.is_dir():
+        raise CannotRun(f"--docs {docs} is not a directory")
+    ident, question, answer = norm(args.id), norm(args.question), norm(args.answer)
+    if not ident:
+        raise CannotRun("--id is empty")
+    if not question or not answer:
+        raise CannotRun("--question and --answer must both be filled in")
+    screens = split_list(args.screens)
+    if not screens:
+        raise CannotRun("--screens is empty: screen keys, or `all`")
+    if args.adr:
+        find_adr(docs, args.adr.upper())
+    entries = load_register(docs)
+    if any(e.get("id") == ident for e in entries):
+        print(f"adr: {ident} is already in the register; ids are unique", file=sys.stderr)
+        return 1
+    entries.append(_ordered({
+        "id": ident, "question": question, "answer": answer, "state": args.state, "kind": args.kind,
+        "screens": screens, "evidence": split_list(args.evidence or ""), "rests_on": split_list(args.rests_on or ""),
+        "adr": args.adr.upper() if args.adr else None, "decided_by": None, "date": None, "note": None,
+        "if_wrong": norm(args.if_wrong) or None, "cost_to_change": norm(args.cost) or None}))
+    save_register(docs, entries)
+    print(f"{ident}: {args.state}")
+    return 0
+
+
+def cmd_answer(args: argparse.Namespace) -> int:
+    docs = args.docs
+    if not docs.is_dir():
+        raise CannotRun(f"--docs {docs} is not a directory")
+    when = args.date or date.today().isoformat()
+    if not (DATE.match(when) and _real_date(when)):
+        raise CannotRun(f"--date wants YYYY-MM-DD, got {when!r}")
+    if not norm(args.by):
+        raise CannotRun("--by names the person who decided; it is empty")
+    new_answer = norm(args.change) if args.change is not None else None
+    if args.change is not None and not new_answer:
+        raise CannotRun("--change is empty: it carries the owner's new answer")
+    entries = load_register(docs)
+    entry = next((e for e in entries if e.get("id") == norm(args.id)), None)
+    if entry is None:
+        raise CannotRun(f"{args.id} is not in {register_path(docs)}")
+    if entry.get("state") not in WAITING:
+        print(f"adr: {entry['id']} is `{entry.get('state')}`, not default or proposed; an answered entry is not "
+              "rewritten (record a new entry)", file=sys.stderr)
+        return 1
+    note = norm(args.note) if args.note and args.note.strip() else None
+    if new_answer is None:
+        entry["state"] = "accepted"
+        entry["note"] = note or entry.get("note")
+    else:
+        entry["state"] = "changed"
+        was = f"Was: {entry.get('answer')}"
+        entry["note"] = f"{note} {was}" if note else was
+        entry["answer"] = new_answer
+    entry["decided_by"], entry["date"] = norm(args.by), when
+    save_register(docs, entries)
+    print(f"{entry['id']}: {entry['state']}, by {entry['decided_by']}, {when}")
+    return 0
+
+
+def check_register(docs: Path) -> list[dict[str, str]]:
+    findings: list[dict[str, str]] = []
+    try:
+        entries = load_register(docs)
+    except CannotRun as problem:
+        return [{"adr": REGISTER, "file": REGISTER, "kind": "register", "message": str(problem)}]
+    keys = registry_screens(docs, "screen_key")
+    adr_files = {a.ident for a in load_adrs(docs)}
+    seen: set[str] = set()
+    for index, entry in enumerate(entries, 1):
+        ident = entry.get("id") if isinstance(entry.get("id"), str) and entry.get("id") else f"#{index}"
+
+        def add(kind: str, message: str) -> None:
+            findings.append({"adr": ident, "file": REGISTER, "kind": kind, "message": message})
+
+        if ident.startswith("#"):
+            add("id", "no `id`")
+        elif ident in seen:
+            add("id", "the id is used twice")
+        seen.add(ident)
+        unknown = sorted(set(entry) - set(ENTRY_KEYS))
+        if unknown:
+            add("schema", "unknown field(s): " + ", ".join(unknown))
+        missing = [k for k in ENTRY_KEYS if k not in entry]
+        if missing:
+            add("schema", "missing field(s): " + ", ".join(missing))
+        for key in TEXT_KEYS:
+            if key in entry and not (isinstance(entry[key], str) and norm(entry[key])):
+                add("schema", f"`{key}` is empty")
+        for key in LIST_KEYS:
+            value = entry.get(key)
+            if key in entry and not (isinstance(value, list) and all(isinstance(v, str) and v for v in value)):
+                add("schema", f"`{key}` must be a list of strings")
+        for key in OPTIONAL_TEXT + ("adr",):
+            if key in entry and entry[key] is not None and not isinstance(entry[key], str):
+                add("schema", f"`{key}` must be a string or null")
+        state, kind = entry.get("state"), entry.get("kind")
+        if "state" in entry and state not in STATES:
+            add("state", f"state {state!r} is not default, proposed, accepted or changed")
+        if "kind" in entry and kind not in KINDS:
+            add("kind", f"kind {kind!r} is not default, difference, deviation or design")
+        who, when = entry.get("decided_by"), entry.get("date")
+        if state in ("accepted", "changed"):
+            if not who:
+                add("decided-by", f"{state} but `decided_by` is empty")
+            if not when:
+                add("date", f"{state} but `date` is empty")
+        elif state in WAITING and (who or when):
+            add("decided-by", f"{state} but `decided_by` or `date` is set: it is answered, or it is not")
+        if isinstance(when, str) and when and not (DATE.match(when) and _real_date(when)):
+            add("date", f"`date` {when!r} is not YYYY-MM-DD")
+        if isinstance(entry.get("adr"), str) and entry["adr"] and entry["adr"] not in adr_files:
+            add("adr", f"{entry['adr']} has no file in {FOLDER}/")
+        screens = entry.get("screens")
+        if isinstance(screens, list):
+            if not screens:
+                add("screens", "`screens` is empty: screen keys, or `all`")
+            elif keys is not None:
+                bad = [s for s in screens if s != "all" and s not in keys]
+                if bad:
+                    add("screens", "not a registry screen_key: " + ", ".join(map(str, bad)))
+    return findings
+
+
+def render_register(entries: list[dict[str, Any]], adr_names: dict[str, str]) -> list[str]:
+    if not entries:
+        return []
+    out = ["", "## Decisions register", ""]
+    waiting = sum(1 for e in entries if e.get("state") in WAITING)
+    out += [f"{len(entries)} decision(s), {waiting} waiting on a person. From `register.json`; "
+            "`adr.py answer` records the owner's reply.", ""]
+    states = list(RENDER_ORDER) + sorted({str(e.get("state")) for e in entries} - set(RENDER_ORDER))
+    for state in states:
+        group = [e for e in entries if e.get("state") == state]
+        if not group:
+            continue
+        out += [f"### {state} ({len(group)})", "",
+                "| Id | Question | Answer | Kind | Screens | ADR | Decided by | Date | Note |",
+                "|---|---|---|---|---|---|---|---|---|"]
+        for e in group:
+            screens = e.get("screens")
+            adr_id = e.get("adr")
+            link = f"[{adr_id}]({adr_names[adr_id]})" if adr_id in adr_names else adr_id
+            row = [e.get("id"), e.get("question"), e.get("answer"), e.get("kind"),
+                   ", ".join(map(str, screens)) if isinstance(screens, list) else "", link,
+                   e.get("decided_by"), e.get("date"), e.get("note")]
+            out.append("| " + " | ".join(_cell(norm(v) if v else "") for v in row) + " |")
+        out.append("")
+    return out[:-1]
+
+
 # --- index -------------------------------------------------------------------------
 
 def _cell(text: str) -> str:
     return text.replace("|", chr(92) + "|") if text else "—"
 
 
-def render_index(adrs: list[Adr]) -> str:
+def render_index(adrs: list[Adr], entries: list[dict[str, Any]] | None = None) -> str:
     out = [GENERATED, "# Architecture decisions", "", "Audience: person", ""]
-    if not adrs:
+    entries = entries or []
+    if not adrs and not entries:
         return "\n".join(out + ["No architecture decision is recorded yet.", ""])
-    waiting = sum(1 for a in adrs if a.status_word == "proposed")
-    out += [f"{len(adrs)} record(s), {waiting} waiting on a person. Generated by `adr.py index` from the "
-            "files beside this one; edit those, not this page.", "",
-            "| ADR | Title | Status | Decided by | Date | Screens | Blocks |", "|---|---|---|---|---|---|---|"]
-    for adr in adrs:
-        row = [f"[{adr.ident}]({adr.path.name})", adr.title, adr.fields.get("Status", ""),
-               adr.fields.get("Decided by", ""), adr.fields.get("Date", ""), adr.fields.get("Screens", ""),
-               adr.fields.get("Blocks", "")]
-        out.append("| " + " | ".join(_cell(v) for v in row) + " |")
+    if adrs:
+        waiting = sum(1 for a in adrs if a.status_word == "proposed")
+        out += [f"{len(adrs)} record(s), {waiting} waiting on a person. Generated by `adr.py index` from the "
+                "files beside this one; edit those, not this page.", "",
+                "| ADR | Title | Status | Decided by | Date | Screens | Blocks |", "|---|---|---|---|---|---|---|"]
+        for adr in adrs:
+            row = [f"[{adr.ident}]({adr.path.name})", adr.title, adr.fields.get("Status", ""),
+                   adr.fields.get("Decided by", ""), adr.fields.get("Date", ""), adr.fields.get("Screens", ""),
+                   adr.fields.get("Blocks", "")]
+            out.append("| " + " | ".join(_cell(v) for v in row) + " |")
+    else:
+        out += ["No architecture decision record is written yet."]
+    out += render_register(entries, {a.ident: a.path.name for a in adrs})
     return "\n".join(out) + "\n"
 
 
@@ -476,7 +703,7 @@ def cmd_index(args: argparse.Namespace) -> int:
     if not decisions_dir(args.docs).is_dir():
         raise CannotRun(f"{decisions_dir(args.docs)} does not exist; `adr.py new` creates it")
     target = decisions_dir(args.docs) / INDEX
-    text = render_index(load_adrs(args.docs))
+    text = render_index(load_adrs(args.docs), load_register(args.docs))
     current = read_text(target) if target.is_file() else None
     if args.check:
         if current == text:
@@ -556,7 +783,7 @@ def check(docs: Path, ak: Path | None = None) -> list[dict[str, str]]:
             gone = [e for e in adr.list_of("Evidence") if e not in known]
             if gone:
                 add(adr, "evidence", "does not resolve in the registers: " + ", ".join(gone))
-    return findings
+    return findings + check_register(docs)
 
 
 def _real_date(text: str) -> bool:
@@ -567,6 +794,13 @@ def _real_date(text: str) -> bool:
         return False
 
 
+def _safe_register(docs: Path) -> list[dict[str, Any]]:
+    try:
+        return load_register(docs)
+    except CannotRun:
+        return []
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     if not args.docs.is_dir():
         raise CannotRun(f"--docs {args.docs} is not a directory")
@@ -574,12 +808,14 @@ def cmd_check(args: argparse.Namespace) -> int:
         raise CannotRun(f"{decisions_dir(args.docs)} does not exist; `adr.py new` creates it")
     findings = check(args.docs, args.ak)
     if args.json:
-        print(json.dumps({"checked": len(load_adrs(args.docs)), "findings": findings}, indent=1,
+        print(json.dumps({"checked": len(load_adrs(args.docs)), "register": len(_safe_register(args.docs)),
+                          "findings": findings}, indent=1,
                          ensure_ascii=False))
     else:
         for f in findings:
             print(f"{f['adr']} {f['kind']}: {f['message']}")
-        print(f"{len(findings)} finding(s) in {len(load_adrs(args.docs))} record(s)")
+        print(f"{len(findings)} finding(s) in {len(load_adrs(args.docs))} record(s) and "
+              f"{len(_safe_register(args.docs))} register entries")
     return 1 if findings else 0
 
 
@@ -603,6 +839,28 @@ def build_parser() -> argparse.ArgumentParser:
     decide.add_argument("--date", help="YYYY-MM-DD; default today")
     decide.add_argument("--note", help="the owner's words, written under ## Decision")
     decide.add_argument("--by-adr", help="with --status superseded: the newer ADR")
+    record = sub.add_parser("record", help="add an entry to decisions/register.json")
+    record.add_argument("--docs", "--docs-dir", dest="docs", required=True, type=Path)
+    record.add_argument("--id", required=True, help="unique id, e.g. D-014")
+    record.add_argument("--question", required=True)
+    record.add_argument("--answer", required=True, help="the decision; for a default, the default applied")
+    record.add_argument("--kind", required=True, choices=KINDS)
+    record.add_argument("--screens", required=True, help="comma list of registry screen_key values, or `all`")
+    record.add_argument("--evidence", help="comma list of evidence ids or repo-relative paths")
+    record.add_argument("--rests-on", help="comma list of extraction decision or errata ids")
+    record.add_argument("--if-wrong", help="what happens if it is wrong")
+    record.add_argument("--cost", help="the stages that rerun if it changes")
+    record.add_argument("--adr", help="ADR-NNN, an existing record that holds the long form")
+    record.add_argument("--state", choices=("default", "proposed"), default="default")
+    answer = sub.add_parser("answer", help="record the owner's reply to a default or proposed entry")
+    answer.add_argument("--docs", "--docs-dir", dest="docs", required=True, type=Path)
+    answer.add_argument("--id", required=True)
+    answer.add_argument("--by", required=True, help="the person who decided")
+    answer.add_argument("--date", help="YYYY-MM-DD; default today")
+    which = answer.add_mutually_exclusive_group(required=True)
+    which.add_argument("--accept", action="store_true", help="the owner agrees with the answer as recorded")
+    which.add_argument("--change", help="the owner's own answer; the old one is kept in the note")
+    answer.add_argument("--note", help="the owner's words, quoted")
     index = sub.add_parser("index", help="write decisions/README.md")
     index.add_argument("--docs", "--docs-dir", dest="docs", required=True, type=Path)
     index.add_argument("--check", action="store_true", help="write nothing; exit 1 when it is stale")
@@ -619,7 +877,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if getattr(args, "ak", None) is not None:
         args.ak = sd.resolve_run_dir(args.ak)
-    handlers = {"new": cmd_new, "decide": cmd_decide, "index": cmd_index, "check": cmd_check}
+    handlers = {"new": cmd_new, "decide": cmd_decide, "record": cmd_record, "answer": cmd_answer, "index": cmd_index, "check": cmd_check}
     try:
         return handlers[args.command](args)
     except CannotRun as problem:

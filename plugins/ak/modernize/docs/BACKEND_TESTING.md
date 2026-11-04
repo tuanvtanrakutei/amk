@@ -28,14 +28,14 @@ Stage 4a of `MASTER_WORKFLOW.md`. Runs before Stage 4b, which needs a working ba
 
 **You are a tester, not a fixer.** The screen was implemented by someone else, possibly by an earlier pipeline pass.
 
-- Do not fix production code to make a test pass. Fix the test's setup or assertion; if the expectation itself was wrong, that is a screen-plan correction, recorded as a finding.
+- Do not fix production code to make a test pass. Fix the test's setup or assertion; if the expectation itself was wrong, that is a correction to the screen's contract, recorded as a finding.
 - Do not weaken an assertion to turn a test green.
 - Where behavior deviates from the specification, write a finding with root cause, impact, and suggested fix — and stop there.
 
 ## Source Of Truth, In Priority Order
 
-1. `Test_Instruction/{screen}.md` — the specification, if it exists
-2. `Screen_plans/{screen}.md` — the backend contract: endpoints, request/response shape, side effects
+1. The screen's tests (`screens/{screen_key}/tests.md`) — the case list, if it exists
+2. The screen's contract (`screens/{screen_key}/contract.md`) — the backend contract: endpoints, request/response shape, side effects
 3. Legacy evidence — the exported VBA, query, or stored procedure, read with `{{SOURCE_ENCODING}}`
 4. Current code — last resort. When used, say so explicitly: *expected behavior derived from the current implementation; no specification comparison performed.* That sentence is the difference between a test that verifies a requirement and one that merely freezes today's behavior.
 
@@ -70,11 +70,19 @@ Classify every test, then push it as far toward UNIT as the logic under test all
 
 For PARITY tier, do **not** mock the artifact generation. The point of that tier is that the real code produced the real bytes.
 
-**Compare the bytes with a script, not by eye.** Save the legacy output once, produce the new output from the same input, list both in a `cases.json` and run `screen_parity.py` on it. It compares every byte, masks only the spans you name (each with a reason), accepts last-digit rounding of decimal numbers only inside a declared tolerance, and records any difference a person accepted with the reason. A missing file, an empty output or a run that compared nothing is a failure, never a pass. Keep `PARITY.json` with the test evidence; the Stage 5 review reads it instead of judging parity from a screenshot or a sample.
+**Compare the bytes with a script, not by eye.** Save the legacy output once, produce the new output from the same input, list both in a `cases.json` and run `screen_parity.py` on it. It compares every byte, masks only the spans you name (each with a reason), accepts last-digit rounding of decimal numbers only inside a declared tolerance, and records any difference that carries a reason (`approvedDifference`). A missing file, an empty output or a run that compared nothing is a failure, never a pass. Keep `PARITY.json` in the screen's evidence folder; the Stage 5 review reads it instead of judging parity from a screenshot or a sample.
 
 **Add inputs nobody used.** A sample set that only matches on the cases its author chose says little. After the recorded cases match, write at least ten more inputs that were not in the sample set and run them through the legacy system and the new one: boundaries (smallest, largest, one past each limit), the empty input, an oversize one, malformed records, rows in a different order, and the encodings the operator's own tools produce. List each as a case with `"origin": "fresh"`, the `"input"` file it ran on and its `"kind"`, and run `screen_parity.py --min-fresh 10 --min-kinds 4`. A fresh case counts once, only when it was compared and no other case ran on the same input bytes; ten inputs of one kind do not meet the minimum of kinds. A fresh input whose output differs is a finding, not a case to drop.
 
-**The tester never approves a difference.** `approvedDifference` in `cases.json` is a person's acceptance, so the tester leaves it out: write each difference in the test instruction with a proposal (keep the legacy behavior, or accept the new one, and why) and return the list to the parent. The parent asks the owner once, a numbered list of every difference of the screen, then writes each approval into its case with the owner's name and date (`"approvedDifference": "<reason>; accepted by <name> on <YYYY-MM-DD>"`), has parity, G4 and `screen_record.py --only test` rerun, and writes a `traceability` row in `Known_Issues.md` marked `wont_fix` for each accepted difference. G4 reports an accepted difference at LOW; that row is its record, so the reviewer finds it closed rather than missing.
+**A difference is a decision for the owner, recorded, not asked.** Nobody is asked during the stage: on a measured run the owner was asked about parity differences three times at 4a, and later took the default of every question that had one. So for each difference the tester:
+
+1. records a decision of kind `difference`: `adr.py record --docs <docs> --id D-{screen_key}-<n> --kind difference --screens {screen_key} --question "<case>: the new output differs from the legacy" --answer "<the cause, in one plain sentence>" --evidence <the parity case file>`. A cause the owner cannot read ("byte 412 differs") is not a cause. For a difference of order only, write "same rows, other order", and name the order each side uses;
+2. writes the case's `approvedDifference` as that decision id and `default; the owner answers at the owner review` (`"approvedDifference": "D-<key>-3: default; the owner answers at the owner review"`). Never write it as the owner's approval: no name, no date. `screen_parity.py` fails a case that differs without the field, and G4 calls that NO PARITY, a HIGH finding that would stop the screen on a question only the owner can answer;
+3. reruns parity, G4 and `screen_record.py --write --only test`.
+
+G4 then lists the difference at LOW, the reviewer sees its reason, and the owner review shows it with its cause (`MASTER_WORKFLOW.md` §Owner Review). The decision is its record; no issue row is written for it. If the owner answers `change:`, the parent removes the `approvedDifference` and the difference goes back as a fix with the rest of the owner's changes. A difference whose cause is a legacy fact the extraction does not hold (an order the extraction states otherwise, a grouping it never names) is also an erratum: `errata.py record` with the case file as its evidence (`MASTER_WORKFLOW.md` §Errata).
+
+**Running the legacy system has an effect** (it opens the legacy runtime, may lock its files, and writes captures). It is granted once for the project in `PROJECT_CONFIG.md` §Standing Permissions. When that section does not grant it, ask once, record the answer there, and do not ask again per screen.
 
 <!-- /card -->
 <!-- card: s4a -->
@@ -171,11 +179,11 @@ threshold by one, a comparison) and runs the suite again. The real code is never
 
 Choose the line from the screen's rules, not from the code that is easiest to change. Break the line that applies a value, not the constant that holds it: a test that imports the constant builds its expectation from it, so changing the constant moves the test with it and the canary SURVIVES without showing a weak test. One canary
 on one rule says nothing about the other rules: run one for each calculation or validation the
-screen plan marks as critical.
+screen's contract marks as critical.
 
 ## What Every Screen Must Cover
 
-Derive the case list from the screen plan's backend contract — every endpoint and side effect
+Derive the case list from the contract's backend part — every endpoint and side effect
 appears exactly once in the tier classification. Beyond that, these are always in scope:
 
 - **Per endpoint**: the success path, and its primary validation-failure path.
@@ -198,9 +206,11 @@ appears exactly once in the tier classification. Beyond that, these are always i
 
 ## Recording Results
 
-Results go into `Test_Instruction/{screen}.md` §Backend — the same artifact the frontend track
-uses for §Frontend. One file per screen means the Stage 5 reviewer reads one place and the
-registry's `status_be` has a single evidence source.
+The result files go into the screen's evidence folder (`screens/{screen_key}/evidence/`), and the
+case list into the screen's tests (`screens/{screen_key}/tests.md`) §Backend, the same file the
+frontend track uses for §Frontend. Every status line in the tests is generated by
+`screen_record.py --write --only test`; write none by hand. One place per screen means the Stage 5
+reviewer reads one place and the registry's `status_be` has a single evidence source.
 
 Every finding carries: case id, expected, actual, root cause where known, impact, and suggested
 fix. A finding without an expected-versus-actual pair is an opinion.
@@ -209,10 +219,10 @@ fix. A finding without an expected-versus-actual pair is an opinion.
 <!-- card: s4a s5 orch -->
 ## Relationship To The Pipeline
 
-- Runs as Stage 4a, before Stage 4b — the frontend track needs a working backend to test against.
+- Runs as Stage 4a, beside Stage 4b once both coding stages have closed: 4b needs a running backend, not 4a's results. 4a's suites take the stack lock because they use the shared test database.
 - Its results are one of the inputs the Stage 5 reviewer checks.
 - It does not set `status_be` — only a Stage 5 approval does that.
-- Findings that affect more than one screen are promoted to `Known_Issues.md`.
+- Findings that affect more than one screen, and defects left open, are returned as intended `Known_Issues.md` rows; the parent writes them.
 
 <!-- /card -->
 <!-- card: none -->

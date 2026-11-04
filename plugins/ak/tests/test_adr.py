@@ -382,3 +382,263 @@ def test_a_crlf_record_is_read_and_rewritten_as_lf(docs: Path) -> None:
     assert run("decide", "--docs", docs, "--adr", "ADR-001", "--status", "accepted", "--by", "A",
                "--date", "2026-02-03").returncode == 0
     assert b"\r" not in path.read_bytes() and adr.parse(path).fields["Status"] == "accepted"
+
+
+# --- the decisions register (A138) -------------------------------------------------------
+
+def record(docs: Path, ident: str, *extra: str | Path) -> subprocess.CompletedProcess:
+    base = ["record", "--docs", docs, "--id", ident, "--question", f"Question of {ident}?",
+            "--answer", f"Answer of {ident}", "--kind", "default", "--screens", "order-entry"]
+    return run(*base, *extra)
+
+
+def register(docs: Path) -> dict:
+    return json.loads((docs / "decisions" / "register.json").read_text(encoding="utf-8"))
+
+
+def answer(docs: Path, ident: str, *extra: str | Path) -> subprocess.CompletedProcess:
+    return run("answer", "--docs", docs, "--id", ident, "--by", "Pat Owner", "--date", "2026-03-04", *extra)
+
+
+def test_record_adds_a_default_entry_with_a_stable_key_order(docs: Path) -> None:
+    result = record(docs, "D-001", "--evidence", "P-1,docs/x.md", "--rests-on", "Q7,E-2", "--if-wrong", "recompute",
+                    "--cost", "stages 3a, 4a")
+    assert result.returncode == 0, result.stderr
+    data = register(docs)
+    assert data["version"] == 1
+    entry = data["decisions"][0]
+    assert list(entry) == list(adr.ENTRY_KEYS)
+    assert entry["state"] == "default" and entry["kind"] == "default"
+    assert entry["screens"] == ["order-entry"] and entry["evidence"] == ["P-1", "docs/x.md"]
+    assert entry["rests_on"] == ["Q7", "E-2"] and entry["adr"] is None
+    assert entry["decided_by"] is None and entry["date"] is None and entry["note"] is None
+    assert entry["if_wrong"] == "recompute" and entry["cost_to_change"] == "stages 3a, 4a"
+
+
+def test_record_proposed_and_non_ascii_text_are_kept_as_written(docs: Path) -> None:
+    assert record(docs, "D-002", "--state", "proposed", "--answer", "Giao hang sau 2 ngay").returncode == 0
+    raw = (docs / "decisions" / "register.json").read_bytes()
+    assert b"\r" not in raw and raw.endswith(b"\n") and "Giao hang".encode() in raw
+    assert register(docs)["decisions"][0]["state"] == "proposed"
+
+
+def test_record_refuses_a_duplicate_id_and_changes_nothing(docs: Path) -> None:
+    assert record(docs, "D-001").returncode == 0
+    before = (docs / "decisions" / "register.json").read_bytes()
+    again = record(docs, "D-001", "--answer", "something else")
+    assert again.returncode == 1 and "already" in again.stderr
+    assert (docs / "decisions" / "register.json").read_bytes() == before
+
+
+def test_record_refuses_bad_input(docs: Path) -> None:
+    assert record(docs, "D-001", "--kind", "bogus").returncode == 2  # argparse vocabulary
+    assert record(docs, "D-001", "--state", "accepted").returncode == 2  # never answered by `record`
+    assert run("record", "--docs", docs, "--id", "D-1", "--question", " ", "--answer", "a", "--kind", "design",
+               "--screens", "all").returncode == 2
+    assert record(docs, "D-003", "--adr", "ADR-009").returncode == 2  # no such ADR file
+
+
+def test_record_links_an_existing_adr(docs: Path) -> None:
+    new(docs, "Long form")
+    assert record(docs, "D-004", "--adr", "adr-001").returncode == 0
+    assert register(docs)["decisions"][0]["adr"] == "ADR-001"
+
+
+def test_answer_accept(docs: Path) -> None:
+    record(docs, "D-001")
+    result = answer(docs, "D-001", "--accept", "--note", "Fine by me")
+    assert result.returncode == 0, result.stderr
+    entry = register(docs)["decisions"][0]
+    assert entry["state"] == "accepted" and entry["answer"] == "Answer of D-001"
+    assert entry["decided_by"] == "Pat Owner" and entry["date"] == "2026-03-04" and entry["note"] == "Fine by me"
+
+
+def test_answer_change_keeps_the_old_answer_in_the_note(docs: Path) -> None:
+    record(docs, "D-001", "--state", "proposed")
+    assert answer(docs, "D-001", "--change", "Next business day", "--note", "Not today").returncode == 0
+    entry = register(docs)["decisions"][0]
+    assert entry["state"] == "changed" and entry["answer"] == "Next business day"
+    assert entry["note"] == "Not today Was: Answer of D-001"
+    assert entry["decided_by"] == "Pat Owner" and entry["date"] == "2026-03-04"
+
+
+def test_answer_change_without_a_note_still_keeps_the_old_answer(docs: Path) -> None:
+    record(docs, "D-001")
+    assert answer(docs, "D-001", "--change", "Other").returncode == 0
+    assert register(docs)["decisions"][0]["note"] == "Was: Answer of D-001"
+
+
+def test_answer_refuses_an_answered_entry_and_changes_nothing(docs: Path) -> None:
+    record(docs, "D-001")
+    answer(docs, "D-001", "--accept")
+    before = (docs / "decisions" / "register.json").read_bytes()
+    result = answer(docs, "D-001", "--change", "Later thought")
+    assert result.returncode == 1 and "not default or proposed" in result.stderr
+    assert (docs / "decisions" / "register.json").read_bytes() == before
+
+
+def test_answer_unusable_inputs(docs: Path) -> None:
+    record(docs, "D-001")
+    assert answer(docs, "D-404", "--accept").returncode == 2
+    assert run("answer", "--docs", docs, "--id", "D-001", "--by", "X", "--accept", "--date", "2026-13-40").returncode == 2
+    assert run("answer", "--docs", docs, "--id", "D-001", "--by", " ", "--accept").returncode == 2
+    assert run("answer", "--docs", docs, "--id", "D-001", "--by", "X").returncode == 2  # neither flag
+    assert run("answer", "--docs", docs, "--id", "D-001", "--by", "X", "--accept", "--change", "y").returncode == 2
+
+
+def populate(docs: Path) -> None:
+    record(docs, "D-001", "--screens", "all")
+    record(docs, "D-002", "--state", "proposed", "--kind", "design")
+    record(docs, "D-003", "--kind", "difference", "--screens", "order-list")
+    record(docs, "D-004", "--kind", "deviation")
+    answer(docs, "D-003", "--accept")
+    answer(docs, "D-004", "--change", "Other", "--note", "Pipe | here")
+
+
+def test_index_renders_the_register_with_waiting_entries_first(docs: Path) -> None:
+    populate(docs)
+    assert run("index", "--docs", docs).returncode == 0
+    text = (docs / "decisions" / "README.md").read_text(encoding="utf-8")
+    assert "## Decisions register" in text and "4 decision(s), 2 waiting on a person" in text
+    order = [text.index(f"### {s} (") for s in ("proposed", "default", "changed", "accepted")]
+    assert order == sorted(order)
+    assert text.index("D-002") < text.index("D-001") < text.index("D-004") < text.index("D-003")
+    assert "Pipe " + chr(92) + "| here" in text
+    assert "No architecture decision record is written yet." in text
+
+
+def test_index_shows_the_register_beside_the_adr_table(docs: Path) -> None:
+    new(docs, "Long form")
+    record(docs, "D-001", "--adr", "ADR-001")
+    run("index", "--docs", docs)
+    text = (docs / "decisions" / "README.md").read_text(encoding="utf-8")
+    assert "| [ADR-001](ADR-001-long-form.md)" in text
+    assert text.index("| ADR | Title") < text.index("## Decisions register")
+    assert "[ADR-001](ADR-001-long-form.md)" in text.split("## Decisions register")[1]
+
+
+def test_index_check_notices_a_register_change(docs: Path) -> None:
+    populate(docs)
+    run("index", "--docs", docs)
+    assert run("index", "--docs", docs, "--check").returncode == 0
+    answer(docs, "D-001", "--accept")
+    stale = run("index", "--docs", docs, "--check")
+    assert stale.returncode == 1 and "stale" in stale.stdout
+    run("index", "--docs", docs)
+    assert run("index", "--docs", docs, "--check").returncode == 0
+
+
+def test_index_of_a_register_only_folder_has_no_empty_message(docs: Path) -> None:
+    record(docs, "D-001")
+    run("index", "--docs", docs)
+    assert "No architecture decision is recorded yet." not in (docs / "decisions" / "README.md").read_text(encoding="utf-8")
+
+
+def test_check_a_clean_register(docs: Path) -> None:
+    populate(docs)
+    result = run("check", "--docs", docs)
+    assert result.returncode == 0, result.stdout
+    assert "4 register entries" in result.stdout
+
+
+def write_register(docs: Path, *entries: dict) -> None:
+    (docs / "decisions").mkdir(exist_ok=True)
+    (docs / "decisions" / "register.json").write_text(json.dumps({"version": 1, "decisions": list(entries)}),
+                                                      encoding="utf-8")
+
+
+def entry(**over: object) -> dict:
+    base = {k: None for k in adr.ENTRY_KEYS}
+    base.update({"id": "D-001", "question": "Q?", "answer": "A", "state": "default", "kind": "default",
+                 "screens": ["order-entry"], "evidence": [], "rests_on": []})
+    base.update(over)
+    return base
+
+
+def register_kinds(docs: Path, *entries: dict) -> list[str]:
+    write_register(docs, *entries)
+    result = run("check", "--docs", docs, "--json")
+    return [f["kind"] for f in json.loads(result.stdout)["findings"]]
+
+
+def test_check_register_clean_entry_and_exit_codes(docs: Path) -> None:
+    assert register_kinds(docs, entry()) == []
+    write_register(docs, entry(state="bogus"))
+    assert run("check", "--docs", docs).returncode == 1
+
+
+def test_check_register_schema_and_vocabulary(docs: Path) -> None:
+    assert register_kinds(docs, entry(state="bogus")) == ["state"]
+    assert register_kinds(docs, entry(kind="bogus")) == ["kind"]
+    gone = entry()
+    del gone["if_wrong"]
+    assert register_kinds(docs, gone) == ["schema"]
+    assert register_kinds(docs, dict(entry(), extra="x")) == ["schema"]
+    assert register_kinds(docs, entry(question=" ")) == ["schema"]
+    assert register_kinds(docs, entry(evidence="not-a-list")) == ["schema"]
+    assert register_kinds(docs, entry(note=5)) == ["schema"]
+
+
+def test_check_register_ids_are_unique(docs: Path) -> None:
+    assert register_kinds(docs, entry(), entry()) == ["id"]
+    assert register_kinds(docs, entry(id="")) == ["id"]
+
+
+def test_check_register_who_and_when(docs: Path) -> None:
+    assert register_kinds(docs, entry(state="accepted")) == ["decided-by", "date"]
+    assert register_kinds(docs, entry(state="changed", decided_by="Pat")) == ["date"]
+    assert register_kinds(docs, entry(state="accepted", decided_by="Pat", date="2026-01-02")) == []
+    assert register_kinds(docs, entry(state="default", decided_by="Pat")) == ["decided-by"]
+    assert register_kinds(docs, entry(state="proposed", date="2026-01-02")) == ["decided-by"]
+    assert register_kinds(docs, entry(state="accepted", decided_by="Pat", date="2026-02-30")) == ["date"]
+
+
+def test_check_register_adr_must_exist(docs: Path) -> None:
+    assert register_kinds(docs, entry(adr="ADR-001")) == ["adr"]
+    good(docs, "Long form")
+    assert register_kinds(docs, entry(adr="ADR-001")) == []
+
+
+def test_check_register_screens_are_registry_keys_or_all(docs: Path) -> None:
+    assert register_kinds(docs, entry(screens=["all"])) == []
+    assert register_kinds(docs, entry(screens=["order-entry", "order-list"])) == []
+    assert register_kinds(docs, entry(screens=["OrderEntry"])) == ["screens"]  # a name, not a key
+    assert register_kinds(docs, entry(screens=["no-such"])) == ["screens"]
+    assert register_kinds(docs, entry(screens=[])) == ["screens"]
+
+
+def test_check_register_screens_skip_without_a_registry(docs: Path) -> None:
+    (docs / "Screens_Registry.md").unlink()
+    assert register_kinds(docs, entry(screens=["anything"])) == []
+
+
+def test_check_register_that_is_not_the_expected_object(docs: Path) -> None:
+    (docs / "decisions").mkdir()
+    (docs / "decisions" / "register.json").write_text("[1, 2]", encoding="utf-8")
+    result = run("check", "--docs", docs, "--json")
+    assert result.returncode == 1
+    assert [f["kind"] for f in json.loads(result.stdout)["findings"]] == ["register"]
+    assert run("index", "--docs", docs).returncode == 2
+
+
+def test_register_for_screen_includes_all(docs: Path) -> None:
+    write_register(docs, entry(id="D-1", screens=["order-entry"]), entry(id="D-2", screens=["order-list"]),
+                   entry(id="D-3", screens=["all"]), entry(id="D-4", screens=["order-list", "order-entry"]))
+    assert [e["id"] for e in adr.register_for_screen(docs, "order-entry")] == ["D-1", "D-3", "D-4"]
+    assert [e["id"] for e in adr.register_for_screen(docs, "order-list")] == ["D-2", "D-3", "D-4"]
+    assert [e["id"] for e in adr.register_for_screen(docs, "elsewhere")] == ["D-3"]
+    assert [e["id"] for e in adr.load_register(docs)] == ["D-1", "D-2", "D-3", "D-4"]
+
+
+def test_load_register_without_a_file_is_empty(docs: Path) -> None:
+    assert adr.load_register(docs) == [] and adr.register_for_screen(docs, "order-entry") == []
+    (docs / "decisions").mkdir()
+    (docs / "decisions" / "register.json").write_text("{bad", encoding="utf-8")
+    with pytest.raises(adr.CannotRun):
+        adr.load_register(docs)
+
+
+def test_register_is_written_lf_with_two_space_indent(docs: Path) -> None:
+    populate(docs)
+    raw = (docs / "decisions" / "register.json").read_bytes()
+    assert b"\r" not in raw and raw.startswith(b'{\n  "version": 1,\n  "decisions": [')

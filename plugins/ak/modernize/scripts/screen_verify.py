@@ -17,7 +17,9 @@ Findings, with the severity ladder of `TRACEBACK_GATES.md`:
   HIGH    the parity result says NO PARITY; a rule's test failed; a canary SURVIVED (the tests
           cannot see a line that matters); the rule-test result is missing; the screen produces
           output (`--output-screen`) and has no parity result
-  MEDIUM  a rule is NOT RUN, CLAIMED or UNTESTED; a canary is INCONCLUSIVE or had NO BASELINE; no
+  MEDIUM  a parity case differs and the decision that holds it waits for the owner review
+          (differs-proposed, verdict PARITY PENDING; the finding names the decision id);
+          a rule is NOT RUN, CLAIMED or UNTESTED; a canary is INCONCLUSIVE or had NO BASELINE; no
           canary was run; the fresh-input minimum was not met; a result file cannot be read; a
           waiver names no reviewer or no date (`by=` and `on=`); the coverage map names a test no
           test file defines, or could not be checked against one
@@ -72,11 +74,14 @@ def finding(severity: str, text: str) -> dict[str, str]:
 
 def check_parity(data: dict[str, Any], findings: list[dict[str, str]]) -> None:
     cases = data.get("cases") if isinstance(data.get("cases"), list) else []
-    if data.get("verdict") != "PARITY":
+    if data.get("verdict") not in ("PARITY", "PARITY PENDING"):
         problems = "; ".join(str(p) for p in data.get("problems") or []) or "no reason recorded"
         fresh_only = bool(data.get("problems")) and all("fresh input" in str(p) for p in data["problems"])
         findings.append(finding(MEDIUM if fresh_only else HIGH, f"parity: {data.get('verdict') or 'no verdict'}: {problems}"))
     for case in cases:
+        if isinstance(case, dict) and case.get("state") == "differs-proposed":
+            findings.append(finding(MEDIUM, f"parity case {case.get('id')} differs and decision {case.get('proposedDifference') or '(no id)'} "
+                                            "is waiting for the owner review"))
         if isinstance(case, dict) and case.get("state") == "differs-approved":
             findings.append(finding(LOW, f"parity case {case.get('id')} differs and a person accepted it: {case.get('approvedDifference')}"))
 

@@ -4,12 +4,16 @@
   "roles": [
     {
       "id": "parent",
-      "purpose": "Partition the requested screens into module groups, dispatch one group agent per group, own every shared-file write, collect HIGH gate findings from all groups and prompt the user once, then aggregate the run report.",
+      "purpose": "Partition the requested screens into module groups, dispatch one group agent per group, own every shared-file write, collect HIGH gate findings from all groups and prompt the user once, then aggregate the run report, and after Stage 5 write each screen's owner review and read the owner's answers back.",
       "runs_in_parallel": false,
       "may_prompt_user": true,
       "allowed_writes": [
         "Screens_Registry.md",
-        "Known_Issues.md"
+        "Known_Issues.md",
+        "decisions/register.json",
+        "errata.json",
+        "screens/{screen_key}/owner-review.md",
+        "screens/{screen_key}/owner-review.json"
       ],
       "prohibitions": [
         "Do not perform stage work for a screen a group agent owns; dispatch it.",
@@ -20,26 +24,23 @@
     },
     {
       "id": "screen_group",
-      "purpose": "Run Stages 1 to 4b of the per-screen pipeline for every screen in one module group, sequentially, writing only that group's artifacts and code, and stop: Stage 5 is a fresh reviewer's after the user's UI sign-off, and Stage 6 is the parent's.",
+      "purpose": "Run Stages 1 to 4b of the per-screen pipeline for every screen in one module group, sequentially, writing only that group's artifacts and code, and stop: Stage 5 is a fresh reviewer's, and the owner review after it is the parent's.",
       "runs_in_parallel": true,
       "may_prompt_user": false,
       "allowed_writes": [
-        "Screen_plans/{screen}.md",
-        "Coding_Records/{screen}.md",
-        "Test_Instruction/{screen}.md",
-        "Code_Review/{screen}.md",
-        "Final_Acceptance/{screen}.md",
-        "Bug_Reports/{screen}.md",
+        "screens/{screen_key}/contract.md",
+        "screens/{screen_key}/tests.md",
+        "screens/{screen_key}/evidence/",
         "{{BACKEND_ROOT}} paths owned by this group's module",
         "{{FRONTEND_ROOT}} paths owned by this group's module"
       ],
       "prohibitions": [
-        "Never write Screens_Registry.md or Known_Issues.md. Return the intended row or issue to the parent and let the parent write it; two agents editing either file concurrently corrupts it.",
-        "Never prompt the user. On a HIGH gate finding, pause and report to the parent.",
+        "Never write Screens_Registry.md, Known_Issues.md, decisions/register.json or errata.json. Return the intended row, issue, `adr.py record` or `errata.py record` command to the parent and let the parent run it; two agents editing one of those files concurrently corrupts it.",
+        "Never prompt the user. A question with a safe default is recorded as a decision and the work goes on; on a HIGH gate finding, or a question with no safe default, pause that screen and report to the parent.",
         "Never write under a backend or frontend directory belonging to another group.",
         "Never widen your own write scope. A needed path outside the allowlist is a BLOCKED report, not a decision you make.",
         "Never run a formatter or any --fix flag over a whole change list. Lint in check mode and report; a formatter run over an entire diff once reformatted seven files belonging to other people's work in progress.",
-        "Never run Stage 5 or Stage 6 for a screen you coded.",
+        "Never run Stage 5 or the owner review for a screen you coded.",
         "Never run a Stage 4 test command outside the stack lock: groups share one backend container and its test database."
       ]
     }

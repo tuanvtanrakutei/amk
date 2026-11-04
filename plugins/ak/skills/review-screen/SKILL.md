@@ -5,13 +5,13 @@ description: "Review one screen against every upstream artifact and record a ver
 
 # Review One Screen
 
-Run **Stage 5** for the screen named in the request, following `Code_Review/README.md`.
+Run **Stage 5** for the screen named in the request, and write its code review
+(`screens/{screen_key}/code-review.md`, earlier iterations in `code-review.history.md` beside it).
 `TRACEBACK_GATES.md` governs how a gate finding is classified and whether it may be upgraded
 or downgraded here. Read the stage card `${CLAUDE_PLUGIN_ROOT}/modernize/cards/review.md`, every part
-of it (part 1's header names them), which carries both and the `Code_Review` README template, rather
-than the manuals in full; open a manual section only when the card does not settle a question. Read
-the project's `Code_Review/README.md` only for its overrides and its index (a thin file), or where a
-full copy differs from the card. When the runtime has the `ak:reviewer` agent (opus), dispatch it as a fresh agent
+of it (part 1's header names them), which carries both and the plugin's code review template
+(`screen_code_review.md`), rather than the manuals in full; open a manual section only when the card does
+not settle a question. Read the project's `screens/README.md` only for its overrides. When the runtime has the `ak:reviewer` agent (opus), dispatch it as a fresh agent
 that did not write the code.
 
 The pipeline manuals named here by bare filename (`MASTER_WORKFLOW.md`, `TRACEBACK_GATES.md`,
@@ -23,28 +23,31 @@ resolve from `PROJECT_CONFIG.md`.
 ## Read everything upstream first, in one batch
 
 If no screen was named in the request, stop before reading anything and
-offer the registry rows that have a `Test_Instruction/{screen}.md` and no
-`Code_Review/{screen}.md`, by `priority`, as a numbered list, and wait for the choice — do not
+offer the registry rows that have a tests document and no code review, by `priority`, as a numbered list, and wait for the choice — do not
 guess a screen from recent conversation context.
 
-Then read the Stage 1 scope report (`screen_scope.py`), `Screen_plans/{screen}.md`, `Coding_Records/{screen}.md`,
-`Test_Instruction/{screen}.md`, the code files the coding record cites, every traceability row
-for the screen, and the open `Known_Issues.md` rows for the screen and module. These reads are
-independent — issue them together. If the screen has a `PARITY.json` from `screen_parity.py`, read it too:
-its verdict was computed from the bytes, so do not re-judge parity by eye. A `differs-approved` case is a
-difference a person accepted; check its reason names the owner and the date and that a `wont_fix`
-`traceability` row records it; an approval the tester wrote is a finding. Where the screen produces a file or a response and no
-`PARITY.json` exists, say so as a finding.
+Then read the Stage 1 scope report (`screen_scope.py`), the screen's contract (`screens/{screen_key}/contract.md`),
+its coding facts (`screens/{screen_key}/evidence/coding.json`), its tests (`screens/{screen_key}/tests.md`), the
+code files the coding facts list, the screen's entries in `decisions/register.json`, every traceability row
+for the screen, and the open `Known_Issues.md` rows for the screen and module. `screen_paths.py --docs <docs>
+--screen <screen> --key {screen_key} --json` prints where each artifact of the screen is. These reads are
+independent — issue them together. A `deviation` decision is judged against the contract it departs from;
+an open High-severity defect row is a blocker, and a Medium or Low one is folded into your findings. If the
+screen has a parity result from `screen_parity.py`, read it too: its verdict was computed from the bytes,
+so do not re-judge parity by eye. A `differs-approved` case must cite a `difference` decision whose answer
+gives the cause in one plain sentence; a case that cites none, or a cause that does not explain the
+difference, is a finding. The owner answers those decisions after you, in the owner review. Where the
+screen produces a file or a response and no parity result exists, say so as a finding.
 
 If the screen has a `*.rule-tests.json` from `screen_rule_tests.py`, read it too: a rule that is not
 TESTED (FAILING, NOT RUN, CLAIMED or UNTESTED) is a finding, whatever the coverage map says, and
-every waiver needs its reason checked against the screen plan.
+every waiver needs its reason checked against the contract.
 
-If any of the first four is missing, say which and review only what exists. A review that
+If the contract, the coding facts or the tests are missing, say which and review only what exists. A review that
 silently covers less than it appears to is the failure this stage exists to prevent.
 
-The measured facts in the coding record and the test instruction are generated blocks. Check that
-they are current before reading them:
+The coding facts and the tests document's blocks are generated. Check that they are current before
+reading them:
 
 ```bash
 python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_DIR}} --screen "<screen>" --only coding --check
@@ -52,13 +55,17 @@ python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_record.py" --docs {{DOCS_
 ```
 
 Exit `1` names each stale or missing block: a finding for the stage that writes it, which reruns
-`--write`. Do not rerun it yourself, since the review writes only `Code_Review/`.
+`--write`. Do not rerun it yourself, since the review writes only the code review.
 
-For the frontend track, read the latest UI sign-off round (`Test_Instruction/{screen_key}/ui-signoff.json`,
-else the table in `Test_Instruction/{screen}.md` §4.6). Until
-it is `accepted`, review the backend only and say the frontend waits on the user: the look is their
-decision. Once it is, check that the committed screenshot baselines are the accepted ones, and do
-not judge the look again.
+When `--only test --check` says the results are current, the stamp shows no code under the backend and
+frontend roots changed since the suites ran: read the results instead of rerunning the suites. Still run
+both lint commands and the scope check; rerun a suite only when it is stale, or when a finding depends on
+a case the results do not show.
+
+Review the frontend code without the look settled: the owner judges the look after you, in the owner
+review, from the UI round 4b recorded in the evidence folder (`evidence/ui-states.json`). Do not judge
+the look; a defect in code that renders it is still yours. When the owner sends back look changes, the
+next iteration reviews their diff only.
 
 Read the Stage 4 gate G4 findings in `Known_Issues.md` too (`screen_verify.py` computes them from the parity,
 canary and rule-test results). Confirm or adjust each with a recorded reason; none of them is closed by the
@@ -73,20 +80,19 @@ replace it, and they know nothing of legacy parity or the traceability rows, whi
 
 ## Verdict
 
-Write `Code_Review/{screen}.md` with findings and one verdict. Name each finding's severity with
+Write the code review with findings and one verdict. Name each finding's severity with
 the template's words only: blocker, should-fix, nit, follow-up. A blocker sends the screen back
 to Stage 3a; a business-rule ambiguity sends it back to Stage 1 with the business owner, not
 back to coding.
 
 The file holds the current review only. Move the previous iteration's findings table and append
-the changelog row to `Code_Review/{screen}.history.md`; read that file only to look up a finding's
+the changelog row to `code-review.history.md`; read that file only to look up a finding's
 earlier disposition by its number, since the next iteration would otherwise read every earlier one.
 
 `status_be` / `status_fe` become `verified` **only** when this stage approves. `implemented`
 means code exists; `verified` means this review passed. Conflating them is how a project comes
-to believe it has verified work it has only written. The review writes only `Code_Review/{screen}.md`
-and its history: the registry status, the issue rows and the `Code_Review/README.md` index row are
-intended rows, written by the parent at update gate 3 (by you, when this skill runs alone, after the
+to believe it has verified work it has only written. The review writes only the code review
+and its history: the registry status and the issue rows are intended rows, written by the parent at update gate 3 (by you, when this skill runs alone, after the
 review file is written).
 
 ## Checks that catch what a reading pass misses
@@ -110,6 +116,6 @@ still `n/a`, offer to name this screen there: it is the first reviewed example t
 screen's Stage 3b can follow. The user accepts or names another; the stage does not write it
 unasked.
 
-End with the next step and offer to run it: on `approved`, Stage 6 (`/ak:modernize-screen
-<screen>` with `accept only`); on a blocker, `/ak:code-screen <screen>`; on a business-rule
+End with the next step and offer to run it: on `approved`, the owner review (`/ak:modernize-screen
+<screen>` with `owner review only`); on a blocker, `/ak:code-screen <screen>`; on a business-rule
 ambiguity, the question for the business owner, which no skill answers.

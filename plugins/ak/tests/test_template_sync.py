@@ -293,6 +293,95 @@ def test_unusable_docs_directory(tmp_path):
     assert r.returncode == 2 and "unusable" in r.stderr
 
 
+# --- the layout picks the files (A140) ------------------------------------------------
+
+def screens_docs(root: Path, *, stages: bool = False) -> Path:
+    """Docs of a project with one folder per screen: `screens/README.md` and the docs README."""
+    d = root / "docs"
+    (d / "screens").mkdir(parents=True)
+    write(d, "README.md", template("DOCS_README.md"))
+    write(d, "screens/README.md", current_copy("screens_README.md"))
+    if stages:
+        for rel, name in ts.MAPPING:
+            if rel != "README.md":
+                (d / rel).parent.mkdir(parents=True, exist_ok=True)
+                write(d, rel, current_copy(name))
+    return d
+
+
+def files_of(docs: Path) -> list[str]:
+    return [f["file"] for f in json.loads(run("--docs", docs, "--json").stdout)["files"]]
+
+
+def test_the_screens_set_is_a_second_constant_and_mapping_is_unchanged():
+    assert ts.MAPPING_SCREENS == [("README.md", "DOCS_README.md"), ("screens/README.md", "screens_README.md")]
+    assert len(ts.MAPPING) == 7 and ("screens/README.md", "screens_README.md") not in ts.MAPPING
+    assert all((TEMPLATES / n).is_file() for _, n in ts.MAPPING_SCREENS)
+
+
+def test_a_new_layout_project_checks_the_screens_readme_and_not_the_stage_ones(tmp_path):
+    docs = screens_docs(tmp_path)
+    out = json.loads(run("--docs", docs, "--json").stdout)
+    assert out["layout"] == "screens" and "note" not in out
+    assert [f["file"] for f in out["files"]] == ["README.md", "screens/README.md"]
+    assert {f["status"] for f in out["files"]} == {"copy-current"}
+    assert run("--docs", docs, "--check").returncode == 0     # no six missing stage files
+
+
+def test_a_new_layout_screens_readme_missing_or_drifted_fails_check(tmp_path):
+    docs = screens_docs(tmp_path)
+    (docs / "screens" / "README.md").unlink()
+    assert status(docs, "screens/README.md")["status"] == "missing"
+    assert run("--docs", docs, "--check").returncode == 1
+    write(docs, "screens/README.md", "# my own\n")
+    assert status(docs, "screens/README.md")["status"] == "copy-drifted"
+    assert run("--docs", docs, "--check").returncode == 1
+
+
+def test_thin_works_on_the_screens_set(tmp_path):
+    docs = screens_docs(tmp_path)
+    assert run("--docs", docs, "--thin").returncode == 0
+    thin = (docs / "screens" / "README.md").read_text(encoding="utf-8")
+    assert thin.startswith("<!-- ak:template screens_README.md -->\n# Screens\n")
+    assert "## Project overrides\n\nNone.\n" in thin and "<!-- card" not in thin
+    assert status(docs, "screens/README.md")["status"] == "thin"
+    assert run("--docs", docs, "--check").returncode == 0
+
+
+def test_an_old_layout_project_keeps_todays_mapping(docs):
+    out = json.loads(run("--docs", docs, "--json").stdout)
+    assert out["layout"] == "stages" and "note" not in out
+    assert [f["file"] for f in out["files"]] == [rel for rel, _ in ts.MAPPING]
+    assert "screens/README.md" not in files_of(docs)
+    assert run("--docs", docs, "--check").returncode == 0
+
+
+def test_a_docs_folder_with_neither_layout_is_read_as_the_stage_layout(tmp_path):
+    (tmp_path / "docs").mkdir()
+    assert files_of(tmp_path / "docs") == [rel for rel, _ in ts.MAPPING]
+
+
+def test_a_mixed_project_checks_both_sets_and_says_so(docs):
+    (docs / "screens").mkdir()
+    write(docs, "screens/README.md", current_copy("screens_README.md"))
+    out = json.loads(run("--docs", docs, "--json").stdout)
+    assert out["layout"] == "mixed" and "both layouts" in out["note"]
+    assert [f["file"] for f in out["files"]] == [rel for rel, _ in ts.MAPPING] + ["screens/README.md"]
+    assert "README.md" in [f["file"] for f in out["files"]] and files_of(docs).count("README.md") == 1
+    assert "note: both layouts" in run("--docs", docs).stdout
+    assert run("--docs", docs, "--check").returncode == 0
+    (docs / "screens" / "README.md").unlink()
+    assert run("--docs", docs, "--check").returncode == 1
+
+
+def test_thin_on_a_mixed_project_thins_both_sets(docs):
+    (docs / "screens").mkdir()
+    write(docs, "screens/README.md", current_copy("screens_README.md"))
+    assert run("--docs", docs, "--thin").returncode == 0
+    for rel in ("screens/README.md", "Screen_plans/README.md"):
+        assert status(docs, rel)["status"] == "thin"
+
+
 def test_placeholder_may_span_lines_and_regex_characters_are_literal():
     assert ts.body_matches("use {{fill: a\nlong thing}} here (a+b) [x]", "use one\nline here (a+b) [x]")
     assert not ts.body_matches("use {{K}} here (a+b)", "use x here (aab)")
