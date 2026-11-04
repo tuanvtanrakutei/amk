@@ -10,9 +10,13 @@ the plugin and a release reaches every project.
 Usage:
     python template_sync.py --docs DIR [--check] [--thin] [--json]
 
-For each mapped file (`Screen_plans/README.md`, `Coding_Records/README.md`, `Test_Instruction/README.md`,
-`Code_Review/README.md`, `Final_Acceptance/README.md`, `Bug_Reports/README.md`, `README.md`) the file is
-classified against the CURRENT plugin template:
+The files checked follow the project's layout. A docs folder with a `screens/` folder (one folder
+per screen) checks `README.md` and `screens/README.md`. One with stage folders (`Screen_plans/`,
+`Coding_Records/`, ...) checks `Screen_plans/README.md`, `Coding_Records/README.md`,
+`Test_Instruction/README.md`, `Code_Review/README.md`, `Final_Acceptance/README.md`,
+`Bug_Reports/README.md` and `README.md`, as before. One with both checks both sets and says so;
+one with neither is read as the stage layout. Each file is classified against the CURRENT plugin
+template:
 
   thin           first line is the `<!-- ak:template NAME -->` marker. Its "Project overrides"
                  headings (`### ...`) must still name a template section that exists, else the
@@ -61,6 +65,17 @@ MAPPING = [
     ("Final_Acceptance/README.md", "Final_Acceptance_README.md"),
     ("Bug_Reports/README.md", "Bug_Reports_README.md"),
 ]
+
+# The files a project with one folder per screen keeps: the docs README and `screens/README.md`.
+# MAPPING above stays the stage-folder set; `mapping_for` picks by the project's layout.
+MAPPING_SCREENS = [
+    ("README.md", "DOCS_README.md"),
+    ("screens/README.md", "screens_README.md"),
+]
+STAGE_FOLDERS = ("Screen_plans", "Coding_Records", "Test_Instruction", "Code_Review", "Final_Acceptance",
+                 "Bug_Reports")
+MIXED_NOTE = ("both layouts are present (a `screens/` folder and stage folders): both sets of READMEs "
+              "are checked")
 
 MARKER_RE = re.compile(r"^<!--\s*ak:template\s+(\S+?)\s*-->\s*$")
 INDEX_RE = re.compile(r"^##\s+(?:\d+\.\s+)?Current\s")
@@ -245,9 +260,30 @@ def classify(docs: Path, rel: str, name: str, template: str) -> dict:
     return rec
 
 
+def layout_of(docs: Path) -> str:
+    """`screens` (a `screens/` folder, no stage folders), `mixed` (both), else `stages`.
+
+    A docs folder with neither is `stages`: the files bootstrap used to copy are the ones expected."""
+    has_screens = (docs / "screens").is_dir()
+    has_stages = any((docs / folder).is_dir() for folder in STAGE_FOLDERS)
+    if has_screens and has_stages:
+        return "mixed"
+    return "screens" if has_screens else "stages"
+
+
+def mapping_for(docs: Path) -> list[tuple[str, str]]:
+    """The (file, template) pairs to check for this project's layout."""
+    kind = layout_of(docs)
+    if kind == "screens":
+        return list(MAPPING_SCREENS)
+    if kind == "mixed":
+        return list(MAPPING) + [pair for pair in MAPPING_SCREENS if pair not in MAPPING]
+    return list(MAPPING)
+
+
 def run(docs: Path, thin: bool) -> list[dict]:
     results = []
-    for rel, name in MAPPING:
+    for rel, name in mapping_for(docs):
         template = read(TEMPLATES / name)
         rec = classify(docs, rel, name, template)
         if thin and rec["status"] == "copy-current":
@@ -296,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
     if not docs.is_dir():
         print(f"unusable: docs directory not found: {docs}", file=sys.stderr)
         return 2
-    if not all((TEMPLATES / n).is_file() for _, n in MAPPING):
+    if not all((TEMPLATES / n).is_file() for _, n in mapping_for(docs)):
         print(f"unusable: templates missing under {TEMPLATES}", file=sys.stderr)
         return 2
     if args.check and args.thin:
@@ -304,8 +340,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     results = run(docs, thin=args.thin)
     if args.json:
-        print(json.dumps({"docs": str(docs), "files": results}, ensure_ascii=False, indent=2))
+        kind = layout_of(docs)
+        out = {"docs": str(docs), "layout": kind, "files": results}
+        if kind == "mixed":
+            out["note"] = MIXED_NOTE
+        print(json.dumps(out, ensure_ascii=False, indent=2))
     else:
+        if layout_of(docs) == "mixed":
+            print("note: " + MIXED_NOTE)
         print(render(results))
     return 1 if args.check and any(failing(r) for r in results) else 0
 
