@@ -292,7 +292,13 @@ def issue_rows(text: str):
             yield line_no, int(m.group(1)), line
 
 
-def check_issues(f: Findings, docs_dir: str, issues_path: str, source_dir: str | None) -> None:
+def check_issues(
+    f: Findings,
+    docs_dir: str,
+    issues_path: str,
+    source_dir: str | None,
+    plugin_dir: str | None = None,
+) -> None:
     text = read(issues_path)
     where_base = rel(issues_path, docs_dir)
     seen: dict[int, int] = {}
@@ -320,7 +326,10 @@ def check_issues(f: Findings, docs_dir: str, issues_path: str, source_dir: str |
             for path_ref in set(re.findall(r"`([A-Za-z0-9_][A-Za-z0-9_/.-]*\.(?:py|ts|tsx|vb|sql))`", line)):
                 if "{" in path_ref or "*" in path_ref:
                     continue
-                if source_dir and not _exists_under(source_dir, path_ref):
+                # A row may cite one of the plugin's own scripts, which lives beside the
+                # docs' tooling rather than in the project's source tree.
+                if (source_dir and not _exists_under(source_dir, path_ref)
+                        and not (plugin_dir and _exists_under(plugin_dir, path_ref))):
                     f.add("LOW", "stale-resolved-anchor", "%s:%d" % (where_base, line_no),
                           "row #%d is resolved but cites `%s`, not found under the source tree"
                           % (num, path_ref))
@@ -656,7 +665,7 @@ def main(argv: list[str]) -> int:
 
     issues_path = os.path.join(docs, "Known_Issues.md")
     if os.path.isfile(issues_path):
-        check_issues(f, docs, issues_path, args.source_dir or None)
+        check_issues(f, docs, issues_path, args.source_dir or None, plugin_dir)
     else:
         f.add("MEDIUM", "missing-issue-log", "Known_Issues.md", "cross-screen issue log is absent")
 
