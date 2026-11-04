@@ -738,3 +738,71 @@ def test_a_screen_in_the_new_layout_is_read_from_its_own_folder(tmp_path: Path) 
     assert "screens/order-list/owner-review.md" in after[f"review:{LIST}"]["how_to_record"]
     assert set(after) == set(before)            # the coding record of another screen is still read in the old layout
 
+
+# --- owner reviews waiting on the owner ---------------------------------------------
+
+OWNER_PAGE = "# Owner review\n\n## 1. Recommendation\n\n**approve**: nothing open.\n"
+
+
+def owner_items(repo: Path) -> dict[str, dict]:
+    return {i: v for i, v in by_id(queue_of(repo)).items() if v["kind"] == "owner review"}
+
+
+def test_owner_review_is_a_kind_between_review_and_issue() -> None:
+    assert rq.KINDS.index("review") < rq.KINDS.index("owner review") < rq.KINDS.index("issue")
+    assert "owner review" in rq.RISK_RULES
+
+
+def test_a_new_layout_page_with_no_answer_is_waiting(tmp_path: Path) -> None:
+    repo = build_project(tmp_path)
+    folder = repo / "docs" / "screens" / "order-list"
+    folder.mkdir(parents=True)
+    (folder / "owner-review.md").write_text(OWNER_PAGE, encoding="utf-8")
+    queue = queue_of(repo)
+    items = owner_items(repo)
+    assert list(items) == [f"owner-review:{LIST}"]
+    item = items[f"owner-review:{LIST}"]
+    assert item["risk"] == "high" and item["screens"] == [LIST]
+    assert item["ask"] == f"Answer the owner review page for {LIST}"
+    assert item["evidence"] == "docs/screens/order-list/owner-review.md"
+    assert item["how_to_record"] == f"`owner_review.py read --docs docs --screen {LIST} --by <name>`"
+    assert queue["counts"]["by_kind"]["owner review"] == 1
+    assert "owner review" in rq.render_markdown(queue)
+
+
+def test_a_new_layout_page_with_an_answer_that_has_a_final_is_not_listed(tmp_path: Path) -> None:
+    repo = build_project(tmp_path)
+    folder = repo / "docs" / "screens" / "order-list"
+    folder.mkdir(parents=True)
+    (folder / "owner-review.md").write_text(OWNER_PAGE, encoding="utf-8")
+    (folder / "owner-review.json").write_text(json.dumps({"final": "accept", "by": "Ana"}), encoding="utf-8")
+    assert owner_items(repo) == {}
+
+
+def test_an_answer_record_without_final_still_waits(tmp_path: Path) -> None:
+    repo = build_project(tmp_path)
+    folder = repo / "docs" / "screens" / "order-list"
+    folder.mkdir(parents=True)
+    (folder / "owner-review.md").write_text(OWNER_PAGE, encoding="utf-8")
+    (folder / "owner-review.json").write_text(json.dumps({"answered": ["Q1"]}), encoding="utf-8")
+    assert list(owner_items(repo)) == [f"owner-review:{LIST}"]
+    (folder / "owner-review.json").write_text("{not json", encoding="utf-8")
+    assert list(owner_items(repo)) == [f"owner-review:{LIST}"]
+
+
+def test_an_old_layout_page_reads_its_review_json_beside_it(tmp_path: Path) -> None:
+    repo = build_project(tmp_path)
+    page = repo / "docs" / "Final_Acceptance" / f"{LIST}.md"
+    assert list(owner_items(repo)) == [f"owner-review:{LIST}"]
+    assert owner_items(repo)[f"owner-review:{LIST}"]["evidence"] == f"docs/Final_Acceptance/{LIST}.md"
+    page.with_suffix(".review.json").write_text(json.dumps({"final": "changes: x", "by": "Ana"}),
+                                                encoding="utf-8")
+    assert owner_items(repo) == {}
+
+
+def test_no_page_no_owner_review_item(tmp_path: Path) -> None:
+    repo = build_project(tmp_path, full=False)
+    assert owner_items(repo) == {}
+    (repo / "docs" / "screens" / "order-list").mkdir(parents=True)     # a folder with no page
+    assert owner_items(repo) == {}
+

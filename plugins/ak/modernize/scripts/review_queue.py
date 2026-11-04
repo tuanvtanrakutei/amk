@@ -31,6 +31,10 @@ Sources, each read only when it exists:
                        The four above are read in either layout: a screen with a `screens/{key}/`
                        folder has `contract.md`, `tests.md` and `owner-review.md` there, and no
                        coding record (so no coding-record rows).
+  owner reviews        one item per screen whose owner-review page exists (`screen_paths`, kind
+                       `owner-review`) and whose answer record has no `final`: `owner-review.json`
+                       in a screen folder, `<page>.review.json` beside an old-layout page
+                       (`owner_review.py` writes both). Risk `high`; `owner_review.py read` records it.
   issue log            `Known_Issues.md` Active Log rows `open` of type `business` or
                        `legacy-bug` (a decision needed) and `traceability` rows `open (HIGH)`,
                        unless the row points at a decision-queue item.
@@ -88,7 +92,8 @@ PAGE = "Review_Queue.md"
 DATA = "review_queue.json"
 DEPENDENCIES = "External_Dependencies.md"
 
-KINDS = ("decision", "architecture", "erratum", "plan approval", "test sign-off", "review", "issue", "external")
+KINDS = ("decision", "architecture", "erratum", "plan approval", "test sign-off", "review", "owner review",
+         "issue", "external")
 RISKS = ("high", "medium", "low")
 SEVERITY = {"HIGH": 3, "MEDIUM": 2, "LOW": 1}
 
@@ -102,6 +107,7 @@ RISK_RULES = {
     "plan approval": "medium",
     "test sign-off": "medium",
     "review": "high when the recommendation is not approve or approve with follow-ups; medium otherwise",
+    "owner review": "high: the screen is technically ready and only the owner's answer is missing",
     "issue": "high for `open (HIGH)` and for a blocked track; otherwise the row's severity suffix, "
              "medium when it has none",
     "external": "high when it blocks a screen in the registry and is still `to-send`, or when it is "
@@ -650,6 +656,37 @@ def acceptance_items(project: Project) -> list[dict[str, Any]]:
     return items
 
 
+def owner_answer_path(project: Project, screen: str, key: str, page: Path) -> Path:
+    """Where `owner_review.py` keeps the owner's answer: `owner-review.json` in a screen folder, else
+    `<page>.review.json` beside the page (the stage-folder layout has no answer file of its own)."""
+    path = sp.artifact(project.docs, screen, key, "owner-answer")
+    return path if path is not None else page.with_suffix(".review.json")
+
+
+def owner_review_items(project: Project) -> list[dict[str, Any]]:
+    """One item per screen whose owner-review page exists and whose answer record has no `final`."""
+    keys = {s["screen"]: s["screen_key"] for s in project.screens if s["screen_key"]}
+    items = []
+    for screen, page in per_screen_files(project, "owner-review"):
+        key = keys.get(screen, screen)
+        record = owner_answer_path(project, screen, key, page)
+        final = ""
+        if record.is_file():
+            try:
+                data = json.loads(record.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                data = None
+            final = str(data.get("final") or "") if isinstance(data, dict) else ""
+        if final:
+            continue
+        items.append(make("owner review", "high", [screen],
+                          f"Answer the owner review page for {screen}",
+                          project.rel(page),
+                          f"`owner_review.py read --docs {project.rel(project.docs)} --screen {screen} --by <name>`",
+                          project.rel(page), f"owner-review:{screen}"))
+    return items
+
+
 def issue_items(project: Project, known: set[str], names: ScreenNames) -> list[dict[str, Any]]:
     path = project.docs / "Known_Issues.md"
     if not path.is_file():
@@ -812,7 +849,8 @@ def build(project: Project, as_of: date | None = None) -> dict[str, Any]:
     names = ScreenNames(project)
     decisions, known = decision_items(project, names)
     items = decisions + erratum_items(project, names) + coding_items(project) + plan_items(project, known)
-    items += test_items(project) + acceptance_items(project) + issue_items(project, known, names)
+    items += test_items(project) + acceptance_items(project) + owner_review_items(project)
+    items += issue_items(project, known, names)
     items += external_items(project, names)
     items += adr_items(project)
     items += blocked_items(project, items)
