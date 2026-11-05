@@ -535,7 +535,8 @@ def read_review(docs: Path, screen: str, key: str) -> dict[str, Any] | None:
                 if not any(d.values()):
                     continue
                 status = plain(d.get("status", "")).lower() if "status" in header else "open"
-                if status not in CLOSED:
+                word = re.match(r"[a-z-]*", status).group(0)   # "closed (parent, 2026-01-02)" is closed
+                if word not in CLOSED:
                     findings.append({"n": d.get("#", ""), "severity": norm_severity(d["severity"]), "track": d.get("track", ""),
                                      "location": d.get("location", ""), "finding": d.get("finding", "")})
             break

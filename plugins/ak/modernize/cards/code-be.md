@@ -163,6 +163,8 @@ Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the con
 
 **The legacy half of parity starts at G2.** The legacy cases are chosen from the contract and run through the legacy engine, so they need no new code. A tester dispatched for that half alone runs beside 3a and 3b and saves each legacy output. 4a then produces the new half and compares.
 
+**A report's legacy sample comes before Stage 2.** G2 rates a missing primary output sample HIGH (`TRACEBACK_GATES.md` §G2 evidence). On a screen that owns a print, the planner reached G2 without one, the gate stopped the run, and a legacy capture and a planner resume followed. So after Stage 1, for every report or export the scope names, the parent looks in `{{EVIDENCE_OUTPUT_DIR}}` for a sample. With none, and with legacy capture granted in `PROJECT_CONFIG.md` §Standing Permissions, the legacy tester captures it (the print preview saved as PDF or text, the export file) before the planner is dispatched, and the planner cites it. Without the grant, ask once, as for any permission.
+
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Traceback Gates
 
@@ -316,7 +318,7 @@ G3 has two sub-checks because the pipeline now covers both tracks. Report them s
 
 G4 reads files that other scripts wrote. Where a rule is not in scope for the screen, the person waives it in `screen_rule_tests.py` with a reason, who accepted it and the date (`--waive "BR-X=reason;by=NAME;on=YYYY-MM-DD"`); the gate lists the waiver at LOW and does not re-judge it. A waiver with no reviewer or no date is MEDIUM: nothing records who accepted it. The coverage map's test names are looked up in the test files (`--coverage-map` with `--tests`); a name no file defines is MEDIUM.
 
-A parity difference is the owner's to accept, after Stage 5, and is not asked during the stage. The tester records it as a decision of kind `difference` in `decisions/register.json`, its cause in one plain sentence, and writes the case's `approvedDifference` as that decision id and `default; the owner answers at the owner review` (`BACKEND_TESTING.md`, parity). G4 lists it at LOW. The decision is its record, so no `traceability` row is filed for it; the owner's answer on the owner review moves the decision to `accepted` or `changed`, and a `changed` one goes back as a fix.
+A parity difference is the owner's to accept, after Stage 5, and is not asked during the stage. The tester records it as a decision of kind `difference` in `decisions/register.json`, its cause in one plain sentence, and writes the case's `proposedDifference` as that decision id (`BACKEND_TESTING.md`, parity). Parity says PARITY PENDING and G4 lists it at MEDIUM; once the owner accepts the decision, `owner_review.py read` writes the case's `approvedDifference` and G4 lists it at LOW. The decision is its record, so no `traceability` row is filed for it; the owner's answer on the owner review moves the decision to `accepted` or `changed`, and a `changed` one goes back as a fix.
 
 <!-- from TRACEBACK_GATES.md -->
 > Source: TRACEBACK_GATES.md § Anchor Format

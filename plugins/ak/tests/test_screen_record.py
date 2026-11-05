@@ -1244,3 +1244,17 @@ def test_a_pending_parity_alone_is_a_follow_up_even_without_a_g4_finding(tmp_pat
     _, summary, *_ = write(docs)
     assert summary["recommendation"]["value"] == "approve with follow-ups"
     assert summary["recommendation"]["rule"] == "1 parity difference waits for the owner review"
+
+
+def test_a_finding_whose_status_cell_starts_with_closed_is_closed(tmp_path):
+    """A note after the status word kept a fixed finding open, with no warning (A142, gap 21)."""
+    import screen_record as sr  # noqa: PLC0415
+    docs = make_new(tmp_path, review=False)
+    rows = "\n".join([
+        "| 1 | should-fix | backend | a.py | fixed by the parent | x | closed (parent, 2026-11-05) |",
+        "| 2 | nit | frontend | b.tsx | still there | x | open |",
+        "| 3 | nit | frontend | c.tsx | a word before closed is not a close | x | not closed |",
+    ]) + "\n"
+    (docs / "screens" / KEY / "code-review.md").write_text(REVIEW.format(screen=SCREEN, verdict="approved", rows=rows), encoding="utf-8", newline="\n")
+    found = sr.read_review(docs, SCREEN, KEY)
+    assert [f["n"] for f in found["open"]] == ["2", "3"]

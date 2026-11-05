@@ -62,7 +62,7 @@ and update gate 3 is written:
 | `accept` | Ready to merge. Every decision answered `ok` is `accepted`; follow-ups stay as issue rows |
 | `changes: <list>` about the look | One batch to 3b, then 4b (a new round in `evidence/ui-states.json`), then one Stage 5 iteration scoped to the diff, then `owner_review.py write --force` and the owner answers the new page. `write` refuses a page whose final answer was read back, which is why `--force` is needed |
 | `changes: <list>` about behavior | Back to the stage the change touches: 3a for a rule, Stage 2 when the contract changes. Then the affected downstream stages, a diff-only review, and the page again |
-| A decision answered `change:` | The register holds the owner's answer; the stage it touches implements it, in the same batch as the FINAL changes. A parity difference answered `change:` loses its `approvedDifference` |
+| A decision answered `change:` | The register holds the owner's answer; the stage it touches implements it, in the same batch as the FINAL changes. A parity difference answered `change:` keeps its `proposedDifference`; one answered `ok` gets its `approvedDifference` from `read` |
 
 A recommendation of `fix required` or `test rerun required` on the page is routed back before the owner is asked: the owner decides on a screen that is technically ready, not on one that is not.
 
@@ -349,6 +349,8 @@ Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the con
 
 **The legacy half of parity starts at G2.** The legacy cases are chosen from the contract and run through the legacy engine, so they need no new code. A tester dispatched for that half alone runs beside 3a and 3b and saves each legacy output. 4a then produces the new half and compares.
 
+**A report's legacy sample comes before Stage 2.** G2 rates a missing primary output sample HIGH (`TRACEBACK_GATES.md` §G2 evidence). On a screen that owns a print, the planner reached G2 without one, the gate stopped the run, and a legacy capture and a planner resume followed. So after Stage 1, for every report or export the scope names, the parent looks in `{{EVIDENCE_OUTPUT_DIR}}` for a sample. With none, and with legacy capture granted in `PROJECT_CONFIG.md` §Standing Permissions, the legacy tester captures it (the print preview saved as PDF or text, the export file) before the planner is dispatched, and the planner cites it. Without the grant, ask once, as for any permission.
+
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Rule 3 — Parallelize across screens only when modules differ
 
@@ -380,7 +382,7 @@ Frontend files are a second axis: if two screens share a frontend layout, route 
 
 Gates G1 to G4 also write `traceability` rows — see `TRACEBACK_GATES.md`.
 
-The coding facts (`evidence/coding.json`) read the registry, so after a status write at gate 2, 3 or 4 the parent reruns `screen_record.py --write --only coding` for that screen; otherwise they still show the status before the write.
+The coding facts (`evidence/coding.json`) read the registry, so after a status write at gate 2, 3 or 4 the parent reruns `screen_record.py --write --only coding --base <the branch's base> --ak <AK_RUN_DIR>` for that screen; otherwise they still show the status before the write. Pass the same `--base` and `--ak` on every run: without `--base` the files block counts only uncommitted files, without `--ak` the decisions block reads no queue, and two runs that differ in either disagree for no change of the code.
 
 An accepted difference from the legacy is not an issue row: it is a decision of kind `difference` in `decisions/register.json` (§No Owner Question During A Stage). Earlier releases filed a `wont_fix` `traceability` row per accepted difference at a fifth gate; the register replaced it, so the owner's answer lives in one place.
 
@@ -493,8 +495,8 @@ Stage 4a — Backend test:
   before writing artifacts, if that directory is in use.
 - Parity differences: record each as a decision of kind `difference`, its cause in one plain
   sentence ("same rows, other order" for an order difference), the case file as evidence. Write the
-  case's `approvedDifference` as that decision id and "default; the owner answers at the owner
-  review", never as an owner's approval, so G4 lists it at LOW instead of stopping on NO PARITY.
+  case's `proposedDifference` as that decision id, never `approvedDifference`, which only the
+  owner's answer writes: parity says PARITY PENDING and G4 lists it at MEDIUM instead of stopping on NO PARITY.
 - A legacy fact measured that contradicts or extends the extraction: `errata.py record`.
 - Closing gate: tests green, or an explicit blocker with a recorded rerun command. After G4,
   `screen_record.py --stamp` (same `--docs`, `--screen`) records the commit and the uncommitted files the

@@ -8,6 +8,8 @@
                           --screens KEY,KEY|all [--evidence X,Y] [--rests-on X,Y] [--if-wrong T] [--cost T]
                           [--adr ADR-NNN] [--state default|proposed]
     python3 adr.py answer --docs DIR --id D-... --by NAME [--date YYYY-MM-DD] (--accept | --change TEXT) [--note TEXT]
+    python3 adr.py supersede --docs DIR --id D-... --by-id D-... --by NAME [--date YYYY-MM-DD] [--note TEXT]
+    python3 adr.py cites  --docs DIR --id D-... [--screens KEY,KEY]
     python3 adr.py index  --docs DIR [--check]
     python3 adr.py check  --docs DIR [--ak DIR] [--json]
 
@@ -40,6 +42,14 @@ The file is authored and committed; the header is the only part a program reads:
   answer  only for an entry in state `default` or `proposed`: `--accept` makes it `accepted`; `--change TEXT`
           makes it `changed`, TEXT becomes `answer` and the old answer is kept in `note` after `--note`.
           Sets `decided_by` and `date`. It records what the owner said; it never invents it.
+  supersede  an entry a later one replaces (any state but superseded): state `superseded`, `superseded_by`
+          the later id (which must be recorded and must not be superseded itself), who and when; the
+          old state goes into `note`. `register_for_screen` leaves superseded entries out, so the owner
+          page shows only the entry that holds.
+  cites   prints `file:line: text` for every line of `screens/<key>/` (the entry's own screens, or
+          `--screens`) that names the id as a whole token, the evidence folder and the generated owner
+          page excepted. Run it for a
+          decision answered `change:`: every line it prints restates the old answer and is read again.
   index   writes `decisions/README.md` (generated, `Audience: person`): the ADR table, then the register
           grouped by state, waiting entries (proposed, default) first. `--check` writes nothing and exits 1
           when the file is missing or stale.
@@ -52,11 +62,11 @@ The file is authored and committed; the header is the only part a program reads:
 
 The register, `decisions/register.json`, holds every decision of the modernization, large or small, beside
 the ADRs (an ADR is the long form of one entry, linked by `adr`). `{"version": 1, "decisions": [...]}`, each:
-id, question, answer, state (default | proposed | accepted | changed), kind (default: a stage applied it
+id, question, answer, state (default | proposed | accepted | changed | superseded), kind (default: a stage applied it
 and goes on; difference: an accepted difference from the legacy, evidence is the parity case file;
 deviation: a change from the screen's contract; design: anything else), screens (keys or `all`), evidence,
 rests_on (extraction decision or errata ids, never their text), adr, decided_by, date, note, if_wrong,
-cost_to_change. Other scripts read it with `load_register(docs)` and `register_for_screen(docs, key)`.
+cost_to_change, and `superseded_by` on a superseded entry only. Other scripts read it with `load_register(docs)` and `register_for_screen(docs, key)`.
 
 Exit status: 0 done / clean, 1 findings (check) or a stale index (index --check) or a refused
 change (decide), 2 when an input cannot be used.
@@ -472,12 +482,13 @@ def cmd_decide(args: argparse.Namespace) -> int:
 # --- the decisions register: `<docs>/decisions/register.json` ----------------------------
 
 REGISTER = "register.json"
-STATES = ("default", "proposed", "accepted", "changed")
+STATES = ("default", "proposed", "accepted", "changed", "superseded")
 KINDS = ("default", "difference", "deviation", "design")
 WAITING = ("proposed", "default")
-RENDER_ORDER = ("proposed", "default", "changed", "accepted")
+RENDER_ORDER = ("proposed", "default", "changed", "accepted", "superseded")
 ENTRY_KEYS = ("id", "question", "answer", "state", "kind", "screens", "evidence", "rests_on", "adr",
               "decided_by", "date", "note", "if_wrong", "cost_to_change")
+OPTIONAL_KEYS = ("superseded_by",)  # written only by `supersede`; an older register has no such field
 LIST_KEYS = ("screens", "evidence", "rests_on")
 TEXT_KEYS = ("question", "answer")
 OPTIONAL_TEXT = ("decided_by", "date", "note", "if_wrong", "cost_to_change")
@@ -499,14 +510,17 @@ def load_register(docs: Path) -> list[dict[str, Any]]:
     return [e for e in data["decisions"] if isinstance(e, dict)]
 
 
-def register_for_screen(docs: Path, screen_key: str) -> list[dict[str, Any]]:
-    """The entries that name `screen_key`, and those for `all` screens."""
+def register_for_screen(docs: Path, screen_key: str, superseded: bool = False) -> list[dict[str, Any]]:
+    """The entries that name `screen_key`, and those for `all` screens; a superseded entry only on request,
+    since the entry that replaced it says what holds now."""
     return [e for e in load_register(docs)
-            if isinstance(e.get("screens"), list) and (screen_key in e["screens"] or "all" in e["screens"])]
+            if isinstance(e.get("screens"), list) and (screen_key in e["screens"] or "all" in e["screens"])
+            and (superseded or e.get("state") != "superseded")]
 
 
 def _ordered(entry: dict[str, Any]) -> dict[str, Any]:
     out = {key: entry.get(key) for key in ENTRY_KEYS}
+    out.update({k: entry[k] for k in OPTIONAL_KEYS if k in entry})
     out.update({k: v for k, v in entry.items() if k not in out})
     return out
 
@@ -579,6 +593,97 @@ def cmd_answer(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_supersede(args: argparse.Namespace) -> int:
+    """An entry a later one replaces: `superseded`, `superseded_by` the later id, who and when.
+
+    Without it the replaced entry stayed `accepted` beside the one that replaced it, and the owner's page
+    showed both as holding."""
+    docs = args.docs
+    if not docs.is_dir():
+        raise CannotRun(f"--docs {docs} is not a directory")
+    when = args.date or date.today().isoformat()
+    if not (DATE.match(when) and _real_date(when)):
+        raise CannotRun(f"--date wants YYYY-MM-DD, got {when!r}")
+    if not norm(args.by):
+        raise CannotRun("--by names the person who decided; it is empty")
+    entries = load_register(docs)
+    by_id = {e.get("id"): e for e in entries}
+    old, new = norm(args.id), norm(args.by_id)
+    if old not in by_id:
+        raise CannotRun(f"{old} is not in {register_path(docs)}")
+    if new not in by_id:
+        raise CannotRun(f"--by-id {new} is not in {register_path(docs)}: record the entry that replaces it first")
+    if old == new:
+        raise CannotRun("an entry cannot replace itself")
+    if by_id[new].get("state") == "superseded":
+        raise CannotRun(f"{new} is superseded itself; name the entry that holds now")
+    entry = by_id[old]
+    if entry.get("state") == "superseded":
+        print(f"adr: {old} is already superseded by {entry.get('superseded_by')}", file=sys.stderr)
+        return 1
+    note = norm(args.note) if args.note and args.note.strip() else None
+    was = f"Was {entry.get('state')}"
+    entry["note"] = " ".join(x for x in (note, was, entry.get("note")) if x)
+    entry["state"], entry["superseded_by"] = "superseded", new
+    entry["decided_by"], entry["date"] = norm(args.by), when
+    save_register(docs, entries)
+    print(f"{old}: superseded by {new}, by {entry['decided_by']}, {when}")
+    return 0
+
+
+CITE_SUFFIXES = (".md", ".json")
+
+
+def cite_pattern(ident: str) -> re.Pattern[str]:
+    """The id as a whole token: D-2 is not D-20 nor D-2a."""
+    return re.compile(r"(?<![\w-])" + re.escape(ident) + r"(?![\w-])")
+
+
+def cites(docs: Path, ident: str, screens: list[str] | None = None) -> list[tuple[Path, int, str]]:
+    """(file, line number, line) for every line that names `ident` in the folders of the screens it is for.
+
+    A changed decision is restated in prose across a screen's contract and tests. Editing one section and
+    leaving the others cost a review iteration; this lists every line to read, the register excepted."""
+    entry = next((e for e in load_register(docs) if e.get("id") == ident), None)
+    keys = screens if screens else (entry.get("screens") if entry and isinstance(entry.get("screens"), list) else [])
+    folders: list[Path] = []
+    root = docs / "screens"
+    if "all" in keys or not keys:
+        folders = [p for p in sorted(root.iterdir()) if p.is_dir()] if root.is_dir() else []
+    else:
+        folders = [root / k for k in keys if (root / k).is_dir()]
+    pattern = cite_pattern(ident)
+    found: list[tuple[Path, int, str]] = []
+    for folder in folders:
+        for path in sorted(folder.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in CITE_SUFFIXES or "evidence" in path.relative_to(folder).parts \
+                    or path.name.startswith("owner-review."):  # the owner page is generated from the register
+                continue
+            try:
+                lines = read_text(path).split("\n")
+            except (OSError, UnicodeDecodeError):
+                continue
+            found += [(path, n, line.strip()) for n, line in enumerate(lines, 1) if pattern.search(line)]
+    return found
+
+
+def cmd_cites(args: argparse.Namespace) -> int:
+    docs = args.docs
+    if not docs.is_dir():
+        raise CannotRun(f"--docs {docs} is not a directory")
+    ident = norm(args.id)
+    rows = cites(docs, ident, split_list(args.screens) if args.screens else None)
+    for path, n, line in rows:
+        try:
+            shown = path.relative_to(docs).as_posix()
+        except ValueError:
+            shown = str(path)
+        print(f"{shown}:{n}: {line}")
+    if not rows:
+        print(f"{ident}: no line in the screen folders names it")
+    return 0
+
+
 def check_register(docs: Path) -> list[dict[str, str]]:
     findings: list[dict[str, str]] = []
     try:
@@ -599,7 +704,7 @@ def check_register(docs: Path) -> list[dict[str, str]]:
         elif ident in seen:
             add("id", "the id is used twice")
         seen.add(ident)
-        unknown = sorted(set(entry) - set(ENTRY_KEYS))
+        unknown = sorted(set(entry) - set(ENTRY_KEYS) - set(OPTIONAL_KEYS))
         if unknown:
             add("schema", "unknown field(s): " + ", ".join(unknown))
         missing = [k for k in ENTRY_KEYS if k not in entry]
@@ -617,11 +722,19 @@ def check_register(docs: Path) -> list[dict[str, str]]:
                 add("schema", f"`{key}` must be a string or null")
         state, kind = entry.get("state"), entry.get("kind")
         if "state" in entry and state not in STATES:
-            add("state", f"state {state!r} is not default, proposed, accepted or changed")
+            add("state", f"state {state!r} is not default, proposed, accepted, changed or superseded")
+        later = entry.get("superseded_by")
+        if state == "superseded":
+            if not (isinstance(later, str) and later):
+                add("superseded-by", "superseded but `superseded_by` names no entry")
+            elif not any(e.get("id") == later for e in entries):
+                add("superseded-by", f"superseded by {later}, which is not in the register")
+        elif later is not None:
+            add("superseded-by", f"`superseded_by` is set but the state is {state!r}")
         if "kind" in entry and kind not in KINDS:
             add("kind", f"kind {kind!r} is not default, difference, deviation or design")
         who, when = entry.get("decided_by"), entry.get("date")
-        if state in ("accepted", "changed"):
+        if state in ("accepted", "changed", "superseded"):
             if not who:
                 add("decided-by", f"{state} but `decided_by` is empty")
             if not when:
@@ -861,6 +974,17 @@ def build_parser() -> argparse.ArgumentParser:
     which.add_argument("--accept", action="store_true", help="the owner agrees with the answer as recorded")
     which.add_argument("--change", help="the owner's own answer; the old one is kept in the note")
     answer.add_argument("--note", help="the owner's words, quoted")
+    sup = sub.add_parser("supersede", help="mark an entry replaced by a later one")
+    sup.add_argument("--docs", "--docs-dir", dest="docs", required=True, type=Path)
+    sup.add_argument("--id", required=True, help="the entry that no longer holds")
+    sup.add_argument("--by-id", required=True, help="the entry that replaces it; it must be recorded")
+    sup.add_argument("--by", required=True, help="the person who decided")
+    sup.add_argument("--date", help="YYYY-MM-DD; default today")
+    sup.add_argument("--note", help="why, in the owner's words")
+    cite = sub.add_parser("cites", help="list the lines of the screen folders that name a decision id")
+    cite.add_argument("--docs", "--docs-dir", dest="docs", required=True, type=Path)
+    cite.add_argument("--id", required=True)
+    cite.add_argument("--screens", help="comma list of screen_key values; default: the entry's own screens")
     index = sub.add_parser("index", help="write decisions/README.md")
     index.add_argument("--docs", "--docs-dir", dest="docs", required=True, type=Path)
     index.add_argument("--check", action="store_true", help="write nothing; exit 1 when it is stale")
@@ -877,7 +1001,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if getattr(args, "ak", None) is not None:
         args.ak = sd.resolve_run_dir(args.ak)
-    handlers = {"new": cmd_new, "decide": cmd_decide, "record": cmd_record, "answer": cmd_answer, "index": cmd_index, "check": cmd_check}
+    handlers = {"new": cmd_new, "decide": cmd_decide, "record": cmd_record, "answer": cmd_answer,
+                "supersede": cmd_supersede, "cites": cmd_cites, "index": cmd_index, "check": cmd_check}
     try:
         return handlers[args.command](args)
     except CannotRun as problem:

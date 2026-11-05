@@ -5,6 +5,23 @@
 > This card has 2 parts: `code-fe.md`, `code-fe.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from CONVENTIONS.md -->
+> Source: CONVENTIONS.md § 1. Naming And Formatting
+
+## 1. Naming And Formatting
+
+- `snake_case` for Python identifiers and for JSON field names.
+- Field naming, matched to the target schema:
+  - business codes end in `{{CODE_FIELD_SUFFIX}}`
+  - boolean flags end in `{{BOOL_FIELD_SUFFIX}}`
+  - datetimes end in `{{TIME_FIELD_SUFFIX}}`
+- Model `Meta` sets `db_table`, `verbose_name`, and `ordering`.
+- `verbose_name` in `{{VERBOSE_NAME_LANG}}`; `help_text` in `{{HELP_TEXT_LANG}}`.
+- Foreign keys use a protective delete policy by default. A cascading delete is a deliberate decision that must appear in the screen's contract, because it changes what a user's delete action destroys.
+- Import order: standard library, then Django and DRF, then third-party, then local — one blank line between groups.
+- Maximum line length `{{MAX_LINE_LENGTH}}`.
+- Master models inherit `{{MODEL_BASE_CLASS}}` where the project defines one.
+
+<!-- from CONVENTIONS.md -->
 > Source: CONVENTIONS.md § 2. Numbers And Dates
 
 ## 2. Numbers And Dates

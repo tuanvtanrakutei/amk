@@ -308,6 +308,8 @@ Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the con
 
 **The legacy half of parity starts at G2.** The legacy cases are chosen from the contract and run through the legacy engine, so they need no new code. A tester dispatched for that half alone runs beside 3a and 3b and saves each legacy output. 4a then produces the new half and compares.
 
+**A report's legacy sample comes before Stage 2.** G2 rates a missing primary output sample HIGH (`TRACEBACK_GATES.md` §G2 evidence). On a screen that owns a print, the planner reached G2 without one, the gate stopped the run, and a legacy capture and a planner resume followed. So after Stage 1, for every report or export the scope names, the parent looks in `{{EVIDENCE_OUTPUT_DIR}}` for a sample. With none, and with legacy capture granted in `PROJECT_CONFIG.md` §Standing Permissions, the legacy tester captures it (the print preview saved as PDF or text, the export file) before the planner is dispatched, and the planner cites it. Without the grant, ask once, as for any permission.
+
 <!-- /card -->
 <!-- card: orch -->
 ### Rule 3 — Parallelize across screens only when modules differ
@@ -343,7 +345,7 @@ Within Stage 4a, independent test suites may run concurrently. Within Stage 5, e
 
 Gates G1 to G4 also write `traceability` rows — see `TRACEBACK_GATES.md`.
 
-The coding facts (`evidence/coding.json`) read the registry, so after a status write at gate 2, 3 or 4 the parent reruns `screen_record.py --write --only coding` for that screen; otherwise they still show the status before the write.
+The coding facts (`evidence/coding.json`) read the registry, so after a status write at gate 2, 3 or 4 the parent reruns `screen_record.py --write --only coding --base <the branch's base> --ak <AK_RUN_DIR>` for that screen; otherwise they still show the status before the write. Pass the same `--base` and `--ak` on every run: without `--base` the files block counts only uncommitted files, without `--ak` the decisions block reads no queue, and two runs that differ in either disagree for no change of the code.
 
 An accepted difference from the legacy is not an issue row: it is a decision of kind `difference` in `decisions/register.json` (§No Owner Question During A Stage). Earlier releases filed a `wont_fix` `traceability` row per accepted difference at a fifth gate; the register replaced it, so the owner's answer lives in one place.
 
@@ -454,8 +456,8 @@ Stage 4a — Backend test:
   before writing artifacts, if that directory is in use.
 - Parity differences: record each as a decision of kind `difference`, its cause in one plain
   sentence ("same rows, other order" for an order difference), the case file as evidence. Write the
-  case's `approvedDifference` as that decision id and "default; the owner answers at the owner
-  review", never as an owner's approval, so G4 lists it at LOW instead of stopping on NO PARITY.
+  case's `proposedDifference` as that decision id, never `approvedDifference`, which only the
+  owner's answer writes: parity says PARITY PENDING and G4 lists it at MEDIUM instead of stopping on NO PARITY.
 - A legacy fact measured that contradicts or extends the extraction: `errata.py record`.
 - Closing gate: tests green, or an explicit blocker with a recorded rerun command. After G4,
   `screen_record.py --stamp` (same `--docs`, `--screen`) records the commit and the uncommitted files the
@@ -535,7 +537,7 @@ The owner decides once per screen, after Stage 5, from one page generated from t
 2. **Give the owner the page's path, and wait.** Ask nothing else: every question is on the page, in its answer block. In a batch, give every page at once.
 3. **Read the answers back:** `owner_review.py read --docs {{DOCS_DIR}} --screen "{screen}" --by "<owner>"`. It writes each decision's answer to the register, each erratum's to `errata.json`, and FINAL to `owner-review.json`. It refuses a page that changed after it was written, because the owner may have answered another page: write it again and give it again.
 4. **Apply the errata:** `errata.py apply --docs {{DOCS_DIR}} --ak {{AK_RUN_DIR}}` (§Errata).
-5. **Route by FINAL.** `accept`: the screen is ready to merge. `changes: <list>`: a change to the look goes to 3b and 4b as one batch, then one Stage 5 iteration over the diff only, then `owner_review.py write --force` (`write` refuses a page whose final answer was read back) and the owner answers the new page. A change of behavior goes back to the stage it touches. A parity difference answered `change:` loses its `approvedDifference` and is fixed in the same batch.
+5. **Route by FINAL.** `accept`: the screen is ready to merge. `changes: <list>`: a change to the look goes to 3b and 4b as one batch, then one Stage 5 iteration over the diff only, then `owner_review.py write --force` (`write` refuses a page whose final answer was read back) and the owner answers the new page. A change of behavior goes back to the stage it touches. A parity difference answered `change:` keeps its `proposedDifference` and is fixed in the same batch. For each decision answered `change:`, `read` prints every line of the screen folder that names it (`adr.py cites`); the batch edits all of them, since a contract restates a decision in several sections and a review iteration found the ones an edit of the first section missed. A decision a later one replaces is marked `adr.py supersede`, and an erratum a later one corrects `errata.py supersede`; the page then shows only what holds. The forced page leaves FINAL blank: the answer read back belongs to the earlier round, which `owner-review.json` keeps under `rounds`.
 
 The owner review writes no track status: `verified` is granted at Stage 5, and acceptance lives in `owner-review.json`.
 

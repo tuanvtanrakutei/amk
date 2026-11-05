@@ -50,10 +50,10 @@ When a parity case differs from the legacy output:
 1. Find the cause, and write it in one plain sentence a business reader follows. A difference only in row order is written "same rows, other order", with the order each side uses.
 2. Record it as a decision of kind `difference`:
    `adr.py record --docs {{DOCS_DIR}} --id D-{screen_key}-<n> --kind difference --screens {screen_key} --question "<case>: the new output differs from the legacy" --answer "<the cause>" --evidence <the parity case file> --if-wrong "<what changes>" --cost "<the stages that rerun>"`
-3. Write the case's `approvedDifference` in `cases.json` as the decision id and `default; the owner answers at the owner review`. `screen_parity.py` fails a case that differs with no `approvedDifference`, and NO PARITY is HIGH at G4, which would stop a screen for a question only the owner can answer. The text names a default, never an owner's approval; G4 lists the case at LOW so the reviewer sees it.
+3. Write the case's `proposedDifference` in `cases.json` as the decision id, never `approvedDifference`. `screen_parity.py` fails a case that differs with neither field, and NO PARITY is HIGH at G4, which would stop a screen for a question only the owner can answer. With the field, parity says PARITY PENDING and G4 lists the case at MEDIUM so the reviewer sees it; `owner_review.py read` writes `approvedDifference` when the owner accepts the decision.
 4. If the difference is a defect of the new code rather than a choice, it is not a decision: record it as a finding and route it back to coding.
 
-If the owner answers the decision with a change, the parent removes the `approvedDifference` and the change goes back with the owner's batch.
+If the owner answers the decision with a change, the case keeps its `proposedDifference` and the change goes back with the owner's batch.
 
 A legacy fact the comparison measured that contradicts or extends the extraction (an order the extraction states differently, a grouping it does not mention) is also an erratum: `errata.py record` with the extraction id, what was believed, what was measured and the case file as evidence.
 

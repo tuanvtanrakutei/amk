@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased]
+
+Backlog entry A142: **the owner-review round after acceptance can be repeated.** The first screen run on 2.31.0 needed a second owner round, and the page, its check and its decisions each got in the way.
+
+### Fixed
+
+- `owner_review.py write --force` leaves FINAL blank on the new round and keeps the earlier answer under `rounds` in `owner-review.json`. The owner had edited the prefilled answer and kept its old text, which `read` refused.
+- `owner_review.py check` passes on a finished screen. It leaves out the acceptance block `screen_record.py --only accept --write` puts into the page, and `write --legacy` now links the copy in `assets/`, as `check` does.
+- `screen_record.py --only accept` reads a review finding as closed when its status cell starts with `closed` (or `resolved`, `fixed`, `done`), so a note after the word no longer keeps it open.
+- The manuals, templates and tester agent say `proposedDifference` for a parity difference waiting for the owner, as the 2.31.0 scripts read it. They said `approvedDifference`.
+
+### Added
+
+- `adr.py cites --id D-...` lists every line of the screen folder that names a decision. `owner_review.py read` prints the list for each decision answered `change:`, so the change batch edits every section that restates it.
+- `adr.py supersede` and `errata.py supersede`: state `superseded` with `superseded_by`. The owner page leaves a superseded entry out, and `errata.py apply` never applies one.
+- `validate_docs.py` reports `config-section-missing`: a section of the template `PROJECT_CONFIG.md` that an upgraded project lacks, such as Standing Permissions.
+
+### Changed
+
+- The G4 command in the test skill passes `--fail-on HIGH`: only a HIGH blocks, and LOW findings alone no longer exit 1.
+- The parent passes `--base` and `--ak` to every `screen_record.py --write --only coding` run.
+- A screen that owns a report has its legacy output sample captured after Stage 1, before the planner, instead of after a G2 HIGH.
+
 ## [2.31.0] - 2026-11-04
 
 Backlog entries A137 to A141: **the owner decides once per screen, each screen has one folder, and a screen run waits less.** Two measured runs on a live project drove it. On the first, the owner was asked six question sets mid-run and answered the UI sign-off without opening it. On the second, the owner took the default of every question that had one. A simple twin list screen took 77 minutes, 55 of them agent time spent strictly in sequence.

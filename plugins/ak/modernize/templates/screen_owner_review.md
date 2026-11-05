@@ -54,7 +54,7 @@ and update gate 3 is written:
 | `accept` | Ready to merge. Every decision answered `ok` is `accepted`; follow-ups stay as issue rows |
 | `changes: <list>` about the look | One batch to 3b, then 4b (a new round in `evidence/ui-states.json`), then one Stage 5 iteration scoped to the diff, then `owner_review.py write --force` and the owner answers the new page. `write` refuses a page whose final answer was read back, which is why `--force` is needed |
 | `changes: <list>` about behavior | Back to the stage the change touches: 3a for a rule, Stage 2 when the contract changes. Then the affected downstream stages, a diff-only review, and the page again |
-| A decision answered `change:` | The register holds the owner's answer; the stage it touches implements it, in the same batch as the FINAL changes. A parity difference answered `change:` loses its `approvedDifference` |
+| A decision answered `change:` | The register holds the owner's answer; the stage it touches implements it, in the same batch as the FINAL changes. A parity difference answered `change:` keeps its `proposedDifference`; one answered `ok` gets its `approvedDifference` from `read` |
 
 A recommendation of `fix required` or `test rerun required` on the page is routed back before the owner is asked: the owner decides on a screen that is technically ready, not on one that is not.
 

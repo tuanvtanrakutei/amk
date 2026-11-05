@@ -203,11 +203,11 @@ Do not drop a fresh input because its output differs: that difference is the fin
 difference as a decision, and go on:
 `adr.py record --docs {{DOCS_DIR}} --id D-{screen_key}-<n> --kind difference --screens {screen_key} --question "<the case, and what differs>" --answer "<its cause, in one plain sentence>" --evidence <the parity case file>`
 (`adr.py` is in `${CLAUDE_PLUGIN_ROOT}/modernize/scripts/`). For a difference of order only, the answer
-says "same rows, other order". Then write the case's `approvedDifference` as the decision id and
-"default; the owner answers at the owner review": `screen_parity.py` fails a case that differs without
-one, and G4 then lists it at LOW. It is a recorded default, never an owner's approval, and no issue row is
-filed for it. The owner answers it in the owner review; a `change:` there removes the field and sends
-the fix back. While 4a and 4b run side by side, return the `adr.py record` commands in your handoff and
+says "same rows, other order". Then write the case's `proposedDifference` as the decision id, never
+`approvedDifference`: `screen_parity.py` fails a case that differs with neither, and with it the verdict
+is PARITY PENDING and G4 lists the case at MEDIUM. No issue row is filed for it. The owner answers it in
+the owner review: `ok` makes `owner_review.py read` write the case's `approvedDifference` (LOW after
+parity and G4 run again); a `change:` keeps the field and sends the fix back. While 4a and 4b run side by side, return the `adr.py record` commands in your handoff and
 the parent runs them, because the register is one JSON file. If the legacy system cannot run here, say
 so and do not count the case. A legacy fact a case proved that contradicts or extends the extraction is
 an erratum: `errata.py record` with the case file as its evidence. A screen that produces no
@@ -219,13 +219,13 @@ output has no parity result, and G4 does not ask for one.
 python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_verify.py" --screen "<screen>" \
   --rule-tests <evidence>/rule-tests.json \
   --canary <evidence>/canary-1.json [<evidence>/canary-2.json ...] \
-  [--parity <evidence>/parity.json] [--output-screen] --json > <evidence>/g4.json
+  [--parity <evidence>/parity.json] [--output-screen] --fail-on HIGH --json > <evidence>/g4.json
 ```
 
 Add `--output-screen` when the screen produces a file or a response, so a missing parity result is
-a finding. G4 reads the files and runs nothing, so run steps 1 to 3 after the last change. Exit 1
-means findings exist, of any severity, LOW included; read `g4.json` for the severities.
-`--fail-on HIGH` (or `MEDIUM`) exits 1 only at that severity or above; the default is `LOW`.
+a finding. G4 reads the files and runs nothing, so run steps 1 to 3 after the last change. With
+`--fail-on HIGH`, exit 1 means a HIGH finding, the only kind that blocks; without it, any finding,
+LOW included, exits 1 and a passing G4 looks like a failing one. Read `g4.json` for the severities.
 
 - **HIGH** blocks: stop and ask the user `examine` / `defer` / `cancel`, as for any gate.
 - **MEDIUM and LOW** continue to Stage 5: file each as a `traceability` row in `Known_Issues.md`

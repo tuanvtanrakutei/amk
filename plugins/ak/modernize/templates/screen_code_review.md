@@ -175,7 +175,7 @@ Mark each item pass / fail / n-a with one line of evidence.
 - [ ] Reference data was read-only; mutations were confined to the test database
 - [ ] The manual legacy comparison used the same parameter set the parity test recorded
 - [ ] Residual manual cases are minimal and justified
-- [ ] Every parity difference is a `difference` decision whose answer states its cause in one plain sentence, and the case's `approvedDifference` cites that id as a default; a difference with no decision, or an approval the tester wrote in the owner's name, is a finding
+- [ ] Every parity difference is a `difference` decision whose answer states its cause in one plain sentence, and the case's `proposedDifference` cites that id; a difference with no decision, or an `approvedDifference` written before the owner answered, is a finding
 
 ### 3.7 Output and export (when applicable)
 - [ ] Output format follows the legacy contract; only Excel is converted per project policy
