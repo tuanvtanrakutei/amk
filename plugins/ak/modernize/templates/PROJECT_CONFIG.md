@@ -51,7 +51,7 @@ Fixed stack: Django + Django REST Framework + PostgreSQL.
 | `TABLE_MAP_DOC` | `{{TABLE_MAP_DOC}}` | Legacy-to-new table/field mapping document |
 | `LINT_CMD` | `{{LINT_CMD}}` | **Required** (closes Stage 3a). Exact command, run where the backend runs, e.g. `docker compose -f <compose> exec -T <backend service> ./scripts/lint.sh` (section 12) |
 | `TEST_CMD` | `{{TEST_CMD}}` | **Required** (closes Stage 4a). Exact command, e.g. `docker compose -f <compose> exec -T <backend service> ./scripts/test.sh <module_path>`. A suite written for the Linux container is run in it: on a Windows host pytest can fail before a test body runs |
-| `MIGRATIONS_POLICY` | `{{MIGRATIONS_POLICY}}` | `owned` (this project creates migrations) or `external` (models and migrations belong to another module — do not create) |
+| `MIGRATIONS_POLICY` | `{{MIGRATIONS_POLICY}}` | `owned` (the default: the coder generates migrations and commits them in the same change as the model), `per-environment` (migration files are git-ignored and generated on each environment; `dev_stack.py schema-diff` shows a change's schema operations) or `external` (models and migrations belong to another module — do not create) |
 
 ### Modules
 

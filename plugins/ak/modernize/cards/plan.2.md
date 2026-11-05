@@ -451,7 +451,18 @@ Business logic lives in the **service layer**, not in views or serializers. A vi
 
 ## 3. Models And Migrations
 
-Follow `{{MIGRATIONS_POLICY}}`.
+Follow `{{MIGRATIONS_POLICY}}`. In every policy the legacy table mapping in `{{TABLE_MAP_DOC}}` is the source of field names.
+
+When the policy is `owned` (the default) — migrations are committed to git, like the models:
+
+- After every model change, run `python manage.py makemigrations` and commit the migration file **in the same change as the model**: the screen's commit carries both. A model change without its migration breaks every environment that only runs `migrate`.
+- **Never edit a migration that has already been applied** anywhere other than your own machine (merged, deployed, or pulled by another developer). Change the schema again with a new migration instead; an edited migration leaves every database that ran the old one out of step with the code.
+- Before Stage 3a closes, `python manage.py makemigrations --check --dry-run` prints nothing (`BACKEND_TESTING.md` §Pre-Check). The reviewer runs it again.
+
+When the policy is `per-environment` — migration files are git-ignored and generated on each environment (`makemigrations` then `migrate` at deploy):
+
+- **Never commit a migration file**, and never remove the ignore rule.
+- Nothing in the change shows the schema change, so it is measured: `dev_stack.py schema-diff --base <the target branch>` lists the operations the change makes against the merge base. Its output goes into the code review (§3.1 of the review template); a schema change nobody planned is a finding.
 
 When the policy is `external` — models are owned by other modules:
 
@@ -459,8 +470,6 @@ When the policy is `external` — models are owned by other modules:
 - **Do not create migrations.**
 - **Do not rename existing tables or columns.**
 - If a needed model or field exists nowhere, stop and follow `{{MISSING_MODEL_ESCALATION}}`. Do not create it speculatively, and do not add a nullable placeholder to keep the code compiling — a placeholder silently changes the data contract.
-
-When the policy is `owned`, normal Django model and migration practice applies, and the legacy table mapping in `{{TABLE_MAP_DOC}}` is the source of field names.
 
 ### 3.1 Primary Keys — Follow `{{PK_STRATEGY}}`
 
