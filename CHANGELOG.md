@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased]
+
+Backlog entry A144: **migrations are committed by default.** `MIGRATIONS_POLICY` gains `per-environment` for a project whose migration files are git-ignored and generated on each environment; `owned` is the default and means the migration is committed with the model change.
+
+### Added
+
+- `dev_stack.py schema-diff [--base REF] [--local]`: the schema operations `HEAD` makes against its merge base with `REF`, for a `per-environment` project. It generates the merge base's migrations in a temporary copy, copies them into a temporary copy of `HEAD`'s backend and prints `makemigrations --check --dry-run -v 3` there. Exit 0 no change, 3 the operations are printed, 2 could not run. It never writes into the project's backend folders.
+- `MIGRATIONS_POLICY: per-environment` in `PROJECT_CONFIG.md` §3.
+
+### Changed
+
+- `dev_stack.py up` runs the migration steps of `MIGRATIONS_POLICY` (read from `PROJECT_CONFIG.md`, `--config` to name it): `owned` runs `migrate`, then `makemigrations --check`, and reports a model change with no committed migration (exit 1) without generating one; `per-environment` runs `makemigrations`, then `migrate`; `external` runs `migrate` only. It ran `makemigrations` on every project before. `plan` prints the steps.
+- `BACKEND_CODING.md` §3 and the backend coder: under `owned`, run `makemigrations` after a model change, commit the file with the screen, and never edit an applied migration. `BACKEND_TESTING.md` §Pre-Check: an empty `makemigrations --check --dry-run` closes Stage 3a and is rerun at review.
+- The code review templates and the reviewer check the migration against the models under `owned`, and record the `schema-diff` output under `per-environment`. `ARCHITECTURE.md`, `Coding_Records_README.md`, `DOCS_README.md`, the modernize README and the bootstrap and dev-stack skills describe the three values; bootstrap proposes `per-environment` only when `.gitignore` excludes migration files.
+
 ## [2.31.1] - 2026-11-05
 
 Backlog entry A142: **the owner-review round after acceptance can be repeated.** The first screen run on 2.31.0 needed a second owner round, and the page, its check and its decisions each got in the way.

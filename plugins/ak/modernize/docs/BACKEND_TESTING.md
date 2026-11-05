@@ -91,13 +91,20 @@ Parity then says PARITY PENDING and G4 lists the difference at MEDIUM, the revie
 Before writing a single test, or before trusting a batch of failures as defects, rule out the
 environment itself:
 
-- **Migrations.** Run `manage.py makemigrations --check --dry-run`. A non-empty result means a
-  model has no migration in this environment — tests touching that table will fail with
-  `relation "..." does not exist`, which reads as a data-layer bug but is a missing migration.
-  Note the project's own convention before concluding anything is broken: a project whose
-  `.gitignore` excludes migrations, or whose deploy script runs only `migrate` and never
-  `makemigrations`, treats migrations as a **per-environment artifact** rather than a committed
-  file — in that case the fix is running the generation step locally, not filing a defect.
+- **Migrations.** Run `manage.py makemigrations --check --dry-run`; its output must be empty. A
+  non-empty result means a model has no migration in this environment — tests touching that
+  table will fail with `relation "..." does not exist`, which reads as a data-layer bug but is a
+  missing migration. What it means depends on `{{MIGRATIONS_POLICY}}`:
+  - `owned` (the default): the migration belongs in the change. An empty result **closes Stage
+    3a**, and the reviewer runs the check again at Stage 5; a non-empty one is a defect of the
+    coding stage — run `makemigrations`, commit the file with the model, and rerun.
+    `dev_stack.py up` runs the same check after `migrate` and reports the missing migrations
+    without generating them.
+  - `per-environment`: migration files are git-ignored and generated on each environment, so the
+    fix is running the generation step locally (`dev_stack.py up` does), not filing a defect.
+    The schema change itself is measured with `dev_stack.py schema-diff`.
+  - `external`: a non-empty result names a model this project should not have; stop and follow
+    `{{MISSING_MODEL_ESCALATION}}`.
 - **Multi-database declarations.** A test touching a non-default database alias (a `target_big`,
   a reporting replica) needs `@pytest.mark.django_db(databases=[...])` naming every alias it
   reaches, not just the bare marker. The error — `Database threaded connections to 'X' are not

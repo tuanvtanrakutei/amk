@@ -135,10 +135,11 @@ every row it answers, citing the file and line each came from:
 | `SOURCE_ENCODING`, `EVIDENCE_*_DIR` | the five-phase workspace's `manifest.yaml` and `input/` folders |
 | Modules table (§3) | the Django apps under `BACKEND_ROOT` |
 | `FE_PATTERN_DOCS`, `UI_DESIGN_DOC` | Pattern and design documents already in the repository (`*PATTERNS*.md`, `UI-DESIGN.md`, `DESIGN.md`), used where they are. One the project does not have yet is created in `{{DOCS_DIR}}`, beside the documents that cite it, not at the repository root: they are the project's modernization documents, and a team that keeps that folder apart keeps them with it. No design document → offer a draft of `{{DOCS_DIR}}/UI-DESIGN.md` from `templates/UI_DESIGN_TEMPLATE.md`, filled from the frontend's theme file (its tokens), its component library configuration (`components.json` or equivalent) and the colours `{APP}_ToBe.json` carries from the legacy screens; one accept, and the draft is the project's to edit; when the Design plugin is installed, `design:design-system` can propose the tokens and the component map for that draft |
+| `MIGRATIONS_POLICY` (§3) | `owned` — the standard: migrations are committed with the model change — when migration files are tracked or none exist yet; `per-environment` when `.gitignore` excludes `migrations/*.py` (each environment generates them, and `dev_stack.py up` runs `makemigrations` only then); `external` only when the owner says another module owns the models. Name the evidence (the ignore line, or a tracked migration) |
 | `COMPOSE_FILE`, `BACKEND_SERVICE`, `FRONTEND_SERVICE`, `HEALTH_PATH` (§12) | `dev_stack.py plan` (below), and the root `urls.py` for the health path; `LINT_CMD` and `TEST_CMD` are then the backend's own scripts run in `BACKEND_SERVICE` (`docker compose -f <compose> exec -T <service> ./scripts/test.sh`) |
 
 Show the proposal as one table — row, proposed value, source — then, separately, the rows
-nothing on disk answers (policy rows such as `MIGRATIONS_POLICY`, `REFERENCE_DB_POLICY`,
+nothing on disk answers (policy rows such as `REFERENCE_DB_POLICY`,
 `MISSING_MODEL_ESCALATION`, `SCHEMA_OWNED` usually are), each with the template's own example
 as the suggested answer. Wait for one reply:
 

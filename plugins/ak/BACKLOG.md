@@ -12,6 +12,44 @@ that it should now work.
 
 ## Open
 
+### A144 - migrations are committed by default; generating them per environment is the opt-in exception
+
+**Done 2026-11-05**: `MIGRATIONS_POLICY` takes `owned` (the default), `per-environment` or `external`.
+Under `owned` the coder runs `makemigrations` after a model change and commits the file with the screen,
+never edits an applied migration, and Stage 3a closes on an empty `makemigrations --check --dry-run`,
+which the reviewer runs again. `dev_stack.py up` runs `makemigrations` only under `per-environment`; under
+`owned` it runs `migrate`, then `makemigrations --check`, and reports a missing migration without
+generating it. Under `per-environment`, `dev_stack.py schema-diff [--base REF]` prints the schema
+operations a change makes, and the code review records that output.
+
+**Why:** the kit follows a standard git workflow. A project whose migrations are git-ignored and generated
+on each environment has no file in a change that shows its schema change, so a reviewer cannot see a
+dropped column or a new non-null field, and two environments can generate different migrations from the
+same models. `up` used to run `makemigrations` on every project, which on an `owned` project generated
+the migration a change forgot and hid that it was missing.
+
+`schema-diff` takes the merge base of `HEAD` and the base branch, generates that commit's migrations in a
+temporary copy, copies them into a temporary copy of `HEAD`'s backend (tracked and untracked files,
+without what git ignores) and runs `makemigrations --check --dry-run -v 3` there: exit 0 no change, 3 the
+operations are printed, 2 could not run. It runs in a one-off container of `BACKEND_SERVICE`
+(`docker compose run --rm --no-deps` with the temporary folder mounted), or with `--local` with the
+shell's Python. It fails when the project's own migration files changed during the run.
+
+**Measured 2026-11-05 on a live project** whose migrations are git-ignored (Docker Desktop on Windows,
+the system temp folder mounted, Django 5.2): against the target branch, exit 0 in 13 s; against the
+parent of a commit that added six models, exit 3 with exactly those six `Create model` operations. The
+project's own migration files kept their modification times, its `git status` stayed clean, and neither
+the temporary folder nor a `-run-` container was left behind.
+
+Not yet known:
+- a backend image whose entrypoint does setup that the `--entrypoint python` override skips;
+- `dev_stack.py up` ran on the same live stack under `owned` (`migrate`, then `makemigrations --check
+  --dry-run`: no changes) and `per-environment` (`makemigrations`, then `migrate`), both exit 0 with every
+  check passing. The `MISSING MIGRATIONS` report itself has run only with a stubbed `run`: producing it
+  live needs a model change without its migration in the project's checkout;
+- whether `makemigrations` on the baseline needs a reachable database on some project (Django only warns
+  when its consistency check cannot connect; the measured run used `--no-deps`).
+
 ### A143 - two sessions shared one checkout and switched its branch under each other
 
 **Done 2026-11-05 in part**: `dev_stack.py worktree up | exec | e2e | down`, the optional `PROJECT_CONFIG`

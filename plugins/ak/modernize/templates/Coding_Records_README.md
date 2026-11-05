@@ -54,8 +54,10 @@ Workflow:
    run before the gate shows the previous status.
 
 Rules:
-- Follow {{MIGRATIONS_POLICY}} for schema ownership. If a needed model exists nowhere, stop and
-  follow {{MISSING_MODEL_ESCALATION}} rather than creating one here.
+- Follow {{MIGRATIONS_POLICY}} for schema ownership. `owned`: commit the migration with the model
+  change, and never edit an applied one. `per-environment`: commit no migration file. `external`:
+  if a needed model exists nowhere, stop and follow {{MISSING_MODEL_ESCALATION}} rather than
+  creating one here.
 - Do not rename existing tables or columns.
 - Do not change legacy behavior that the screen plan says is preserved.
 - Reference files by path with line numbers. Do not paste long file contents into the record.
@@ -136,6 +138,7 @@ The files block lists every changed file. Here, group them by role, with repo-re
 cite line ranges for the parts that carry business logic.
 
 - Models used (imported, per `{{MIGRATIONS_POLICY}}`):
+- Migrations (committed with the model under `owned`; none under `per-environment` or `external`):
 - Serializers:
 - Views:
 - Services:

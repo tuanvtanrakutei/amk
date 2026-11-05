@@ -126,6 +126,8 @@ Mark each item pass / fail / n-a with one line of evidence.
 - [ ] Routes mounted under `{{API_PREFIX}}`
 - [ ] View layer follows the project's default pattern; exceptions justified
 - [ ] Schema ownership respects `{{MIGRATIONS_POLICY}}`; no unauthorized model or migration
+- [ ] Migrations per `{{MIGRATIONS_POLICY}}`: `owned` — the change commits a migration for every model change and `makemigrations --check --dry-run` prints nothing (run it; quote the result); no applied migration edited. `per-environment` — no migration file committed; the output of `dev_stack.py schema-diff --base <target branch>` is recorded below and every operation in it is one the contract plans. `external` — no model or migration added
+  - Schema check (the command run, then its output; `n/a` under `external`):
 - [ ] Naming conventions applied — `{{CODE_FIELD_SUFFIX}}`, `{{BOOL_FIELD_SUFFIX}}`, `{{TIME_FIELD_SUFFIX}}`
 - [ ] Standard response wrapper `{{RESPONSE_CLASS}}` used; no raw framework response
 - [ ] Status codes match the project's mapping

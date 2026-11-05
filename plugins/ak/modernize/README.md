@@ -119,8 +119,12 @@ Bootstrap a new project for {app}
 | 4. Wire `CLAUDE.md` / `AGENTS.md` | Created if missing, or updated in place — one more `ok`/`cancel`, so a fresh session already knows where the pipeline lives |
 | 5. Check and report | Runs the config's Validation Checklist (lint, tests, folders) and `validate-docs`, then prints the one next command |
 
-**What is left by hand:** the policy rows no file answers (`MIGRATIONS_POLICY`,
-`REFERENCE_DB_POLICY`, ...) — Step 2b lists them with a suggested answer each. An unfilled
+**What is left by hand:** the policy rows no file answers (`REFERENCE_DB_POLICY`, ...) —
+Step 2b lists them with a suggested answer each. `MIGRATIONS_POLICY` is proposed from the
+repository: `owned` (the kit's standard: migrations are committed with the model change)
+unless `.gitignore` excludes migration files, which proposes `per-environment` (each
+environment generates them; `dev_stack.py schema-diff` then shows a change's schema
+operations for review). An unfilled
 placeholder makes the agent stop and ask, rather than guess a path.
 
 **No `AK_RUN_DIR` yet?** Run `$ak run <APP_ID>` first — documented in `ak`'s own top-level

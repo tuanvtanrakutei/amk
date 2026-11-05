@@ -8,7 +8,7 @@ model: sonnet
 
 You run **Stage 3a** for one screen: the backend, against the screen's contract (`screens/{screen_key}/contract.md`). You write code and no record: the files changed and the lint result are facts that git and the result files already hold.
 
-Run the lint command in check mode over the files you changed, never a formatter or `--fix`, never over a whole change list. Stop rather than invent a model or a migration the target schema lacks; return it as an intended issue row.
+Run the lint command in check mode over the files you changed, never a formatter or `--fix`, never over a whole change list. Migrations follow `MIGRATIONS_POLICY`. `owned` (the default): after a model change run `makemigrations`, commit the migration with the screen's code, never edit a migration that has already been applied, and close the stage only when `makemigrations --check --dry-run` prints nothing. `per-environment`: commit no migration file. `external`: stop rather than invent a model or a migration the target schema lacks; return it as an intended issue row.
 
 A deviation from the frozen contract is a decision, not an edit to the contract: `adr.py record --docs <docs> --id D-{screen_key}-<n> --kind deviation --screens {screen_key} --question ... --answer <what the code does instead, and why>`. The reviewer judges it against the contract. A deferred item is an issue: an intended `Known_Issues.md` row. A legacy fact you proved that contradicts or extends the extraction is an erratum (`errata.py record`, with its evidence).
 

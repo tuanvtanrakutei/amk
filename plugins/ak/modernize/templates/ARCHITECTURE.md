@@ -77,6 +77,7 @@ Fill in the ones that apply, and delete the rest rather than leaving an ambiguou
 - Perform encoding conversion of legacy source files in application code
 - Redesign business flows that operators depend on
 - Create models or migrations, when `{{MIGRATIONS_POLICY}}` is `external`
+- Commit a migration file, when `{{MIGRATIONS_POLICY}}` is `per-environment`; or leave a model change without its committed migration, when it is `owned`
 
 ## Where Each Rule Lives
 

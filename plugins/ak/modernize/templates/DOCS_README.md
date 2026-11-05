@@ -226,7 +226,7 @@ For known cross-screen issues, open `Known_Issues.md`.
 
 1. **Always read `MASTER_WORKFLOW.md` before starting end-to-end work.** The template files and the single-stage commands are stage-only.
 2. **Always look up the screen in `Screens_Registry.md` first.** If absent, run Agent-Assisted Registration rather than guessing.
-3. **When `{{MIGRATIONS_POLICY}}` is `external`, never create a model or migration here.** Import from the owning module; if a needed field exists nowhere, stop and follow `{{MISSING_MODEL_ESCALATION}}`.
+3. **Migrations follow `{{MIGRATIONS_POLICY}}`.** `owned`: a model change and its migration are committed together, and an applied migration is never edited. `per-environment`: migration files are never committed; the review records `dev_stack.py schema-diff`. `external`: never create a model or migration here — import from the owning module; if a needed field exists nowhere, stop and follow `{{MISSING_MODEL_ESCALATION}}`.
 4. **Never mutate a reference or read-only database.** Read-only probes only, per `{{REFERENCE_DB_POLICY}}`.
 5. **Never write code in Backfill mode without an explicit request.** Backfill produces documentation only.
 6. **Never close a `Known_Issues.md` row without naming what resolved it.**

@@ -12,8 +12,11 @@ This script does the assembling, the same way on every project:
   plan    detect the compose file, the backend and frontend services, the networks
   up      create the external networks the compose file expects, write a gitignored
           `docker-compose.override.yml` beside it that adds a local PostgreSQL service
-          and points the backend at it, build and start, make and apply migrations,
-          and check the backend's health URL and the frontend's page
+          and points the backend at it, build and start, run the migration steps of
+          `MIGRATIONS_POLICY`, and check the backend's health URL and the frontend's page
+  schema-diff [--base REF] [--local]
+          the schema operations HEAD makes against its merge base with REF, for a project
+          whose migrations are not in git (exit 0 none, 3 printed, 2 could not run)
   status  the same checks against a running stack
   refresh restart the frontend, then the same checks: a frontend whose code is bind-mounted
           from a Windows host can go on serving the code it first compiled after files change
@@ -54,6 +57,16 @@ stylesheets it names, and what those import, so the dev server compiles them now
 server that has not compiled anything waits for the compile inside `page.goto` and times out
 there, which reads as a failure of the screen under test. A script that answers 5xx is a
 compile error, and fails the check.
+
+Migrations follow `MIGRATIONS_POLICY` of PROJECT_CONFIG.md. The standard is `owned`: migrations
+are committed with the model change, so `up` applies them and then runs `makemigrations --check`,
+and a model change with no migration is reported - never generated, which would hide the file the
+change forgot. Under `per-environment` the files are git-ignored and each environment generates its
+own, so `up` runs `makemigrations` first; nothing in a change then shows its schema change, which
+`schema-diff` measures: it generates the merge base's migrations in a temporary copy, copies them
+into a temporary copy of HEAD's backend and prints `makemigrations --check --dry-run -v 3` there.
+It runs in a one-off container of the backend service, or with `--local` with this shell's Python,
+and never writes into the project's own backend folders.
 
 The override is written only when git ignores its path, so a developer's database
 password never reaches the repository, and never over a file someone already has.
@@ -844,15 +857,272 @@ def worktree_main(argv: list[str]) -> int:
         return 2
 
 
+# --- migrations --------------------------------------------------------------------------------
+
+MIGRATION_POLICIES = ("owned", "per-environment", "external")
+MAKE = ["python", "manage.py", "makemigrations", "--noinput"]
+MIGRATE = ["python", "manage.py", "migrate", "--noinput"]
+CHECK = ["python", "manage.py", "makemigrations", "--check", "--dry-run", "--noinput"]
+# `makemigrations --check --dry-run` prints this header for every app with a change.
+CHANGE_HEADER = "Migrations for "
+SCHEMA_CHANGED = 3
+SCHEMA_MOUNT = "/ak_schema_diff"
+PRUNE_DIRS = SKIP_DIRS | {"site-packages", "__pycache__", "venv"}
+
+
+def migrations_policy(repo: Path, given: str | None) -> str:
+    """`MIGRATIONS_POLICY` of the project's PROJECT_CONFIG.md, lower-cased; `owned` when the project
+    has no config or leaves the row unfilled, because committed migrations are the standard."""
+    cfg = find_project_config(repo, given)
+    if cfg is None:
+        return "owned"
+    value = config_values(cfg.read_text(encoding="utf-8", errors="replace")).get("MIGRATIONS_POLICY", "owned")
+    return value.strip().lower()
+
+
+def migration_steps(policy: str) -> list[list[str]]:
+    """What `up` runs in the backend after the stack starts.
+
+    `owned`: the migrations are in git, so `up` applies them and then checks that the models
+    need no other - it never generates one, which would hide a migration the change forgot.
+    `per-environment`: each environment generates its own, so `up` does too.
+    `external`: another module owns the models; `up` only applies what is there."""
+    if policy == "per-environment":
+        return [MAKE, MIGRATE]
+    if policy == "external":
+        return [MIGRATE]
+    if policy == "owned":
+        return [MIGRATE, CHECK]
+    return []
+
+
+def step_label(step: list[str]) -> str:
+    return " ".join(a for a in step[2:] if a != "--noinput")
+
+
+def backend_exec(base: list[str], backend: str, step: list[str], repo: Path) -> subprocess.CompletedProcess:
+    """Run a step in the backend, waiting out the seconds in which a just-started container is
+    not yet running."""
+    for _ in range(10):
+        proc = run(base + ["exec", "-T", backend] + step, repo, timeout=600)
+        if proc.returncode == 0 or "is not running" not in (proc.stderr + proc.stdout):
+            break
+        time.sleep(3)
+    return proc
+
+
+def apply_migrations(base: list[str], backend: str, repo: Path, policy: str) -> tuple[bool, bool]:
+    """(ran, missing): `ran` is False when a step failed outright; `missing` is True when the
+    `owned` check found model changes with no committed migration. Those are reported, not made."""
+    missing = False
+    for step in migration_steps(policy):
+        proc = backend_exec(base, backend, step, repo)
+        output = (proc.stdout + proc.stderr).strip()
+        tail = output.splitlines()[-1:] or [""]
+        if step is CHECK and proc.returncode != 0 and CHANGE_HEADER in output:
+            print(f"{step_label(step)}: MISSING MIGRATIONS - the models changed and no committed migration "
+                  "covers it (MIGRATIONS_POLICY owned). Nothing was generated: run `makemigrations` in the "
+                  "backend and commit the files with the model change.")
+            print(output[-1500:])
+            missing = True
+            continue
+        print(f"{step_label(step)}: {'ok' if proc.returncode == 0 else 'FAILED'} {tail[0]}")
+        if proc.returncode != 0:
+            print(output[-1500:])
+            return False, missing
+    return True, missing
+
+
+def default_base(root: Path) -> str:
+    """The remote's default branch, else `origin/main`."""
+    proc = run(["git", "rev-parse", "--abbrev-ref", "origin/HEAD"], root)
+    name = proc.stdout.strip()
+    return name if proc.returncode == 0 and name and name != "origin/HEAD" else "origin/main"
+
+
+def migration_files(app_dir: Path) -> dict[str, float]:
+    """Every `migrations/*.py` under the backend, with its modification time: the run must leave
+    these exactly as they were."""
+    found: dict[str, float] = {}
+    for current, dirs, files in os.walk(app_dir):
+        dirs[:] = [d for d in dirs if d not in PRUNE_DIRS and not d.startswith(".")]
+        if Path(current).name == "migrations":
+            for name in files:
+                if name.endswith(".py"):
+                    path = Path(current) / name
+                    found[str(path)] = path.stat().st_mtime
+    return found
+
+
+def export_commit(root: Path, commit: str, rel: str, dest: Path) -> None:
+    """The backend folder as it is in `commit`, written under `dest` at its repository path."""
+    import io
+    import tarfile
+    cmd = ["git", "archive", "--format=tar", commit] + ([] if rel == "." else ["--", rel])
+    proc = subprocess.run(cmd, cwd=str(root), capture_output=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"git archive {commit} failed: {proc.stderr.decode('utf-8', 'replace').strip()}")
+    with tarfile.open(fileobj=io.BytesIO(proc.stdout)) as tar:
+        try:
+            tar.extractall(dest, filter="data")
+        except TypeError:  # a Python without extraction filters
+            tar.extractall(dest)
+
+
+def copy_working_tree(root: Path, rel: str, dest: Path) -> int:
+    """The backend folder as it is on disk - tracked and untracked files, without what git ignores -
+    written under `dest` at its repository path. Ignored migrations stay behind."""
+    proc = subprocess.run(["git", "ls-files", "-z", "-co", "--exclude-standard"] + ([] if rel == "." else ["--", rel]),
+                          cwd=str(root), capture_output=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"git ls-files failed: {proc.stderr.decode('utf-8', 'replace').strip()}")
+    count = 0
+    for name in proc.stdout.decode("utf-8", "replace").split("\0"):
+        src = root / name
+        if name and src.is_file():
+            (dest / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest / name)
+            count += 1
+    return count
+
+
+def seed_baseline(base_app: Path, head_app: Path) -> list[str]:
+    """Copy the baseline's migrations into the head copy, into the apps the head copy still has."""
+    copied = []
+    for path in sorted(base_app.rglob("migrations/*.py")):
+        if path.name == "__init__.py":
+            continue
+        rel = path.relative_to(base_app)
+        if (head_app / rel).parent.is_dir():
+            shutil.copy2(path, head_app / rel)
+            copied.append(rel.as_posix())
+    return copied
+
+
+def schema_diff_runner(args: argparse.Namespace, root: Path, tmp: Path):
+    """A function (folder, manage.py arguments) -> CompletedProcess: the Python of this shell with
+    `--local`, else a one-off container of the backend service with the temporary folder mounted."""
+    if args.local:
+        return lambda cwd, cmd: run([sys.executable, "manage.py"] + cmd, cwd, timeout=1800)
+    if run(["docker", "info", "--format", "{{.ServerVersion}}"], root).returncode != 0:
+        raise WorktreeError("docker is not reachable - start it, or run with --local where the backend's Python is")
+    cfg = find_project_config(root, args.config)
+    values = config_values(cfg.read_text(encoding="utf-8", errors="replace")) if cfg else {}
+    compose = find_compose(root, args.compose or values.get("COMPOSE_FILE"))
+    if compose is None:
+        raise WorktreeError("no compose file found; fill COMPOSE_FILE or pass --compose")
+    override = compose.parent / OVERRIDE_NAME
+    try:
+        config = compose_config(root, [compose])
+    except (RuntimeError, OSError, ValueError) as exc:
+        raise WorktreeError(f"cannot read the compose file ({exc})")
+    backend = values.get("BACKEND_SERVICE") or services(config)[0]
+    if not backend or backend not in (config.get("services") or {}):
+        raise WorktreeError("no backend service: fill BACKEND_SERVICE with a service of COMPOSE_FILE")
+    base = compose_command(compose, override if override.is_file() else None)
+    print(f"runner    {backend} of {compose.relative_to(root).as_posix()} (docker compose run --rm --no-deps)")
+
+    def in_container(cwd: Path, cmd: list[str]) -> subprocess.CompletedProcess:
+        workdir = posixpath.join(SCHEMA_MOUNT, cwd.relative_to(tmp).as_posix())
+        return run(base + ["run", "--rm", "--no-deps", "-T", "-v", f"{tmp}:{SCHEMA_MOUNT}", "-w", workdir,
+                           "--entrypoint", "python", backend, "manage.py"] + cmd, root, timeout=1800)
+    return in_container
+
+
+def schema_diff_main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(
+        prog="dev_stack.py schema-diff",
+        description="The schema operations a change makes, for a project whose migrations are not in git "
+                    "(MIGRATIONS_POLICY per-environment). Exit 0: no schema change; 3: the operations are "
+                    "printed; 2: could not run.")
+    ap.add_argument("--base", default=None, help="the branch the change goes into (the remote's default branch when omitted)")
+    ap.add_argument("--repo", default=".", help="any folder of the repository")
+    ap.add_argument("--config", default=None, help="PROJECT_CONFIG.md (found under the repository when omitted)")
+    ap.add_argument("--compose", default=None, help="compose file, relative to the repository (COMPOSE_FILE when omitted)")
+    ap.add_argument("--local", action="store_true",
+                    help="run manage.py with this shell's Python (inside the backend container, say) instead of docker")
+    args = ap.parse_args(argv)
+    import tempfile
+
+    start = Path(args.repo).resolve()
+    proc = run(["git", "rev-parse", "--show-toplevel"], start)
+    if proc.returncode != 0:
+        print(f"cannot run: {start} is not inside a git repository")
+        return 2
+    root = Path(proc.stdout.strip()).resolve()
+    app_dir = django_root(root)
+    if app_dir is None:
+        print("cannot run: no manage.py found in the repository")
+        return 2
+    rel = app_dir.relative_to(root).as_posix() or "."
+    ref = args.base or default_base(root)
+    proc = run(["git", "merge-base", "HEAD", ref], root)
+    if proc.returncode != 0:
+        print(f"cannot run: no merge base of HEAD and {ref} ({(proc.stderr or proc.stdout).strip()}); fetch it, or pass --base")
+        return 2
+    merge_base = proc.stdout.strip()
+    before = migration_files(app_dir)
+    tmp = Path(tempfile.mkdtemp(prefix="ak-schema-diff-")).resolve()
+    try:
+        runner = schema_diff_runner(args, root, tmp)
+        base_root, head_root = tmp / "base", tmp / "head"
+        export_commit(root, merge_base, rel, base_root)
+        copy_working_tree(root, rel, head_root)
+        base_app, head_app = base_root / rel, head_root / rel
+        env = app_dir / ".env"
+        if env.is_file():
+            for dest in (base_app, head_app):
+                dest.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(env, dest / ".env")
+        print(f"backend   {rel}")
+        print(f"baseline  migrations of {ref} at {merge_base[:12]} (merge base with HEAD)")
+        proc = runner(base_app, ["makemigrations", "--noinput", "-v", "0"])
+        if proc.returncode != 0:
+            print((proc.stdout + proc.stderr).strip()[-2000:])
+            print("cannot run: the baseline's makemigrations failed (output above)")
+            return 2
+        print(f"          {len(seed_baseline(base_app, head_app))} migration files copied into HEAD's copy")
+        print("changes   of HEAD (the working tree) against the baseline")
+        proc = runner(head_app, ["makemigrations", "--check", "--dry-run", "--noinput", "-v", "3"])
+        output = (proc.stdout + proc.stderr).strip()
+        if output:
+            print(output)
+        if proc.returncode == 0:
+            print("result    no schema change")
+            status = 0
+        elif CHANGE_HEADER in output:
+            print("result    this change alters the database schema; review the operations above")
+            status = SCHEMA_CHANGED
+        else:
+            print("cannot run: makemigrations failed on HEAD's copy (output above)")
+            status = 2
+    except (WorktreeError, RuntimeError, OSError) as exc:
+        print(f"cannot run: {exc}")
+        status = 2
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        if tmp.exists():
+            print(f"note      could not remove every file of {tmp} (a container may own some); remove it by hand")
+    if migration_files(app_dir) != before:
+        print(f"FAILED    the migration files under {rel} changed during the run; this command must not write there")
+        return 2
+    return status
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["worktree"]:
         return worktree_main(argv[1:])
+    if argv[:1] == ["schema-diff"]:
+        return schema_diff_main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0],
-                                 epilog="Another branch: dev_stack.py worktree up|exec|e2e|down (see worktree --help).")
+                                 epilog="Another branch: dev_stack.py worktree up|exec|e2e|down (see worktree --help). "
+                                        "A change's schema operations: dev_stack.py schema-diff [--base REF].")
     ap.add_argument("action", choices=["plan", "up", "status", "refresh", "down"])
     ap.add_argument("--repo", default=".", help="repository root")
     ap.add_argument("--compose", default=None, help="compose file, relative to --repo (detected when omitted)")
+    ap.add_argument("--config", default=None,
+                    help="PROJECT_CONFIG.md, for MIGRATIONS_POLICY (found under the repository when omitted)")
     ap.add_argument("--db-image", default="postgres:16-alpine")
     ap.add_argument("--db-env", default="POSTGRES_HOST,POSTGRES_PORT,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB",
                     help="the backend's environment names for host, port, user, password and database")
@@ -884,6 +1154,12 @@ def main(argv: list[str] | None = None) -> int:
     print(f"frontend  {frontend or '-'}" + (f" (port {published_port(config['services'][frontend]) or '-'})" if frontend else ""))
     print(f"networks  external: {', '.join(externals) or '-'}")
     print(f"override  {override.relative_to(repo)} ({'present' if override.is_file() else 'to be written'})")
+    policy = migrations_policy(repo, args.config)
+    print(f"migrations {policy}: {' -> '.join(step_label(s) for s in migration_steps(policy)) or '-'}")
+    if args.action == "up" and policy not in MIGRATION_POLICIES:
+        print(f"cannot run: MIGRATIONS_POLICY {policy!r} - use {', '.join(MIGRATION_POLICIES)}")
+        return 2
+    missing = False
     if args.action == "plan":
         return 0
     if args.action == "down":
@@ -924,19 +1200,11 @@ def main(argv: list[str] | None = None) -> int:
         if proc.returncode != 0:
             print((proc.stderr or proc.stdout).strip()[-1500:])
             return 1
-        for step in (["python", "manage.py", "makemigrations"], ["python", "manage.py", "migrate", "--noinput"]):
-            for attempt in range(10):
-                proc = run(base + ["exec", "-T", backend] + step, repo, timeout=600)
-                if proc.returncode == 0 or "is not running" not in (proc.stderr + proc.stdout):
-                    break
-                time.sleep(3)
-            tail = (proc.stdout + proc.stderr).strip().splitlines()[-1:] or [""]
-            print(f"{' '.join(step[1:3])}: {'ok' if proc.returncode == 0 else 'FAILED'} {tail[0]}")
-            if proc.returncode != 0:
-                print((proc.stdout + proc.stderr).strip()[-1500:])
-                return 1
+        ran, missing = apply_migrations(base, backend, repo, policy)
+        if not ran:
+            return 1
 
-    failed = False
+    failed = missing
     if override.is_file():
         shown = ' '.join(compose_command(compose.relative_to(repo), override.relative_to(repo)))
         print(f"use       {shown} <command>  (the override holds the database service)")

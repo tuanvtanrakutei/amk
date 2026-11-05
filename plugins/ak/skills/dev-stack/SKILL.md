@@ -20,6 +20,7 @@ python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" <action> --repo . 
 | the frontend serves old code, or frontend code was edited since the stack started | `refresh` (restarts the frontend, then checks again) |
 | stop, shut down | `down` (the database volume is kept) |
 | "what would it do" | `plan` |
+| "what does this change do to the schema", reviewing a change under `MIGRATIONS_POLICY: per-environment` | `schema-diff --base <target branch>` |
 | work on, test or check another branch | `worktree up <branch>`, then `worktree exec <slug> -- <command>`, `worktree e2e <slug>`, `worktree down <slug>` |
 
 Another branch never gets a branch switch of the shared checkout: other sessions work in it.
@@ -30,14 +31,26 @@ commands first.
 
 `up` creates the external networks the compose file expects and, on a project whose `DEV_DB` is
 `local-container` (or that has no `PROJECT_CONFIG.md` yet), writes a gitignored
-`docker-compose.override.yml` with a local PostgreSQL. It then builds, starts, makes and applies
-migrations, and waits for the backend's health path and the frontend's page. A frontend that
+`docker-compose.override.yml` with a local PostgreSQL. It then builds, starts and applies
+migrations as `MIGRATIONS_POLICY` says: `owned` (the default) runs `migrate`, then
+`makemigrations --check`, and reports a model change that has no committed migration without
+generating one (`missing migrations`, exit 1: the coder commits the migration); `per-environment`
+runs `makemigrations`, then `migrate`; `external` runs `migrate` only. It waits for the backend's
+health path and the frontend's page. A frontend that
 installs and builds on start takes minutes the first time: run `up` in the background and report
 when it ends.
 
 `up`, `status` and `refresh` end by warming the frontend: they request its page and what the page
 imports, so the dev server compiles them now and the first browser test does not time out inside
 `page.goto`. A `warm FAILED HTTP 5xx for <file>` is a compile error in that file: report it.
+
+`schema-diff` shows what a change does to the schema when migrations are not in git: it
+generates the migrations of the merge base of `HEAD` and `--base` in a temporary copy, copies
+them into a temporary copy of `HEAD`'s backend, and prints `makemigrations --check --dry-run -v 3`
+there. Exit `0`: no schema change; exit `3`: the operations are printed - put them in the code
+review. It runs in `BACKEND_SERVICE` (`docker compose run --rm --no-deps`), or with `--local`
+with the Python of the shell it runs in (inside the backend container, say). It never writes into
+the project's own backend folders.
 
 On Windows in Git Bash, prefix a `docker exec` or `docker compose exec` command that carries a
 container path (or `/dev/null`) with `MSYS_NO_PATHCONV=1`; the shell otherwise rewrites the path

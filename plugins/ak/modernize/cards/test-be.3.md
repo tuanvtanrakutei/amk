@@ -5,6 +5,25 @@
 > This card has 3 parts: `test-be.md`, `test-be.2.md`, `test-be.3.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from BACKEND_TESTING.md -->
+> Source: BACKEND_TESTING.md § Format Portability
+
+## Format Portability
+
+A test asserting an exact export format must pass on **every platform tests actually run on**,
+not only the deployment container. `strftime("%-I")` — 12-hour clock without zero padding — is
+a glibc extension: correct in the Linux container, `ValueError: Invalid format string` on a
+Windows development machine. The defect was invisible for as long as no test pinned the output,
+because the code path that mattered simply could not run locally.
+
+- Pin the exact output string for any hand-built format, not just its general shape. A test
+  asserting `len(row) == 29` catches nothing about the timestamp column's content.
+- Cover the boundary values, not only a convenient one. For a 12-hour conversion: midnight and
+  noon, where an off-by-one hides.
+- If a platform-specific primitive is unavoidable, that is the finding, not something to work
+  around silently in the test. Report it — the fix is almost always a portable replacement in
+  the seven or eight lines around the primitive, not a test-side workaround.
+
+<!-- from BACKEND_TESTING.md -->
 > Source: BACKEND_TESTING.md § Reading Results Honestly
 
 ## Reading Results Honestly
