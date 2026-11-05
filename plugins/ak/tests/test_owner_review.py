@@ -284,3 +284,104 @@ def test_the_command_line_runs(tmp_path):
     done = subprocess.run([sys.executable, str(SCRIPTS / "owner_review.py"), "write", "--docs", str(docs), "--screen", SCREEN,
                            "--ak", str(ak), "--repo", str(docs.parent)], capture_output=True, text=True, encoding="utf-8")
     assert done.returncode == 0, done.stderr
+
+
+def test_a_forced_page_is_a_new_round_with_final_blank(tmp_path):
+    """Prefilled with the answer read back, the owner edited the word and kept the old text (A142, gap 18)."""
+    docs, ak = project(tmp_path)
+    write(docs, ak)
+    answer(docs, FINAL="changes: drop the unit column")
+    assert orv.main(["read", "--docs", str(docs), "--screen", SCREEN, "--by", "Pat Owner", "--date", "2026-11-04"]) == 0
+
+    assert write(docs, ak, "--force") == 0
+    block = page_of(docs).read_text(encoding="utf-8").split(orv.ANSWERS_OPEN, 1)[1]
+    assert "\nFINAL:\n" in block and "drop the unit column" not in block
+    rec = json.loads((docs / "screens" / KEY / "owner-review.json").read_text(encoding="utf-8"))
+    assert "final" not in rec
+    assert rec["rounds"] == [{"final": "changes: drop the unit column", "by": "Pat Owner", "date": "2026-11-04", "answered": []}]
+
+    answer(docs, FINAL="accept")
+    assert orv.main(["read", "--docs", str(docs), "--screen", SCREEN, "--by", "Pat Owner"]) == 0
+
+
+def test_check_is_current_after_the_acceptance_block_is_written_into_the_page(tmp_path):
+    """screen_record.py --only accept puts its block into the page; check rebuilt it without (A142, gap 19)."""
+    import screen_record as sr  # noqa: PLC0415
+    docs, ak = project(tmp_path)
+    check = ["check", "--docs", str(docs), "--screen", SCREEN, "--ak", str(ak), "--repo", str(docs.parent)]
+    write(docs, ak)
+    answer(docs, FINAL="accept")
+    page = page_of(docs)
+    text, _ = sr.apply(page.read_text(encoding="utf-8"), {"acceptance": ["- **Review**: approved"]}, set(), str(page))
+    page.write_text(text, encoding="utf-8")
+    assert "ak:facts acceptance" in page.read_text(encoding="utf-8")
+
+    assert orv.main(check) == 0
+
+
+def test_legacy_pictures_are_linked_from_the_assets_folder_so_check_agrees(tmp_path):
+    """write --legacy linked the input path and check linked the copy, so the page was always stale (gap 19)."""
+    docs, ak = project(tmp_path)
+    shot = tmp_path / "input" / "legacy-form.png"
+    shot.parent.mkdir()
+    shot.write_bytes(b"png")
+    check = ["check", "--docs", str(docs), "--screen", SCREEN, "--ak", str(ak), "--repo", str(docs.parent)]
+
+    assert write(docs, ak, "--legacy", str(shot)) == 0
+    text = page_of(docs).read_text(encoding="utf-8")
+    assert "![legacy](assets/legacy-form.png)" in text and "input/" not in text
+    assert orv.main(check) == 0
+
+
+def test_a_superseded_decision_is_left_off_the_page(tmp_path):
+    """D-1 stayed accepted beside D-9, which replaced it, and the page showed both (A142, gap 7)."""
+    docs, ak = project(tmp_path)
+    record(docs, "D-1")
+    record(docs, "D-9")
+    assert adr.main(["supersede", "--docs", str(docs), "--id", "D-1", "--by-id", "D-9", "--by", "Pat Owner",
+                     "--date", "2026-11-05"]) == 0
+    entry = next(e for e in adr.load_register(docs) if e["id"] == "D-1")
+    assert entry["state"] == "superseded" and entry["superseded_by"] == "D-9" and "Was default" in entry["note"]
+    assert adr.check_register(docs) == []
+
+    write(docs, ak)
+    text = page_of(docs).read_text(encoding="utf-8")
+    assert "| D-9 |" in text and "D-1 " not in text and "\nD-1:" not in text
+
+
+def test_supersede_needs_a_recorded_later_entry_and_check_catches_a_dangling_one(tmp_path):
+    docs, _ = project(tmp_path)
+    record(docs, "D-1")
+    assert adr.main(["supersede", "--docs", str(docs), "--id", "D-1", "--by-id", "D-9", "--by", "P"]) == 2
+    data = json.loads((docs / "decisions" / "register.json").read_text(encoding="utf-8"))
+    data["decisions"][0].update({"state": "superseded", "superseded_by": "D-404", "decided_by": "P", "date": "2026-11-05"})
+    (docs / "decisions" / "register.json").write_text(json.dumps(data), encoding="utf-8")
+    assert [f["kind"] for f in adr.check_register(docs)] == ["superseded-by"]
+
+
+def test_cites_lists_every_line_of_the_screen_folder_that_names_the_id(tmp_path, capsys):
+    """The parent edited section 4 for a changed decision; the review found it in 5, 6 and 7 (gap 20)."""
+    docs, _ = project(tmp_path)
+    record(docs, "D-2")
+    folder = docs / "screens" / KEY
+    (folder / "contract.md").write_text("# c\n\n## 4\nWidths per D-2.\n## 5\nD-20 is another.\n## 6\nUnit column (D-2).\n",
+                                        encoding="utf-8")
+    (folder / "tests.md").write_text("| T-1 | width | D-2 |\n", encoding="utf-8")
+    (folder / "evidence" / "notes.json").write_text('{"x": "D-2"}', encoding="utf-8")
+
+    found = [(p.name, n) for p, n, _ in adr.cites(docs, "D-2")]
+    assert found == [("contract.md", 4), ("contract.md", 8), ("tests.md", 1)]
+    assert adr.main(["cites", "--docs", str(docs), "--id", "D-2"]) == 0
+    assert f"screens/{KEY}/contract.md:8: Unit column (D-2)." in capsys.readouterr().out
+
+
+def test_reading_a_changed_decision_prints_the_lines_that_restate_it(tmp_path, capsys):
+    docs, ak = project(tmp_path)
+    record(docs, "D-2")
+    (docs / "screens" / KEY / "contract.md").write_text("## 5\nThe unit column stays (D-2).\n", encoding="utf-8")
+    write(docs, ak)
+    answer(docs, **{"D-2": "change: drop the unit column", "FINAL": "changes: D-2"})
+
+    assert orv.main(["read", "--docs", str(docs), "--screen", SCREEN, "--by", "Pat Owner"]) == 0
+    out = capsys.readouterr().out
+    assert "D-2: changed; 1 line(s) name it" in out and f"screens/{KEY}/contract.md:2: The unit column stays (D-2)." in out

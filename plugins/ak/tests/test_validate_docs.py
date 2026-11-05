@@ -553,3 +553,22 @@ def test_the_script_reports_no_missing_folder_for_a_new_layout_project(tmp_path:
     run = subprocess.run([sys.executable, str(MODERNIZE_SCRIPTS / "validate_docs.py"), "--docs-dir", str(bare)],
                          capture_output=True, text=True, encoding="utf-8")
     assert "missing-folder" in run.stdout
+
+
+def test_a_config_section_the_template_has_and_the_project_lacks_is_reported(tmp_path: Path) -> None:
+    """An upgraded project had no Standing Permissions section, so the answer had no row to go in (A142, gap 1)."""
+    template = (MODERNIZE_SCRIPTS.parent / "templates" / "PROJECT_CONFIG.md").read_text(encoding="utf-8")
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    upgraded = template.split("## 14. Standing Permissions", 1)[0] + "## Validation Checklist\n"
+    (docs / "PROJECT_CONFIG.md").write_text(upgraded.replace("## 13.", "## 15."), encoding="utf-8")
+
+    findings = validate_docs.Findings()
+    validate_docs.check_config_sections(findings, str(docs), str(MODERNIZE_SCRIPTS.parent), str(docs / "PROJECT_CONFIG.md"))
+
+    assert [(r[1], "Standing Permissions" in r[3]) for r in findings.rows] == [("config-section-missing", True)]
+
+    (docs / "PROJECT_CONFIG.md").write_text(template, encoding="utf-8")
+    quiet = validate_docs.Findings()
+    validate_docs.check_config_sections(quiet, str(docs), str(MODERNIZE_SCRIPTS.parent), str(docs / "PROJECT_CONFIG.md"))
+    assert quiet.rows == []

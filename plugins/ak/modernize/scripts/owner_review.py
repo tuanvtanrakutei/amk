@@ -25,7 +25,9 @@ stage-folder layout) holds only what other sources hold. It never restates them:
   7. The owner's answers: one line per item, in a fenced block between `ak:answers` markers.
 
 `write` keeps any answer already typed in the block. It refuses to overwrite a page whose final answer
-has been read back, unless `--force`. `owner-review.json` beside the page (the screen's `owner-answer`)
+has been read back, unless `--force`; a forced page is a new round, so its FINAL line is left blank and
+the answer read back moves to the record's `rounds` list. `--legacy` pictures are copied into the
+screen's assets folder and linked from there, as `check` links them. `owner-review.json` beside the page (the screen's `owner-answer`)
 records the sha256 of the page as written, without its answer block.
 
 `read` refuses when the page changed after it was written. The owner may have answered a different
@@ -40,7 +42,8 @@ applies the answers:
   - `FINAL: accept` or `FINAL: changes: <text>` goes into `owner-review.json`, with who and when.
 A blank answer is left as it is, and a missing FINAL is exit 1.
 
-`check` exits 1 when the page is missing, or when writing it again would change its body.
+`check` exits 1 when the page is missing, or when writing it again would change its body. The
+acceptance block `screen_record.py --only accept --write` puts into the page is not part of the body.
 
 Exit status: 0 done; 1 refused or stale; 2 an input that cannot be used.
 """
@@ -86,6 +89,16 @@ def split_answers(text: str) -> tuple[str, str]:
     return head + tail, inner
 
 
+FACTS_BLOCK = re.compile(r"\n?^<!--\s*ak:facts\s+[A-Za-z0-9_-]+\s*-->$.*?^<!--\s*/ak:facts\s*-->\n?", re.M | re.S)
+
+
+def without_facts(text: str) -> str:
+    """The page without the blocks `screen_record.py --only accept --write` inserts after the read-back.
+
+    Those blocks are written into the page from other sources; the page as `write` built it does not hold them."""
+    return FACTS_BLOCK.sub("\n", text).rstrip("\n") + "\n"
+
+
 def parse_answers(inner: str) -> dict[str, str]:
     out: dict[str, str] = {}
     for line in inner.splitlines():
@@ -113,7 +126,8 @@ def load_errata(docs: Path, key: str) -> list[dict[str, Any]]:
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
     rows = data.get("errata", []) if isinstance(data, dict) else data
-    return [r for r in rows if isinstance(r, dict) and key in (r.get("screens") or [r.get("screen")])]
+    return [r for r in rows if isinstance(r, dict) and key in (r.get("screens") or [r.get("screen")])
+            and r.get("state") != "superseded"]  # the row that corrects it says what holds
 
 
 def run_dir(docs: Path) -> Path | None:
@@ -281,22 +295,32 @@ def write_record(path: Path, data: dict[str, Any]) -> None:
 
 def cmd_write(args: argparse.Namespace) -> int:
     docs = Path(args.docs)
-    page, body, ids = build(docs, args.screen, args.ak, args.repo, [Path(p) for p in args.legacy or []])
     key = sr.registry_row(docs, args.screen)["screen_key"]
     record_path = answer_record(docs, args.screen, key)
     record = read_record(record_path)
+    page = sp.artifact(docs, args.screen, key, "owner-review")
     if record.get("final") and not args.force:
         raise Refused(f"{page.name} has a final answer already read back ({record['final']}); --force to write it again")
-    kept = parse_answers(split_answers(page.read_text(encoding="utf-8"))[1]) if page.is_file() else {}
+    # The pictures are copied first and linked from the assets folder, the place `check` links them from too.
+    linked: list[Path] = []
+    dest_dir = sp.artifact(docs, args.screen, key, "assets")
     for legacy in args.legacy or []:
-        dest_dir = sp.artifact(docs, args.screen, key, "assets")
-        if dest_dir is not None:
-            dest_dir.mkdir(parents=True, exist_ok=True)
-            (dest_dir / Path(legacy).name).write_bytes(Path(legacy).read_bytes())
+        if dest_dir is None:  # the stage-folder layout has no assets folder: link the file where it is
+            linked.append(Path(legacy))
+            continue
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        (dest_dir / Path(legacy).name).write_bytes(Path(legacy).read_bytes())
+    page, body, ids = build(docs, args.screen, args.ak, args.repo, linked)
+    kept = parse_answers(split_answers(page.read_text(encoding="utf-8"))[1]) if page.is_file() else {}
+    if record.get("final"):
+        # A new round: the answer read back belongs to the page before it. Prefilled, the owner edits the word
+        # and keeps the old text, which `read` refuses. The earlier round is kept in the record's history.
+        kept.pop("FINAL", None)
+        record.setdefault("rounds", []).append({k: record.pop(k) for k in ("final", "by", "date", "answered") if k in record})
     page.parent.mkdir(parents=True, exist_ok=True)
     with open(page, "w", encoding="utf-8", newline="\n") as f:
         f.write(body + answers_block(ids, kept))
-    record.update({"page_sha256": sha(split_answers(body + answers_block(ids, kept))[0]), "written": dt.date.today().isoformat(), "screen": args.screen})
+    record.update({"page_sha256": sha(without_facts(split_answers(body + answers_block(ids, kept))[0])), "written": dt.date.today().isoformat(), "screen": args.screen})
     write_record(record_path, record)
     print(f"wrote {page}")
     return 0
@@ -349,6 +373,25 @@ def accept_difference(evidence: Path | None, ident: str, by: str, date: str) -> 
     return changed
 
 
+def restating_lines(docs: Path, ident: str) -> list[str]:
+    """The notes that list every line of the screen folders naming a changed decision (`adr.py cites`).
+
+    The parent edited one section of the contract for a changed decision, and the review found the same
+    fact in three more; the list is what the change batch reads, all of it."""
+    import adr  # noqa: PLC0415
+    rows = adr.cites(docs, ident)
+    if not rows:
+        return [f"{ident}: changed; no line of the screen folders names it, so search the contract for the old answer"]
+    out = [f"{ident}: changed; {len(rows)} line(s) name it, each to read and edit with the change:"]
+    for path, n, line in rows:
+        try:
+            shown = path.relative_to(docs).as_posix()
+        except ValueError:
+            shown = str(path)
+        out.append(f"  {shown}:{n}: {line[:160]}")
+    return out
+
+
 def cmd_read(args: argparse.Namespace) -> int:
     docs = Path(args.docs)
     key = sr.registry_row(docs, args.screen)["screen_key"]
@@ -356,6 +399,7 @@ def cmd_read(args: argparse.Namespace) -> int:
     if page is None or not page.is_file():
         raise Refused(f"no owner review page for {args.screen}; write it first")
     body, inner = split_answers(page.read_text(encoding="utf-8"))
+    body = without_facts(body)
     record_path = answer_record(docs, args.screen, key)
     record = read_record(record_path)
     if record.get("page_sha256") != sha(body):
@@ -389,6 +433,8 @@ def cmd_read(args: argparse.Namespace) -> int:
                     notes.append(f"{ident}: approvedDifference set in {shown}; run parity and G4 again")
                 else:
                     notes.append(f"{ident}: answered change, the cases are left as they are; the code must change")
+            if value.lower().startswith("change:"):
+                notes += restating_lines(docs, ident)
         applied.append(ident)
     if errata is not None and any(i in by_id for i in applied):
         write_record(errata_path, errata)
@@ -407,7 +453,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         print(f"missing: {page}")
         return 1
     current, _ = split_answers(page.read_text(encoding="utf-8"))
-    if current != split_answers(body + answers_block(_ids, {}))[0]:
+    if without_facts(current) != without_facts(split_answers(body + answers_block(_ids, {}))[0]):
         print(f"stale: {page} no longer matches its sources; write it again")
         return 1
     print(f"current: {page}")

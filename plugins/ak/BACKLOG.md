@@ -12,6 +12,51 @@ that it should now work.
 
 ## Open
 
+### A142 - the first screen run on 2.31.0 found the owner-review round after acceptance unrepeatable
+
+**Done 2026-11-05 in part** (gaps 1, 4, 7, 8, 9, 14, 16 and 18 to 21 below). The other ten gaps of the run stay
+open: the kind check before the pre-run questions (2), resume guidance after a process exit or the usage
+limit (3), a backtick in a config value breaking the brief (5), resumed token counts (6), the coder skipping
+the lint command (10), G3 UI by code reading only (11), the project's own test script (12), the browser pane
+and the backend port (13), the legacy runtime on the capture host (15), and the owner page's view of
+findings fixed after the review (17).
+
+**Measured 2026-11-04 on a live project's report screen**, the first run on 2.31.0: 167 active minutes,
+3.58M tokens as reported (1.96M without resumed agents), 2 Stage 5 iterations (one for the owner's
+change), 21 kit gaps. One owner review page replaced the mid-stage questions: one mid-stage question was
+left (a G2 HIGH with no default), and the owner changed 2 of 19 defaults. The round after that change is
+what broke:
+
+- **18.** `write --force` prefilled FINAL with the answer already read back. The owner edited the word and
+  kept the old text, which `read` refused. Now a forced page leaves FINAL blank, and the earlier round
+  moves to `rounds` in `owner-review.json`.
+- **19.** A finished screen could not pass `check`. `screen_record.py --only accept --write` puts the
+  acceptance block into the page and `check` rebuilt the page without it; `write --legacy` linked the
+  input file and `check` the copy in `assets/`. Now `check` and `read` leave the facts blocks out, and
+  `write` copies the pictures first and links the copies.
+- **21.** A review finding whose status cell read `closed (parent, date)` stayed open with no warning.
+  Now the leading word decides.
+- **20.** The parent edited one contract section for a changed decision; the review found the same fact
+  in three more. `adr.py cites` lists every line of the screen folder that names a decision id, and
+  `read` prints that list for each decision answered `change:`. Prose that restates a decision without
+  its id is still found only by reading.
+- **7, 8.** A decision or erratum a later one replaces stayed `accepted` beside it, and the page showed
+  both. `adr.py supersede` and `errata.py supersede` set `superseded` and `superseded_by`; the page
+  leaves a superseded row out, and `errata.py apply` never applies one.
+- **14.** The manuals told the tester to write `approvedDifference` as a default, while the scripts of
+  2.31.0 read `proposedDifference`. The manuals now say `proposedDifference`, PARITY PENDING and G4
+  MEDIUM, and that `read` writes `approvedDifference` on the owner's `ok`.
+- **16.** G4 exited 1 on LOW findings alone. The G4 command in the test skill now passes
+  `--fail-on HIGH`, since only a HIGH blocks.
+- **4.** The parent's coding record runs lacked `--base` and `--ak`, so a coder's run and the parent's
+  disagreed. The skill and the manual now name both.
+- **1.** An upgraded project had no Standing Permissions section. `validate_docs.py` reports a template
+  section of `PROJECT_CONFIG.md` that the project lacks (`config-section-missing`).
+- **9.** A report screen reached G2 without a legacy print sample, and the HIGH cost a capture and a planner
+  resume. The parent now looks for the sample after Stage 1 and has it captured before the planner.
+
+Not yet measured on a screen run.
+
 ### A141 - a simple list screen took 77 minutes, and most of it was waiting on a sequence that need not be one
 
 **Done 2026-11-04 in part** (#165):

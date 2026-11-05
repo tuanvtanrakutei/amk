@@ -388,3 +388,46 @@ def test_owner_review_still_reads_and_decides_a_row_with_the_extra_fields(tmp_pa
     assert row["state"] == "accepted" and row["decided_by"] == "Owner" and row["patch"]["kind"] == "evidence-add"
     assert [r["id"] for r in er.pending(docs)] == ["ERR-1"]
     assert er.main(["check", "--docs", str(docs)]) == 0
+
+
+# ------------------------------------------------------------------ supersede
+
+
+def test_a_row_a_later_row_corrects_is_superseded_and_never_applied(tmp_path, capsys):
+    """ERR-2 was partly wrong and ERR-3 corrected it; ERR-2 stayed accepted beside it (A142, gap 8)."""
+    docs = docs_of(tmp_path)
+    rec(docs, "ERR-2")
+    rec(docs, "ERR-3")
+    accept(docs, "ERR-2", "ERR-3")
+
+    assert er.main(["supersede", "--docs", str(docs), "--id", "ERR-2", "--by-id", "ERR-3", "--by", "Pat Owner",
+                    "--date", "2026-11-05", "--note", "key order corrected"]) == 0
+    row = rows(docs)["ERR-2"]
+    assert row["state"] == "superseded" and row["superseded_by"] == "ERR-3" and row["decided_by"] == "Pat Owner"
+    assert "Was accepted." in row["note"] and "key order corrected" in row["note"]
+    assert [r["id"] for r in er.pending(docs)] == ["ERR-3"]
+    assert er.main(["check", "--docs", str(docs)]) == 0
+
+
+def test_supersede_refuses_an_unknown_or_superseded_target(tmp_path, capsys):
+    docs = docs_of(tmp_path)
+    rec(docs, "ERR-1")
+    rec(docs, "ERR-2")
+    base = ["supersede", "--docs", str(docs), "--by", "Pat Owner"]
+    assert er.main(base + ["--id", "ERR-1", "--by-id", "ERR-9"]) == 2
+    assert er.main(base + ["--id", "ERR-1", "--by-id", "ERR-1"]) == 2
+    assert er.main(base + ["--id", "ERR-1", "--by-id", "ERR-2"]) == 0
+    assert er.main(base + ["--id", "ERR-1", "--by-id", "ERR-2"]) == 1
+    assert er.main(base + ["--id", "ERR-2", "--by-id", "ERR-1"]) == 2
+
+
+def test_the_owner_page_leaves_a_superseded_row_out(tmp_path):
+    docs, ak = project(tmp_path)
+    (docs / "errata.json").write_text(json.dumps({"errata": [
+        {"id": "ERR-OLD", "screens": [KEY], "extraction_id": "Q1", "believed": "a", "measured": "b",
+         "evidence": ["x"], "state": "superseded", "superseded_by": "ERR-NEW", "decided_by": "P", "date": "2026-11-05"},
+        {"id": "ERR-NEW", "screens": [KEY], "extraction_id": "Q1", "believed": "a", "measured": "c",
+         "evidence": ["x"], "state": "proposed"}]}), encoding="utf-8")
+    write(docs, ak)
+    text = page_of(docs).read_text(encoding="utf-8")
+    assert "ERR-NEW" in text and "ERR-OLD" not in text

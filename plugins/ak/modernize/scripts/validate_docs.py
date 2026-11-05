@@ -38,6 +38,9 @@ real project, not because it seemed plausible:
                           design document that is not there, an evidence
                           directory that is missing or empty, an empty registry: the
                           Validation Checklist items a file read can settle
+  config-section-missing  a section of the template's PROJECT_CONFIG is absent: a project
+                          upgraded past the release that added Standing Permissions had no
+                          such section, and the run asked with no row to record the answer
 
 Output is written as UTF-8 to a report file; the console summary stays ASCII so a
 cp932 console cannot turn a passing run into a UnicodeEncodeError.
@@ -598,6 +601,27 @@ def check_checklist(f: Findings, docs_dir: str, config_path: str, registry_path:
                   "Active Screens holds no screen row; seed it with bootstrap Step 3 or add rows by hand")
 
 
+CONFIG_SECTION = re.compile(r"^##\s+(?:\d+\.\s*)?(.+?)\s*$", re.M)
+
+
+def check_config_sections(f: Findings, docs_dir: str, plugin_dir: str, config_path: str) -> None:
+    """A section of the template's PROJECT_CONFIG that the project's copy lacks.
+
+    A project bootstrapped before a release that added a section never gets it: an upgrade copies no
+    template. A project upgraded past the release that added Standing Permissions had no such section,
+    so the run asked before its first legacy capture with no row to write the answer in. Sections are
+    matched by title, so a renumbered one is not reported."""
+    template = os.path.join(plugin_dir, "templates", "PROJECT_CONFIG.md")
+    if not os.path.isfile(template):
+        return
+    have = {t.strip().lower() for t in CONFIG_SECTION.findall(read(config_path))}
+    for title in CONFIG_SECTION.findall(read(template)):
+        if title.strip().lower() not in have:
+            f.add("MEDIUM", "config-section-missing", rel(config_path, docs_dir),
+                  "section `%s` of the plugin's templates/PROJECT_CONFIG.md is not here; copy it from the "
+                  "template and fill it in (a project upgraded past the release that added it has none)" % title)
+
+
 # -------------------------------------------------------------- layout checks
 
 
@@ -682,6 +706,7 @@ def main(argv: list[str]) -> int:
 
     if os.path.isfile(config_path):
         check_checklist(f, docs, config_path, registry_path, args.source_dir or None)
+        check_config_sections(f, docs, plugin_dir, config_path)
 
     lines = ["# validate-docs report", "", "docs-dir: %s" % docs, ""]
     if not len(f):

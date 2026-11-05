@@ -5,6 +5,7 @@
                              --believed TEXT --measured TEXT --evidence P1,P2 [--patch JSON]
     python3 errata.py list   --docs DIR [--screen KEY] [--state proposed|accepted|rejected|applied] [--json]
     python3 errata.py apply  --docs DIR [--ak DIR] [--dry-run] [--date YYYY-MM-DD]
+    python3 errata.py supersede --docs DIR --id ERR-... --by-id ERR-... --by NAME [--date YYYY-MM-DD] [--note TEXT]
     python3 errata.py check  --docs DIR
 
 A screen run measures facts about the legacy system: a sort order that is not applied, a record source
@@ -49,6 +50,11 @@ After a write, `apply` rebuilds the generated blocks (`ak.py facts --phase all -
 conformance (`ak.py conformance --outputs output`), and prints both exit codes. An absent or unwritable
 extraction is not an error: the rows stay `accepted`, the command says so, exit 0.
 
+`supersede` marks a row that a later row corrects: state `superseded`, `superseded_by` the later id (which
+must be recorded and not superseded itself), `decided_by`, `date`, and the earlier state in `note`. A
+superseded row is never applied and is left off the owner page; the later row says what holds. A row
+already applied keeps what it wrote to the registers, and the command says so.
+
 `check` validates the file: schema, unique ids, `decided_by` and `date` on a decided row, `applied` on an
 applied one, and that every evidence path exists relative to the docs folder or the repository.
 
@@ -74,10 +80,10 @@ for _path in (PACKAGE / "contracts", PACKAGE / "scripts", HERE):
         sys.path.insert(0, str(_path))
 
 FILE = "errata.json"
-STATES = ("proposed", "accepted", "rejected", "applied")
-DECIDED = ("accepted", "rejected", "applied")
+STATES = ("proposed", "accepted", "rejected", "applied", "superseded")
+DECIDED = ("accepted", "rejected", "applied", "superseded")
 ROW_KEYS = ("id", "screens", "extraction_id", "believed", "measured", "evidence", "state", "patch",
-            "decided_by", "date", "applied")
+            "decided_by", "date", "applied", "superseded_by", "note")
 TEXT_FIELDS = ("id", "extraction_id", "believed", "measured")
 DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 # kind -> required keys. Two of these cannot be applied; they are valid, and reported.
@@ -235,6 +241,38 @@ def cmd_list(args: argparse.Namespace) -> int:
     for r in rows:
         patch = (r.get("patch") or {}).get("kind", "no patch")
         print(f"{r.get('id')}\t{r.get('state')}\t{','.join(r.get('screens') or [])}\t{r.get('extraction_id')}\t{patch}")
+    return 0
+
+
+def cmd_supersede(args: argparse.Namespace) -> int:
+    docs = Path(args.docs)
+    when = args.date or dt.date.today().isoformat()
+    if not DATE.match(when):
+        raise Unusable(f"--date wants YYYY-MM-DD, got {when!r}")
+    if not (args.by or "").strip():
+        raise Unusable("--by names the person who decided; it is empty")
+    data = load(docs)
+    by_id = {r.get("id"): r for r in rows_of(data)}
+    old, new = args.id.strip(), args.by_id.strip()
+    if old not in by_id:
+        raise Unusable(f"{old} is not in {FILE}")
+    if new not in by_id:
+        raise Unusable(f"--by-id {new} is not in {FILE}: record the row that corrects it first")
+    if old == new:
+        raise Unusable("a row cannot supersede itself")
+    if by_id[new].get("state") == "superseded":
+        raise Unusable(f"{new} is superseded itself; name the row that holds now")
+    row = by_id[old]
+    if row.get("state") == "superseded":
+        print(f"refused: {old} is already superseded by {row.get('superseded_by')}", file=sys.stderr)
+        return 1
+    was = row.get("state")
+    note = " ".join(x for x in ((args.note or "").strip(), f"Was {was}.", row.get("note") or "") if x)
+    row.update({"state": "superseded", "superseded_by": new, "decided_by": args.by.strip(), "date": when, "note": note})
+    save(docs, data)
+    print(f"{old}: superseded by {new}")
+    if was == "applied":
+        print(f"{old} was applied on {row.get('applied')}: what it wrote to the registers stays; correct it there")
     return 0
 
 
@@ -497,6 +535,11 @@ def check_findings(docs: Path) -> list[str]:
         for key in ("date", "applied"):
             if row.get(key) and not (isinstance(row[key], str) and DATE.match(row[key])):
                 findings.append(f"{where}: `{key}` {row[key]!r} is not YYYY-MM-DD")
+        later = row.get("superseded_by")
+        if state == "superseded" and not (isinstance(later, str) and later in {r.get("id") for r in rows_of(data)}):
+            findings.append(f"{where}: a superseded row names an existing row in `superseded_by`")
+        if state != "superseded" and later:
+            findings.append(f"{where}: `superseded_by` is set but state is {state!r}")
         if state == "applied" and not row.get("applied"):
             findings.append(f"{where}: an applied row names `applied` (the date)")
         if state != "applied" and row.get("applied"):
@@ -526,7 +569,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Corrections a screen run found in the extraction (A139).")
     sub = ap.add_subparsers(dest="command", required=True)
-    for name in ("record", "list", "apply", "check"):
+    for name in ("record", "list", "apply", "supersede", "check"):
         p = sub.add_parser(name)
         p.add_argument("--docs", "--docs-dir", dest="docs", required=True)
         if name == "record":
@@ -541,6 +584,12 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--screen")
             p.add_argument("--state", choices=STATES)
             p.add_argument("--json", action="store_true")
+        if name == "supersede":
+            p.add_argument("--id", required=True, help="the row a later row corrects")
+            p.add_argument("--by-id", required=True, help="the row that corrects it")
+            p.add_argument("--by", required=True, help="the person who decided")
+            p.add_argument("--date", help="YYYY-MM-DD, default today")
+            p.add_argument("--note", help="why")
         if name == "apply":
             p.add_argument("--ak", type=Path, help="the extraction folder (default AK_RUN_DIR)")
             p.add_argument("--dry-run", action="store_true")
@@ -549,7 +598,8 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     try:
-        return {"record": cmd_record, "list": cmd_list, "apply": cmd_apply, "check": cmd_check}[args.command](args)
+        return {"record": cmd_record, "list": cmd_list, "apply": cmd_apply, "supersede": cmd_supersede,
+                "check": cmd_check}[args.command](args)
     except Unusable as exc:
         print(f"cannot run: {exc}", file=sys.stderr)
         return 2

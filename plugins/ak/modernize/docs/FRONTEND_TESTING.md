@@ -136,7 +136,7 @@ If the team also wants a spreadsheet view for QA, generate it **from** the resul
 
 Every finding carries: case id, expected, actual, root cause where known, impact, and suggested fix. A finding without an expected-versus-actual pair is an opinion.
 
-**A difference from the legacy screen or its output is a decision for the owner, recorded, not asked.** Record it with `adr.py record --kind difference`, its cause in one plain sentence as the answer, and go on; the owner answers it on the owner review (`BACKEND_TESTING.md`, parity, for the parity case and its `approvedDifference`). A legacy fact you measured that the extraction contradicts or lacks is also an erratum (`MASTER_WORKFLOW.md` §Errata).
+**A difference from the legacy screen or its output is a decision for the owner, recorded, not asked.** Record it with `adr.py record --kind difference`, its cause in one plain sentence as the answer, and go on; the owner answers it on the owner review (`BACKEND_TESTING.md`, parity, for the parity case and its `proposedDifference`). A legacy fact you measured that the extraction contradicts or lacks is also an erratum (`MASTER_WORKFLOW.md` §Errata).
 
 <!-- /card -->
 <!-- card: s4b s5 orch -->
