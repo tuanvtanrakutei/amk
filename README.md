@@ -86,6 +86,13 @@ what it needs. Say `$ak next MYAPP` (or just "continue MYAPP") again after answe
 > It never opens the original file — only a hash-verified disposable copy (Windows with
 > Microsoft Access or the ACE engine).
 
+> **Which operating system?** Only reading a live Access database needs Windows. Everything
+> else (investigating exported sources, the modernize pipeline, owner review, the dev stack) runs
+> on Windows, macOS and Linux, with Python 3.10 or later and Docker for the dev stack. On macOS or
+> Linux use `python3 -m venv .venv && source .venv/bin/activate`, then the `pip install` above.
+> A Windows colleague exports the sources once (`$ak init` without `--source`); everyone else
+> starts from that export with `--source`.
+
 **4. When the investigation is published, modernize:**
 
 ```text
