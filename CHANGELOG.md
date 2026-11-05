@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.31.2] - 2026-11-05
 
 Backlog entry A144: **migrations are committed by default.** `MIGRATIONS_POLICY` gains `per-environment` for a project whose migration files are git-ignored and generated on each environment; `owned` is the default and means the migration is committed with the model change.
 
