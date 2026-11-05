@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.31.1] - 2026-11-05
 
 Backlog entry A142: **the owner-review round after acceptance can be repeated.** The first screen run on 2.31.0 needed a second owner round, and the page, its check and its decisions each got in the way.
 
