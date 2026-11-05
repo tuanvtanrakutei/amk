@@ -81,6 +81,13 @@ $ak next MYAPP
 `$ak next` keeps running the next step until something needs you, then tells you in one line
 what it needs. Say `$ak next MYAPP` (or just "continue MYAPP") again after answering.
 
+> **On macOS or Linux?** Only the Access export needs Windows. Ask whoever has Windows and
+> Access to run `ExportAccessObjects.bas` once, then
+> `python scripts/ak.py import-sources --source <EXPORT_FOLDER> --producer-id ExportAccessObjects.bas --producer-version <VERSION> --logical-id-prefix <APP_ID> --source-database <THE_MDB> --zip <APP_ID>-export.zip`.
+> You run `$ak init MYAPP --source <APP_ID>-export.zip` on your machine; the package is verified
+> against its manifest. It has no database to compare with and no declared relationships; see
+> [what an export does not carry](plugins/ak/references/access-extraction-guide.md#what-an-export-package-does-not-carry-compared-with-a-live-extraction).
+
 > Have a live `.mdb` / `.accdb` instead of exports? Use `$ak init MYAPP` without `--source`;
 > `$ak next` will ask for the `access_snapshot_extract` authorization before it touches it.
 > It never opens the original file — only a hash-verified disposable copy (Windows with

@@ -400,6 +400,7 @@ def parse_args() -> argparse.Namespace:
         help="The .mdb/.accdb this export was produced from. Recorded so a run can detect an export gone stale.",
     )
     import_sources.add_argument("--allow-unclassified", action="store_true", help="Declare files in unrecognized directories as metadata instead of failing.")
+    import_sources.add_argument("--zip", help="Also write the export and its manifest as one .zip to hand to another machine.")
     import_sources.add_argument("--dry-run", action="store_true", help="Report the plan without writing the manifest.")
 
     preflight = commands.add_parser("preflight", help="Check capabilities and manifest before any analysis.")
@@ -1014,6 +1015,8 @@ def main() -> int:
             import_args += ["--source-database", args.source_database]
         if args.allow_unclassified:
             import_args.append("--allow-unclassified")
+        if args.zip:
+            import_args += ["--zip", args.zip]
         if args.dry_run:
             import_args.append("--dry-run")
         return run("build_import_manifest.py", *import_args)

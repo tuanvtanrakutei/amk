@@ -62,7 +62,8 @@ Under the folder you pass:
 
 - `forms/ reports/ macros/ vba/` — one `.txt` per object via `SaveAsText`
 - `queries/` — one `.sql` per query (`QueryDef.SQL`)
-- `schema/tables.txt` — every table with its LINKED/LOCAL flag and fields
+- `schema/tables.json` — every table with its linked/local flag, fields and indexes
+- `ui/controls.json`, `schema/imex-specs.json` — the control inventory, and the import/export specifications when a link names one
 - `export-manifest.txt` — object counts and the list of any **skipped** objects
 
 Every object is exported independently: a failing object is recorded under `skipped=` and the run continues. Filenames keep the original (Japanese) object names, stripping only characters illegal in Windows filenames, and add a numeric suffix only on a real collision — nothing is lost to overwrite. **All output is written as UTF-8**; `SaveAsText` produces the system codepage (Shift-JIS on Japanese Windows) and the exporter transcodes it so every file is one consistent encoding.
@@ -74,6 +75,45 @@ Every object is exported independently: a failing object is recorded under `skip
 - **Mojibake in a terminal** does not mean the file is wrong: the files are UTF-8. Verify by opening in an editor set to UTF-8, or by decoding programmatically, not by a console that cannot render CJK.
 
 The result is export-mode input. Run `scripts/preflight.py` afterward to confirm the detected mode and coverage. Do **not** delete "junk" tables (for example Access's auto-generated `*_ImportErrors` / `*インポート エラー` tables) from the live database to clean the model — filter them during analysis instead; deleting objects in place risks removing real objects.
+
+## One package for everyone else: export once on Windows, import anywhere
+
+Only the export needs Windows and Microsoft Access. Everything after it runs on macOS and Linux, so the export is made once and handed over as a single `.zip`.
+
+**On the Windows machine** (the one that can open the database), after `ExportAccessObjects` has written its folder:
+
+```bash
+python scripts/ak.py import-sources --source <EXPORT_FOLDER> \
+  --producer-id ExportAccessObjects.bas --producer-version <DATE_OR_VERSION_OF_THE_BAS> \
+  --logical-id-prefix <APP_ID> --source-database <THE_MDB> --zip <APP_ID>-export.zip
+```
+
+This classifies every file by its folder, records each file's SHA-256, writes `import-source-manifest.yaml` and packs the files and that manifest into one zip. Pass `--source-database` here, while the database is at hand: the digest it records is what lets a later run notice an export gone stale. Add `--dry-run` first to see the plan without writing anything. A file in a folder the kit does not recognize stops the command; move it, or accept it as unclassified metadata with `--allow-unclassified`. A split application is one export and one zip per `.mdb`, each with its own `--logical-id-prefix`.
+
+Send the zip. It holds the application's object text, so it is as sensitive as the database itself: never commit it or put it in a shared repository.
+
+### If you receive the package (any operating system)
+
+```bash
+pip install "PyYAML>=6.0.3,<7" "jsonschema>=4.26.0,<5"
+python scripts/ak.py init --root <WORKSPACE_PARENT> --app-id <APP_ID> --name-en "<APP NAME>" --source <APP_ID>-export.zip
+python scripts/ak.py preflight --app-root <WORKSPACE_PARENT>/<APP_ID>
+```
+
+`init` unpacks the zip into its own folder under `input/` and declares it in `manifest.yaml` as one imported package. Acquisition then verifies every member against the manifest before anything is read: a missing, extra or altered file fails the artifact (`UNDECLARED_PACKAGE_MEMBER`, `HASH_MISMATCH`) instead of being imported as complete. A zip without `import-source-manifest.yaml` is unpacked as loose files and checked by nothing; ask the sender for a package made with the command above. Preflight reports `NOT_APPLICABLE` for the live Access checks on a machine without Access, which is expected.
+
+Add the rest of the evidence beside the package: documents under `input/documents/`, screen captures under `input/screenshots/`, and so on (`input/README.md` lists them). Adding files inside the unpacked package folder makes acquisition fail on purpose; keep your own files outside it.
+
+### What an export package does not carry, compared with a live extraction
+
+An export is the application as it was when the Windows machine ran it. With `schema/tables.json` it does supply the table, field, index and linked-table inventories, and the object definition text and module source that a live extraction at the DAO tier does not. It does not carry:
+
+- **Declared relationships.** The exporter writes no `schema/relations.json`, so the relationship inventory a live extraction produces is absent. Foreign keys are then inferred from names and queries and must be labelled as assumptions.
+- **A freshness check.** Drift detection (`EXPORT_SOURCE_DRIFT`) compares the digest recorded in the manifest with a database acquired in the same run. An owner holding only the package has no database to compare with, so the package's age is whatever the sender says; read `export-manifest.txt` and ask for a re-export after any change to the application.
+- **Anything the exporter skipped.** An object that failed to export is listed under `skipped=` in `export-manifest.txt`; treat each as missing evidence.
+- **Live behavior.** No row data, record counts or runtime state. Those need the database, on Windows.
+
+`scripts/ak.py acquire plan` states which phases the declared package can reach before anything is acquired.
 
 ## Reading the links, without deleting them
 

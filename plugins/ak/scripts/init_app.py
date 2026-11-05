@@ -95,6 +95,50 @@ def _input_root(app_root: Path) -> Path:
     return legacy if legacy.is_dir() and not (app_root / "input").is_dir() else app_root / "input"
 
 
+PACKAGE_MANIFEST = "import-source-manifest.yaml"
+
+
+def _artifact_id(stem: str, seen_ids: set[str]) -> str:
+    """A unique, run-stable artifact id from a file or package name, recorded in seen_ids.
+
+    A Japanese name - the norm in this kit's target systems - loses every character to
+    the sanitize, so distinct objects collapsed onto the same base and were then
+    separated by an arrival-order counter: ART, ART_1, ART_2, unstable between runs
+    whenever the file order changed. A short digest of the original name keeps the id
+    unique and reproducible, the same technique extract_access.ps1 already uses for its
+    filenames.
+    """
+    base_id = re.sub(r"[^A-Z0-9_]+", "_", stem.upper()).strip("_")
+    if not stem.isascii() or not base_id:
+        digest = hashlib.sha1(stem.encode("utf-8")).hexdigest()[:8].upper()
+        base_id = f"{base_id}_{digest}" if base_id else f"ART_{digest}"
+    art_id = base_id
+    idx = 1
+    while art_id in seen_ids:
+        art_id = f"{base_id}_{idx}"
+        idx += 1
+    seen_ids.add(art_id)
+    return art_id
+
+
+def _package_roots(sources_dir: Path) -> list[Path]:
+    """Directories below the input root that carry a producer manifest, outermost only."""
+    roots: list[Path] = []
+    for manifest in sorted(sources_dir.rglob(PACKAGE_MANIFEST)):
+        root = manifest.parent
+        if root == sources_dir or any(found in root.parents for found in roots):
+            continue
+        roots.append(root)
+    return roots
+
+
+def _zip_is_package(zip_path: Path) -> bool:
+    with zipfile.ZipFile(zip_path) as archive:
+        return any(
+            info.filename.replace(chr(92), "/") == PACKAGE_MANIFEST for info in archive.infolist()
+        )
+
+
 def discover_sources(app_root: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     sources_dir = _input_root(app_root)
     if not sources_dir.exists():
@@ -111,8 +155,26 @@ def discover_sources(app_root: Path) -> tuple[dict[str, Any], list[dict[str, Any
     found_sql = False
     frontend_fmt = "exported"
 
+    # A package declared by its own producer manifest is one artifact, not a pile of
+    # loose files: the adapter then checks every member against the manifest's digests
+    # and refuses a truncated or edited package. Read as loose files the manifest was
+    # skipped, so an export handed over as a package lost exactly that protection.
+    package_roots = _package_roots(sources_dir)
+    for package_root in package_roots:
+        artifacts.append({
+            "id": _artifact_id(package_root.name, seen_ids),
+            "kind": "source_export",
+            "role": "frontend",
+            "acquisition": "imported",
+            "required": True,
+            "format": "directory",
+            "source_ref": {"type": "local_path", "value": package_root.relative_to(app_root).as_posix()},
+        })
+
     for file_path in sorted(sources_dir.rglob("*")):
         if file_path.is_dir():
+            continue
+        if any(root in file_path.parents for root in package_roots):
             continue
         rel_path = file_path.relative_to(app_root).as_posix()
         if rel_path in OWNED_FILES or rel_path.endswith(".yaml") or rel_path.startswith("."):
@@ -157,22 +219,7 @@ def discover_sources(app_root: Path) -> tuple[dict[str, Any], list[dict[str, Any
         else:
             kind, fmt, role, acq = "sample", suffix[1:] if suffix else "text", "interface", "imported"
 
-        # A Japanese name - the norm in this kit's target systems - loses every
-        # character to this sanitize, so distinct objects collapsed onto the same
-        # base and were then separated by an arrival-order counter: ART, ART_1,
-        # ART_2, unstable between runs whenever the file order changed. A short
-        # digest of the original name keeps the id unique and reproducible, the same
-        # technique extract_access.ps1 already uses for its filenames.
-        base_id = re.sub(r"[^A-Z0-9_]+", "_", stem.upper()).strip("_")
-        if not stem.isascii() or not base_id:
-            digest = hashlib.sha1(stem.encode("utf-8")).hexdigest()[:8].upper()
-            base_id = f"{base_id}_{digest}" if base_id else f"ART_{digest}"
-        art_id = base_id
-        idx = 1
-        while art_id in seen_ids:
-            art_id = f"{base_id}_{idx}"
-            idx += 1
-        seen_ids.add(art_id)
+        art_id = _artifact_id(stem, seen_ids)
 
         artifacts.append({
             "id": art_id,
@@ -431,7 +478,14 @@ def main() -> int:
         sources_dest = _input_root(app_root)
         sources_dest.mkdir(parents=True, exist_ok=True)
         if src_path.is_file() and (src_path.suffix.lower() == ".zip" or zipfile.is_zipfile(src_path)):
-            safe_extract_zip(src_path, sources_dest)
+            if _zip_is_package(src_path):
+                # Kept in a folder of its own so the manifest still sits beside the
+                # contents it declares, and the workspace's own files never join it.
+                safe_extract_zip(src_path, sources_dest / src_path.stem)
+            else:
+                safe_extract_zip(src_path, sources_dest)
+        elif src_path.is_dir() and (src_path / PACKAGE_MANIFEST).is_file():
+            shutil.copytree(src_path, sources_dest / src_path.name)
         elif src_path.is_dir() and src_path.resolve() != sources_dest.resolve():
             for item in src_path.iterdir():
                 dest_item = sources_dest / item.name

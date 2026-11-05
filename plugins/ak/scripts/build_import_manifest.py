@@ -19,6 +19,7 @@ import argparse
 import hashlib
 import json
 import sys
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -98,8 +99,31 @@ def parse_args() -> argparse.Namespace:
         "--allow-unclassified", action="store_true",
         help="Declare files in unrecognized directories as metadata instead of failing. Off by default: a mislabelled file is worse than a refused import.",
     )
+    parser.add_argument(
+        "--zip",
+        help="Also write the export and its manifest as one .zip, the single file to hand to an owner "
+             "on another machine. Must lie outside --source.",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Report the plan without writing the manifest")
     return parser.parse_args()
+
+
+def write_package_zip(source: Path, manifest_path: Path, files: list[dict[str, Any]], target: Path) -> int:
+    """Write the declared files and the manifest as a zip the imported adapter accepts.
+
+    Member names are forward-slash relative paths and the timestamps are fixed, so the
+    same export gives the same bytes on any operating system. The manifest is stored at
+    the root under its required name whatever ``--output`` called it. Only declared files
+    are written: the adapter refuses a member the manifest does not list.
+    """
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        members = [(MANIFEST_NAME, manifest_path)] + [(item["path"], source / item["path"]) for item in files]
+        for name, path in members:
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, path.read_bytes())
+    return len(members)
 
 
 def detect_encoding(raw: bytes) -> str | None:
@@ -206,6 +230,9 @@ def main() -> int:
         }, ensure_ascii=False, indent=2))
         return 2
     manifest_path = Path(args.output).expanduser().resolve() if args.output else source / MANIFEST_NAME
+    zip_target = Path(args.zip).expanduser().resolve() if args.zip else None
+    if zip_target is not None and (zip_target == source or source in zip_target.parents):
+        raise SystemExit(f"--zip must lie outside the export directory: {zip_target}")
     summary = {
         "status": "PLANNED" if args.dry_run else "WRITTEN",
         "manifest": str(manifest_path),
@@ -223,6 +250,10 @@ def main() -> int:
         manifest_path.write_text(
             yaml.safe_dump(manifest, sort_keys=False, allow_unicode=True), encoding="utf-8"
         )
+    if zip_target is not None and not args.dry_run:
+        zip_target.parent.mkdir(parents=True, exist_ok=True)
+        summary["zip"] = str(zip_target)
+        summary["zip_members"] = write_package_zip(source, manifest_path, manifest["files"], zip_target)
     try:
         sys.stdout.reconfigure(errors="replace")
     except (AttributeError, ValueError):
