@@ -23,6 +23,19 @@ Backlog entry A142: **the owner-review round after acceptance can be repeated.**
 - The parent passes `--base` and `--ak` to every `screen_record.py --write --only coding` run.
 - A screen that owns a report has its legacy output sample captured after Stage 1, before the planner, instead of after a G2 HIGH.
 
+Backlog entry A143: **another branch runs in a worktree of its own, not in a branch switch of the shared checkout.** Two sessions that shared one checkout switched its branch under each other; a plain `git worktree add` then had no ignored `.env` files and a cold dev server.
+
+### Added
+
+- `dev_stack.py worktree up <branch> [--name SLUG] [--from REF]`, `exec <slug> -- <command>`, `e2e <slug> [-- args]` and `down <slug> [--keep-worktree] [--force]`. `up` adds the worktree under `.claude/worktrees/<slug>`, copies the files `WORKTREE_COPY_FILES` lists, and starts a frontend container of its own on a free port of `WORKTREE_PORTS` (default 3100-3299), with `node_modules` in a Docker volume and a shared pnpm store, then warms it with `warm_page`. The image, networks, environment, command and mounts come from the frontend service in `docker compose config`; `e2e` repeats the service `FE_E2E_TEST_CMD` names, pointed at the worktree's container. `--dry-run` prints the commands. The main checkout's branch is never switched.
+- Optional `PROJECT_CONFIG.md` §12 keys `WORKTREE_COPY_FILES` and `WORKTREE_PORTS`.
+
+### Changed
+
+- `MASTER_WORKFLOW.md` (§Another Branch Runs In A Worktree Of Its Own, Multi-Screen Batch), the modernize-screen and dev-stack skills, the batch envelope's instructions and `roles.json`: work on another branch goes through `dev_stack.py worktree`, never a branch switch of the shared checkout.
+- A fix round after Stage 4 reruns the screen's own suites and spec and the cases the fix touches; the whole end-to-end suite runs once, after the last fix round and before Stage 5 (`MASTER_WORKFLOW.md` Stage 4b, the test-screen skill, `FRONTEND_TESTING.md`).
+- `CONTRIBUTING.md` and a new `CLAUDE.md` state the kit repository's test scope: a small change runs its own test files, `build_stage_cards.py --check` and `validate_structure.py`; the full suite is for a release or a change across many scripts, and CI runs it on every PR.
+
 ## [2.31.0] - 2026-11-04
 
 Backlog entries A137 to A141: **the owner decides once per screen, each screen has one folder, and a screen run waits less.** Two measured runs on a live project drove it. On the first, the owner was asked six question sets mid-run and answered the UI sign-off without opening it. On the second, the owner took the default of every question that had one. A simple twin list screen took 77 minutes, 55 of them agent time spent strictly in sequence.

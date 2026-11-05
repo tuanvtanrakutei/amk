@@ -252,6 +252,28 @@ git status --short {{BACKEND_ROOT}}
 
 Repeat the check with `{{FRONTEND_ROOT}}` before Stage 3b.
 
+### Another Branch Runs In A Worktree Of Its Own
+
+The checkout the run started in stays on its branch. Work on another branch (a fix on a screen merged
+earlier, a second screen's branch, a branch a brief names) runs in a worktree of its own, never in a
+branch switch of the shared checkout. Two sessions that shared one checkout and each switched its
+branch changed the files under each other's edits and test runs.
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree up <branch> [--name <slug>] [--from <ref>]
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree exec <slug> -- <lint or unit test command>
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree e2e <slug> [-- <runner args>]
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree down <slug> [--keep-worktree]
+```
+
+`up` adds the worktree under `.claude/worktrees/<slug>`, copies the ignored files `WORKTREE_COPY_FILES` (`PROJECT_CONFIG.md` §12)
+lists (git checks out tracked files only, and a worktree without its `.env` loaded no rows), and starts a
+frontend container of its own on a free port of `WORKTREE_PORTS`, warmed like `dev_stack.py status`
+warms the main one (a cold dev server timed out the first `page.goto`). Edit and commit inside the
+worktree's folder. `e2e` runs `{{FE_E2E_TEST_CMD}}` against that container, and the worktree shares the
+main stack's backend. `down` refuses a worktree with uncommitted changes. A brief that sends an agent to
+another branch names the `up` command and the worktree's folder, never `git checkout` or `git switch`.
+
 <!-- /card -->
 <!-- card: pre -->
 ### Agent-Assisted Registration
@@ -463,7 +485,8 @@ Stage 4a — Backend test:
   `screen_record.py --stamp` (same `--docs`, `--screen`) records the commit and the uncommitted files the
   suites ran against, then `screen_record.py --write --only test` writes the results and evidence blocks
   of the tests file from the result files. A fix made after the run turns the results block stale and
-  the recommendation into `test rerun required`: rerun the suites, then `--stamp` again.
+  the recommendation into `test rerun required`: rerun the suites the fix touched (Stage 4b, fix
+  round), then `--stamp` again.
 - Keep scratch scripts (a replay, a probe, a set check) outside the paths {{LINT_CMD}} reads, or lint
   them. One left inside a linted folder turned the next lint run red and became a review's only
   should-fix.
@@ -482,6 +505,11 @@ Stage 4b — Frontend test:
   (plus `--ref LABEL=PATH`). Nobody is asked: the owner sees the pictures on the owner review page.
 - Closing gate: tests green, or an explicit blocker with a recorded rerun command. After G4,
   `screen_record.py --stamp` and `screen_record.py --write --only test` again.
+- **Fix round.** A fix after Stage 4 (a red case, a finding of 4a or of the review, an owner's change)
+  reruns the screen's own backend suite and e2e spec, and the cases of other screens the fix touches (a
+  shared component, serializer or route), not every suite. The whole {{FE_E2E_TEST_CMD}} suite runs
+  once, after the last fix round and before Stage 5; 4b's own whole-suite run is that run when no fix
+  follows it. Name in the handoff which suites and specs each round ran.
 
 Stage 5 — Review:
 - Follow the agent prompt of the code review template (screen_code_review.md, in the review card).
@@ -569,7 +597,7 @@ This section explains the intent. The orchestration is **encoded**, so it is app
 
 The mechanism that matters is `write_paths`. A group agent's scope is **data the parent controls**, not a paragraph the agent has to remember, and a path outside it produces a BLOCKED report rather than a decision the agent makes for itself. It is also **checked after the fact**: an agent's report of what it wrote is not evidence, so `collect_batch.py --repo` compares the working tree with the union of every group's paths. Shared-file writes (`Screens_Registry.md`, `Known_Issues.md`, `decisions/register.json`, `errata.json`) are returned to the parent as *intended* rows or record commands, and are not true until the parent writes them.
 
-A group runs Stages 1 to 4b and stops. Stage 5 goes to a fresh reviewer, and the owner review is the parent's, so neither is in a group's envelope: a group that coded a screen does not review it. `plan_batch.py` and `parallelism.json` name the steps after a group `5` and `owner_review`. The groups share one checkout and one docker stack, and the stack's test database is shared too, so the test commands of Stages 4a and 4b run through `stack_lock.py` and two suites never overlap; coding and planning stay parallel.
+A group runs Stages 1 to 4b and stops. Stage 5 goes to a fresh reviewer, and the owner review is the parent's, so neither is in a group's envelope: a group that coded a screen does not review it. `plan_batch.py` and `parallelism.json` name the steps after a group `5` and `owner_review`. The groups share one checkout and one docker stack, and the stack's test database is shared too, so the test commands of Stages 4a and 4b run through `stack_lock.py` and two suites never overlap; coding and planning stay parallel. The shared checkout stays on its branch for the whole batch: no group and no parent step switches it, and work that needs another branch runs through `dev_stack.py worktree` (§Another Branch Runs In A Worktree Of Its Own).
 
 If this document and `parallelism.json` ever disagree, this document wins and the JSON is the bug.
 
@@ -587,6 +615,8 @@ Step B — Execute:
 1. One agent per group, or one headless session per group (run_batch.py); screens within a group run sequentially.
 2. Never write to the same backend or frontend directory from two agents at once.
 3. Never edit Screens_Registry.md or Known_Issues.md concurrently — queue those writes in the parent.
+4. Never switch the shared checkout's branch. A screen on another branch runs in its own worktree:
+   dev_stack.py worktree up <branch>, its checks through worktree exec and worktree e2e.
 
 Step C — Collect:
 - Run collect_batch.py. Subagents do NOT prompt the user on a HIGH gate finding: each stops that screen and

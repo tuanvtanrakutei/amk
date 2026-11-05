@@ -130,6 +130,28 @@ git status --short {{BACKEND_ROOT}}
 
 Repeat the check with `{{FRONTEND_ROOT}}` before Stage 3b.
 
+### Another Branch Runs In A Worktree Of Its Own
+
+The checkout the run started in stays on its branch. Work on another branch (a fix on a screen merged
+earlier, a second screen's branch, a branch a brief names) runs in a worktree of its own, never in a
+branch switch of the shared checkout. Two sessions that shared one checkout and each switched its
+branch changed the files under each other's edits and test runs.
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree up <branch> [--name <slug>] [--from <ref>]
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree exec <slug> -- <lint or unit test command>
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree e2e <slug> [-- <runner args>]
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree down <slug> [--keep-worktree]
+```
+
+`up` adds the worktree under `.claude/worktrees/<slug>`, copies the ignored files `WORKTREE_COPY_FILES` (`PROJECT_CONFIG.md` §12)
+lists (git checks out tracked files only, and a worktree without its `.env` loaded no rows), and starts a
+frontend container of its own on a free port of `WORKTREE_PORTS`, warmed like `dev_stack.py status`
+warms the main one (a cold dev server timed out the first `page.goto`). Edit and commit inside the
+worktree's folder. `e2e` runs `{{FE_E2E_TEST_CMD}}` against that container, and the worktree shares the
+main stack's backend. `down` refuses a worktree with uncommitted changes. A brief that sends an agent to
+another branch names the `up` command and the worktree's folder, never `git checkout` or `git switch`.
+
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Parallelism Rules
 

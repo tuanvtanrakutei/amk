@@ -20,6 +20,13 @@ python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" <action> --repo . 
 | the frontend serves old code, or frontend code was edited since the stack started | `refresh` (restarts the frontend, then checks again) |
 | stop, shut down | `down` (the database volume is kept) |
 | "what would it do" | `plan` |
+| work on, test or check another branch | `worktree up <branch>`, then `worktree exec <slug> -- <command>`, `worktree e2e <slug>`, `worktree down <slug>` |
+
+Another branch never gets a branch switch of the shared checkout: other sessions work in it.
+`worktree up` adds `.claude/worktrees/<slug>`, copies the ignored files `WORKTREE_COPY_FILES` lists,
+and starts that worktree's own warmed frontend on a free port of `WORKTREE_PORTS`; it needs the main
+stack's images built (`up` first) and shares the main stack's backend. Add `--dry-run` to see the
+commands first.
 
 `up` creates the external networks the compose file expects and, on a project whose `DEV_DB` is
 `local-container` (or that has no `PROJECT_CONFIG.md` yet), writes a gitignored

@@ -186,6 +186,8 @@ The stack every stage builds against and every check runs in. `dev_stack.py` (bo
 | `FRONTEND_SERVICE` | `{{FRONTEND_SERVICE}}` | Compose service serving the frontend, or `n/a` |
 | `DEV_DB` | `{{DEV_DB}}` | `local-container`: `dev_stack.py` writes a gitignored `docker-compose.override.yml` beside the compose file with a PostgreSQL service and points the backend at it. `external`: the backend's `.env` names a database the developer's machine can reach. With `local-container`, a command that starts or stops a service names both files (`-f <compose> -f <override>`); `dev_stack.py status` prints it and checks the database connection itself |
 | `HEALTH_PATH` | `{{HEALTH_PATH}}` | Backend path that answers once it is up, e.g. `health/` |
+| `WORKTREE_COPY_FILES` | `n/a` | Optional. Git-ignored files a worktree needs, comma separated, relative to the repository root, e.g. `frontend/.env, backend/.env`. `dev_stack.py worktree up` copies each one the worktree lacks from the main checkout: git checks out tracked files only, and a worktree without its `.env` loaded no rows. Paths outside the repository are refused |
+| `WORKTREE_PORTS` | `3100-3299` | Optional. Host ports `dev_stack.py worktree up` picks from, the first free one per worktree, for that worktree's own frontend container. Keep it clear of the ports the compose file publishes |
 
 ## 13. Review Queue
 

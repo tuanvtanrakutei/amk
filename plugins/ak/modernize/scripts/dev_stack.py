@@ -19,6 +19,29 @@ This script does the assembling, the same way on every project:
           from a Windows host can go on serving the code it first compiled after files change
   down    stop the stack; the database volume is kept
 
+Work on another branch runs in a worktree of its own, never in a branch switch of the shared
+checkout: two sessions that shared one checkout and switched its branch changed each other's
+files under their edits and test runs. A plain `git worktree add` was not enough either: git
+checks out tracked files only, so the worktree had none of the ignored `.env` files and loaded
+no rows, and its new dev server was cold, so the first `page.goto` timed out.
+
+  worktree up <branch> [--name SLUG] [--from REF]
+          add the worktree under `.claude/worktrees/<slug>` of the main checkout, copy the
+          files `WORKTREE_COPY_FILES` lists, start a frontend container of its own on a free
+          port of `WORKTREE_PORTS` (node_modules in a Docker volume, a shared pnpm store),
+          wait for it and warm it with the same import-graph walk
+  worktree exec <slug> -- <command>      run a command in that container (lint, unit tests)
+  worktree e2e <slug> [runner args]      run `FE_E2E_TEST_CMD` against that container
+  worktree down <slug> [--keep-worktree] [--force]
+          remove the container and its node_modules volume, then the worktree; a worktree with
+          uncommitted changes is kept unless --force
+
+The frontend container repeats the compose frontend service (`FRONTEND_SERVICE` of
+`COMPOSE_FILE`): its image, networks, environment, command and container port, with every bind
+mount under the main checkout pointed at the worktree. The e2e run repeats the service that
+`FE_E2E_TEST_CMD` names the same way, with the frontend's host name pointed at the worktree's
+container. The tests share the main stack's backend. `--dry-run` prints what would run.
+
 Both `up` and `status` check the database itself, not only the backend's health URL: a
 health path that does not touch the database answers while the database is down, and every
 screen then fails with a 500. With a local database the state of its service is read too.
@@ -45,8 +68,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import posixpath
 import re
 import secrets
+import shlex
+import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -84,8 +111,9 @@ def find_compose(repo: Path, given: str | None) -> Path | None:
     return found[0] if found else None
 
 
-def compose_config(repo: Path, files: list[Path]) -> dict:
-    cmd = ["docker", "compose"] + [a for f in files for a in ("-f", str(f))] + ["config", "--format", "json"]
+def compose_config(repo: Path, files: list[Path], profiles: list[str] | None = None) -> dict:
+    cmd = (["docker", "compose"] + [a for f in files for a in ("-f", str(f))]
+           + [a for p in profiles or [] for a in ("--profile", p)] + ["config", "--format", "json"])
     return json.loads(run(cmd, repo, check=True).stdout)
 
 
@@ -283,8 +311,545 @@ def warm_page(url: str, seconds: int) -> tuple[bool, str]:
     return True, f"{len(seen)} files requested" + (f" (stopped at {WARM_LIMIT})" if queue else "")
 
 
+# --- worktree ------------------------------------------------------------------------------------
+
+WORKTREES_DIR = Path(".claude") / "worktrees"
+DEFAULT_PORTS = (3100, 3299)
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+CONFIG_ROW = re.compile(r"^\|\s*`([A-Z][A-Z0-9_]*)`\s*\|([^|]*)\|", re.M)
+SKIP_DIRS = {"node_modules", ".git", ".claude", ".venv", "templates"}
+# Options of `docker compose exec` / `run` that take a value: the service is the first word after them.
+VALUE_OPTIONS = {"-e", "--env", "-u", "--user", "-w", "--workdir", "--index", "-v", "--volume", "-p",
+                 "--publish", "--name", "--entrypoint", "-l", "--label", "--cap-add", "--cap-drop"}
+GLOBAL_VALUE_OPTIONS = {"-f", "--file", "-p", "--project-name", "--profile", "--env-file",
+                        "--project-directory", "--ansi", "--parallel", "--progress"}
+
+
+class WorktreeError(Exception):
+    """A worktree command that cannot run; the message says what to do."""
+
+
+def find_project_config(repo: Path, given: str | None) -> Path | None:
+    """The project's PROJECT_CONFIG.md: given, or the first one under the repository's own folders."""
+    if given:
+        path = Path(given) if Path(given).is_absolute() else repo / given
+        return path if path.is_file() else None
+    for pattern in ("docs/PROJECT_CONFIG.md", "*/PROJECT_CONFIG.md", "*/*/PROJECT_CONFIG.md"):
+        found = sorted(p for p in repo.glob(pattern) if not SKIP_DIRS & set(p.relative_to(repo).parts))
+        if found:
+            return found[0]
+    return None
+
+
+def config_values(text: str) -> dict[str, str]:
+    """`| KEY | value | notes |` rows, backticks stripped; an unfilled or `n/a` value reads as absent."""
+    values: dict[str, str] = {}
+    for m in CONFIG_ROW.finditer(text):
+        value = m.group(2).strip().strip("`").strip()
+        if value and "{{" not in value and not value.lower().startswith("n/a"):
+            values.setdefault(m.group(1), value)
+    return values
+
+
+def worktree_slug(branch: str, name: str | None) -> str:
+    """The worktree's folder and container suffix: `--name`, or the branch's last segment."""
+    if name is not None:
+        if not SLUG_RE.match(name):
+            raise WorktreeError(f"--name {name!r}: use 1-40 lower-case letters, digits and '-'")
+        return name
+    slug = re.sub(r"[^a-z0-9]+", "-", branch.rsplit("/", 1)[-1].lower()).strip("-")[:40].strip("-")
+    return slug or "worktree"
+
+
+def port_range(value: str | None) -> tuple[int, int]:
+    """`WORKTREE_PORTS` as `LOW-HIGH`; absent, the default range."""
+    if not value:
+        return DEFAULT_PORTS
+    m = re.fullmatch(r"\s*(\d{2,5})\s*-\s*(\d{2,5})\s*", value)
+    if not m or not 1024 <= int(m.group(1)) <= int(m.group(2)) <= 65535:
+        raise WorktreeError(f"WORKTREE_PORTS {value!r}: write a range such as 3100-3299")
+    return int(m.group(1)), int(m.group(2))
+
+
+def port_is_free(port: int) -> bool:
+    with socket.socket() as sock:
+        sock.settimeout(0.5)
+        return sock.connect_ex(("127.0.0.1", port)) != 0
+
+
+def free_port(low: int, high: int, is_free=None) -> int:
+    is_free = is_free or port_is_free
+    for port in range(low, high + 1):
+        if is_free(port):
+            return port
+    raise WorktreeError(f"no free port from {low} to {high}; stop a worktree (`worktree down`) or widen WORKTREE_PORTS")
+
+
+def copy_list(value: str | None) -> list[str]:
+    """`WORKTREE_COPY_FILES`: repository-relative paths, comma separated. A path that leaves the
+    repository is refused, so a copy never writes outside the worktree."""
+    out: list[str] = []
+    for item in (value or "").split(","):
+        rel = item.strip().strip("`").strip().replace("\\", "/")
+        if not rel:
+            continue
+        if rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) or ".." in rel.split("/"):
+            raise WorktreeError(f"WORKTREE_COPY_FILES {rel!r}: name a path inside the repository")
+        if rel not in out:
+            out.append(rel)
+    return out
+
+
+def copy_plan(main: Path, tree: Path, files: list[str]) -> list[tuple[str, str]]:
+    """(path, what happens): `copy`, `present` (the worktree has it; never overwritten) or `missing`
+    (the main checkout does not have it either)."""
+    plan = []
+    for rel in files:
+        if (tree / rel).exists():
+            plan.append((rel, "present"))
+        elif (main / rel).is_file():
+            plan.append((rel, "copy"))
+        else:
+            plan.append((rel, "missing"))
+    return plan
+
+
+def main_checkout(repo: Path) -> Path:
+    """The main working tree, also when this runs inside a worktree: worktrees hang off it."""
+    proc = run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], repo)
+    if proc.returncode != 0:
+        raise WorktreeError(f"{repo} is not inside a git repository")
+    common = Path(proc.stdout.strip())
+    if common.name != ".git":
+        raise WorktreeError(f"{common} is not the .git folder of a working tree")
+    return common.parent
+
+
+def names_for(config: dict, slug: str) -> dict[str, str]:
+    project = re.sub(r"[^a-z0-9_.-]+", "-", str(config.get("name") or "stack").lower()).strip("-") or "stack"
+    return {"container": f"{project}-wt-{slug}", "node_modules": f"{project}-wt-{slug}-node_modules",
+            "store": f"{project}-pnpm-store"}
+
+
+def service_image(config: dict, service: str) -> str:
+    """The image compose runs for a service: its `image`, or the `<project>-<service>` it builds."""
+    return str(config["services"][service].get("image") or f"{config.get('name') or 'stack'}-{service}")
+
+
+def service_networks(config: dict, service: str) -> list[str]:
+    """The Docker names of a service's networks (compose prefixes a network without `name`)."""
+    declared = config.get("networks") or {}
+    nets = list((config["services"][service].get("networks") or {}).keys())
+    if not nets:
+        return [f"{config.get('name') or 'stack'}_default"]
+    return [str((declared.get(n) or {}).get("name") or f"{config.get('name')}_{n}") for n in nets]
+
+
+def container_port(service: dict) -> int | None:
+    for port in service.get("ports") or []:
+        if isinstance(port, dict) and port.get("target"):
+            return int(port["target"])
+    return None
+
+
+def _under(path: str, root: Path) -> Path | None:
+    try:
+        return Path(path).resolve().relative_to(root.resolve())
+    except (ValueError, OSError):
+        return None
+
+
+def mount_args(service: dict, main: Path, tree: Path, node_modules: str,
+               package_host: Path | None = None) -> tuple[list[str], Path | None]:
+    """`-v` arguments for a service: every bind under the main checkout pointed at the worktree, and
+    node_modules in the worktree's own volume (a host node_modules under a long Windows path is what
+    stopped a worktree's removal; a volume has none).
+
+    For the frontend (`package_host` None) the node_modules folder is the one its compose file
+    mounts, else the one beside the package.json of a bind, else the one in its working_dir. The
+    worktree folder that holds it is returned, so a second service (the e2e runner) passes it as
+    `package_host` and mounts the same volume beside its own bind of that folder."""
+    frontend = package_host is None
+    args: list[str] = []
+    nm_target = None
+    binds: list[tuple[Path, str, Path]] = []
+    for vol in service.get("volumes") or []:
+        if not isinstance(vol, dict):
+            continue
+        target = str(vol.get("target") or "")
+        kind, source = vol.get("type"), vol.get("source")
+        if target.rstrip("/").endswith("/node_modules"):
+            nm_target = target.rstrip("/")
+            continue
+        if kind == "bind" and source:
+            rel = _under(str(source), main)
+            host = tree / rel if rel is not None else Path(str(source))
+            binds.append((host, target.rstrip("/") or "/", Path(str(source))))
+            args += ["-v", f"{host}:{target}"]
+        elif kind == "volume" and source:
+            args += ["-v", f"{source}:{target}"]
+        elif target:
+            args += ["-v", target]
+    if frontend:
+        if nm_target:
+            package_host = next((h for h, t, _ in binds if t == posixpath.dirname(nm_target)), None)
+        else:
+            # The worktree may not exist yet (a dry run): the main checkout has the same tracked files.
+            for host, target, source in binds:
+                if (source / "package.json").is_file() or (host / "package.json").is_file():
+                    package_host, nm_target = host, posixpath.join(target, "node_modules")
+                    break
+        if nm_target is None and service.get("working_dir"):
+            nm_target = posixpath.join(str(service["working_dir"]).rstrip("/"), "node_modules")
+            package_host = next((h for h, t, _ in binds if t == str(service["working_dir"]).rstrip("/")), None)
+    elif nm_target is None:
+        nm_target = next((posixpath.join(t, "node_modules") for h, t, _ in binds if h == package_host), None)
+    if nm_target:
+        args += ["-v", f"{node_modules}:{nm_target}"]
+    return args, package_host
+
+
+def env_args(environment: dict | None, rewrite=None) -> list[str]:
+    args: list[str] = []
+    for key, value in (environment or {}).items():
+        if value is None:
+            args += ["-e", str(key)]
+        else:
+            args += ["-e", f"{key}={rewrite(str(value)) if rewrite else value}"]
+    return args
+
+
+def command_args(service: dict) -> list[str]:
+    """`--entrypoint` plus the image and the command, in `docker run` order (the image goes between)."""
+    entry = service.get("entrypoint")
+    entry = entry if isinstance(entry, list) else shlex.split(entry) if entry else []
+    command = service.get("command")
+    command = command if isinstance(command, list) else shlex.split(command) if command else []
+    return (["--entrypoint", entry[0]] if entry else []), entry[1:] + command
+
+
+def frontend_commands(config: dict, frontend: str, main: Path, tree: Path, slug: str, port: int,
+                      package_manager: str | None) -> list[list[str]]:
+    """`docker run` for the worktree's frontend container, then a `network connect` per extra network."""
+    svc = config["services"][frontend]
+    names = names_for(config, slug)
+    target = container_port(svc)
+    if target is None:
+        raise WorktreeError(f"service {frontend} publishes no port; the worktree's container has nothing to map")
+    nets = service_networks(config, frontend)
+    mounts, _ = mount_args(svc, main, tree, names["node_modules"])
+    cmd = ["docker", "run", "-d", "--name", names["container"], "--label", f"ak.worktree={slug}",
+           "--network", nets[0], "-p", f"{port}:{target}"] + mounts
+    if (package_manager or "").strip().lower() == "pnpm":
+        cmd += ["-v", f"{names['store']}:/pnpm-store", "-e", "npm_config_store_dir=/pnpm-store"]
+    cmd += env_args(svc.get("environment"))
+    if "CI" not in (svc.get("environment") or {}):
+        # A new volume starts with the image's node_modules, and an installer that wants to
+        # replace them asks first; with no terminal it aborts unless CI is set.
+        cmd += ["-e", "CI=true"]
+    if svc.get("working_dir"):
+        cmd += ["-w", str(svc["working_dir"])]
+    entry, rest = command_args(svc)
+    cmd += entry + [service_image(config, frontend)] + rest
+    return [cmd] + [["docker", "network", "connect", n, names["container"]] for n in nets[1:]]
+
+
+def parse_compose_command(line: str) -> dict:
+    """The parts of a `docker compose ... exec|run [options] <service> <command>` line: the compose
+    files, the profiles, the subcommand, the service and the command run in it."""
+    words = shlex.split(line, posix=True)
+    if words[:2] != ["docker", "compose"]:
+        raise WorktreeError(f"FE_E2E_TEST_CMD does not start with `docker compose`: {line}")
+    files, profiles, i = [], [], 2
+    while i < len(words) and words[i].startswith("-"):
+        word = words[i]
+        if word in GLOBAL_VALUE_OPTIONS and i + 1 < len(words):
+            if word in ("-f", "--file"):
+                files.append(words[i + 1])
+            elif word == "--profile":
+                profiles.append(words[i + 1])
+            i += 2
+        else:
+            i += 1
+    if i >= len(words) or words[i] not in ("exec", "run"):
+        raise WorktreeError(f"FE_E2E_TEST_CMD runs neither `exec` nor `run`: {line}")
+    sub, i = words[i], i + 1
+    while i < len(words) and words[i].startswith("-"):
+        i += 2 if words[i] in VALUE_OPTIONS else 1
+    if i >= len(words):
+        raise WorktreeError(f"FE_E2E_TEST_CMD names no service: {line}")
+    return {"files": files, "profiles": profiles, "sub": sub, "service": words[i], "command": words[i + 1:]}
+
+
+def e2e_commands(config: dict, frontend: str, e2e: dict, main: Path, tree: Path, slug: str,
+                 extra: list[str]) -> list[str]:
+    """The e2e run against the worktree's container. A command that runs in the frontend service
+    runs in the worktree's container; one that runs in a service of its own (a browser image) runs
+    as `docker run --rm` of that service, its mounts pointed at the worktree and the frontend's
+    host name at the worktree's container."""
+    names = names_for(config, slug)
+    if e2e["service"] == frontend:
+        return ["docker", "exec", names["container"]] + e2e["command"] + extra
+    if e2e["service"] not in (config.get("services") or {}):
+        raise WorktreeError(f"FE_E2E_TEST_CMD names service {e2e['service']}, which `docker compose config` "
+                            "does not show (a profile the command does not pass?)")
+    svc = config["services"][e2e["service"]]
+    fsvc = config["services"][frontend]
+    hosts = {frontend} | ({str(fsvc["container_name"])} if fsvc.get("container_name") else set())
+    pattern = re.compile(r"(?<=//)(" + "|".join(re.escape(h) for h in sorted(hosts)) + r")(?=[:/]|$)")
+    _, package_host = mount_args(fsvc, main, tree, names["node_modules"])
+    mounts, _ = mount_args(svc, main, tree, names["node_modules"], package_host=package_host or tree)
+    cmd = ["docker", "run", "--rm", "--network", service_networks(config, frontend)[0]] + mounts
+    cmd += env_args(svc.get("environment"), rewrite=lambda v: pattern.sub(names["container"], v))
+    if svc.get("working_dir"):
+        cmd += ["-w", str(svc["working_dir"])]
+    entry, rest = command_args(svc)
+    return cmd + entry + [service_image(config, e2e["service"])] + (e2e["command"] or rest) + extra
+
+
+def remove_tree_commands(main: Path, tree: Path) -> list[list[str]]:
+    """`git worktree remove`; on Windows a node_modules path past 260 characters can still stop it,
+    so the fallback deletes through the long-path prefix and prunes the worktree list."""
+    cmds = [["git", "-C", str(main), "worktree", "remove", "--force", str(tree)]]
+    if os.name == "nt":
+        cmds.append(["cmd", "/c", "rd", "/s", "/q", "\\\\?\\" + str(tree)])
+    cmds.append(["git", "-C", str(main), "worktree", "prune"])
+    return cmds
+
+
+def _show(cmd: list[str]) -> str:
+    return " ".join(shlex.quote(c) for c in cmd)
+
+
+class Steps:
+    """Runs each command, or with --dry-run prints it: a read-only query always runs."""
+
+    def __init__(self, cwd: Path, dry: bool):
+        self.cwd, self.dry = cwd, dry
+
+    def act(self, cmd: list[str], timeout: int | None = 600, check: bool = True) -> subprocess.CompletedProcess:
+        if self.dry:
+            print(f"would run {_show(cmd)}")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        proc = run(cmd, self.cwd, timeout=timeout)
+        if check and proc.returncode != 0:
+            raise WorktreeError(f"{_show(cmd)} failed: {(proc.stderr or proc.stdout).strip()[-800:]}")
+        return proc
+
+
+def container_state(container: str, cwd: Path) -> str:
+    proc = run(["docker", "inspect", "--format", "{{.State.Status}}", container], cwd)
+    return proc.stdout.strip() if proc.returncode == 0 else "absent"
+
+
+def published_host_port(container: str, target: int, cwd: Path) -> int | None:
+    proc = run(["docker", "port", container, f"{target}/tcp"], cwd)
+    for line in proc.stdout.splitlines():
+        if ":" in line:
+            return int(line.rsplit(":", 1)[1])
+    return None
+
+
+def wait_container(container: str, url: str, seconds: int, cwd: Path) -> tuple[bool, str]:
+    """Wait for the dev server to answer, and stop waiting when its container has exited."""
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        ok, detail = wait_http(url, 6)
+        if ok:
+            return True, detail
+        if container_state(container, cwd) != "running":
+            tail = run(["docker", "logs", "--tail", "20", container], cwd)
+            return False, "container exited:\n" + (tail.stdout + tail.stderr).strip()
+    return False, "no answer"
+
+
+def worktree_context(args: argparse.Namespace) -> dict:
+    repo = Path(args.repo).resolve()
+    main = main_checkout(repo)
+    cfg_path = find_project_config(main, args.config)
+    if cfg_path is None:
+        raise WorktreeError("no PROJECT_CONFIG.md found; pass --config")
+    values = config_values(cfg_path.read_text(encoding="utf-8", errors="replace"))
+    compose = find_compose(main, args.compose or values.get("COMPOSE_FILE"))
+    if compose is None:
+        raise WorktreeError("no compose file found; fill COMPOSE_FILE or pass --compose")
+    return {"main": main, "values": values, "compose": compose}
+
+
+def worktree_config(ctx: dict, profiles: list[str] | None = None) -> tuple[dict, str]:
+    try:
+        config = compose_config(ctx["main"], [ctx["compose"]], profiles)
+    except (RuntimeError, OSError, ValueError) as exc:
+        raise WorktreeError(f"cannot read the compose file ({exc}); is docker running?")
+    frontend = ctx["values"].get("FRONTEND_SERVICE") or services(config)[1]
+    if not frontend or frontend not in (config.get("services") or {}):
+        raise WorktreeError("no frontend service: fill FRONTEND_SERVICE with a service of COMPOSE_FILE")
+    return config, frontend
+
+
+def worktree_up(args: argparse.Namespace, ctx: dict) -> int:
+    main, values = ctx["main"], ctx["values"]
+    slug = worktree_slug(args.branch, args.name)
+    tree = main / WORKTREES_DIR / slug
+    steps = Steps(main, args.dry_run)
+    config, frontend = worktree_config(ctx)
+    names = names_for(config, slug)
+    print(f"worktree  {tree}")
+    print(f"branch    {args.branch}" + (f" (new, from {args.from_ref})" if args.from_ref else ""))
+    if not git_ignores(main, tree):
+        print(f"note      git does not ignore {WORKTREES_DIR.as_posix()}/; add it to .gitignore, or the main "
+              "checkout shows the worktree as untracked")
+    if tree.exists():
+        head = run(["git", "-C", str(tree), "rev-parse", "--abbrev-ref", "HEAD"], main).stdout.strip()
+        if head != args.branch:
+            raise WorktreeError(f"{tree} exists on branch {head or '?'}, not {args.branch}; pick another --name")
+        print("present   (reused)")
+    else:
+        add = ["git", "-C", str(main), "worktree", "add"]
+        add += ["-b", args.branch, str(tree), args.from_ref] if args.from_ref else [str(tree), args.branch]
+        steps.act(add)
+    for rel, what in copy_plan(main, tree, copy_list(values.get("WORKTREE_COPY_FILES"))):
+        print(f"{what:<9} {rel}" + ("  (WORKTREE_COPY_FILES names it; the main checkout has none)" if what == "missing" else ""))
+        if what == "copy" and not args.dry_run:
+            (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(main / rel, tree / rel)
+    target = container_port(config["services"][frontend])
+    state = container_state(names["container"], main)
+    port = published_host_port(names["container"], target, main) if state == "running" and target else None
+    if port is not None:
+        print(f"running   {names['container']} on port {port}")
+    else:
+        if state != "absent":
+            steps.act(["docker", "rm", "-f", names["container"]], check=False)
+        low, high = port_range(values.get("WORKTREE_PORTS"))
+        port = free_port(low, high)
+        image = service_image(config, frontend)
+        if not args.dry_run and run(["docker", "image", "inspect", image], main).returncode != 0:
+            raise WorktreeError(f"image {image} is not built; run `dev_stack.py up` in the main checkout first")
+        for cmd in frontend_commands(config, frontend, main, tree, slug, port, values.get("PACKAGE_MANAGER")):
+            steps.act(cmd)
+        print(f"started   {names['container']} on port {port}")
+    route = (values.get("FE_ROUTE_BASE") or "").strip("/")
+    url = f"http://127.0.0.1:{port}/" + (f"{route}/" if route else "")
+    if args.dry_run:
+        print(f"would warm {url}")
+        return 0
+    ok, detail = wait_container(names["container"], url, args.frontend_timeout, main)
+    print(f"frontend  {url}  {'ok' if ok else 'FAILED'} {detail}")
+    if not ok:
+        return 1
+    ok, detail = warm_page(url, args.frontend_timeout)
+    print(f"warm      {'ok' if ok else 'FAILED'} {detail}")
+    print(f"next      dev_stack.py worktree exec {slug} -- <command> | e2e {slug} | down {slug}")
+    return 0 if ok else 1
+
+
+def worktree_exec(args: argparse.Namespace, ctx: dict) -> int:
+    config, _ = worktree_config(ctx)
+    names = names_for(config, args.slug)
+    cmd = ["docker", "exec", names["container"]] + args.command
+    if args.dry_run:
+        print(f"would run {_show(cmd)}")
+        return 0
+    return subprocess.run(cmd, cwd=str(ctx["main"])).returncode
+
+
+def worktree_e2e(args: argparse.Namespace, ctx: dict) -> int:
+    line = ctx["values"].get("FE_E2E_TEST_CMD")
+    if not line:
+        raise WorktreeError("FE_E2E_TEST_CMD is not filled; the e2e run repeats it")
+    e2e = parse_compose_command(line)
+    config, frontend = worktree_config(ctx, e2e["profiles"])
+    tree = ctx["main"] / WORKTREES_DIR / args.slug
+    cmd = e2e_commands(config, frontend, e2e, ctx["main"], tree, args.slug, args.runner)
+    if args.dry_run:
+        print(f"would run {_show(cmd)}")
+        return 0
+    if container_state(names_for(config, args.slug)["container"], ctx["main"]) != "running":
+        raise WorktreeError(f"the worktree's frontend is not running; run `dev_stack.py worktree up` first")
+    return subprocess.run(cmd, cwd=str(ctx["main"])).returncode
+
+
+def worktree_down(args: argparse.Namespace, ctx: dict) -> int:
+    main = ctx["main"]
+    config, _ = worktree_config(ctx)
+    names = names_for(config, args.slug)
+    steps = Steps(main, args.dry_run)
+    steps.act(["docker", "rm", "-f", names["container"]], check=False)
+    steps.act(["docker", "volume", "rm", names["node_modules"]], check=False)
+    print(f"removed   {names['container']}, {names['node_modules']}")
+    tree = main / WORKTREES_DIR / args.slug
+    if args.keep_worktree or not tree.exists():
+        return 0
+    dirty = run(["git", "-C", str(tree), "status", "--porcelain"], main).stdout.strip()
+    if dirty and not args.force:
+        print(f"kept      {tree}: uncommitted changes (commit them, or --force drops them)\n{dirty}")
+        return 1
+    cmds = remove_tree_commands(main, tree)
+    proc = steps.act(cmds[0], check=False)
+    if not args.dry_run and proc.returncode != 0 and tree.exists():
+        for cmd in cmds[1:]:
+            steps.act(cmd, check=False)
+    elif args.dry_run:
+        print("          (if that fails: " + "; ".join(_show(c) for c in cmds[1:]) + ")")
+    if args.dry_run or not tree.exists():
+        print(f"removed   {tree}")
+        return 0
+    print(f"FAILED to remove {tree}")
+    return 1
+
+
+def worktree_main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="dev_stack.py worktree",
+                                 description="Work on another branch in a worktree of its own, beside the main stack.")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--repo", default=".", help="any folder of the repository (the main checkout is found from it)")
+    common.add_argument("--config", default=None, help="PROJECT_CONFIG.md (found under the repository when omitted)")
+    common.add_argument("--compose", default=None, help="compose file, relative to the main checkout (COMPOSE_FILE when omitted)")
+    common.add_argument("--dry-run", action="store_true", help="print the commands instead of running them")
+    sub = ap.add_subparsers(dest="action", required=True)
+    p = sub.add_parser("up", parents=[common], help="add the worktree and start its frontend")
+    p.add_argument("branch")
+    p.add_argument("--name", default=None, help="the worktree's slug (the branch's last segment when omitted)")
+    p.add_argument("--from", dest="from_ref", default=None, help="create the branch from this ref")
+    p.add_argument("--frontend-timeout", type=int, default=900)
+    p = sub.add_parser("exec", parents=[common], help="run a command in the worktree's frontend container: exec <slug> -- <command>")
+    p.add_argument("slug")
+    p = sub.add_parser("e2e", parents=[common], help="run FE_E2E_TEST_CMD against the worktree's frontend: e2e <slug> [-- runner args]")
+    p.add_argument("slug")
+    p = sub.add_parser("down", parents=[common], help="remove the container, its volume and the worktree")
+    p.add_argument("slug")
+    p.add_argument("--keep-worktree", action="store_true")
+    p.add_argument("--force", action="store_true", help="remove a worktree with uncommitted changes")
+    # Everything after `--` belongs to the command, so this script's own options may come anywhere before it.
+    tail: list[str] = []
+    if "--" in argv:
+        cut = argv.index("--")
+        argv, tail = argv[:cut], argv[cut + 1:]
+    args = ap.parse_args(argv)
+    args.command = args.runner = tail
+    if tail and args.action not in ("exec", "e2e"):
+        print(f"cannot run: `{args.action}` takes nothing after `--`")
+        return 2
+    if args.action == "exec" and not args.command:
+        print("cannot run: name the command after `--`")
+        return 2
+    try:
+        if getattr(args, "slug", None) is not None:
+            worktree_slug("", args.slug)
+        ctx = worktree_context(args)
+        return {"up": worktree_up, "exec": worktree_exec, "e2e": worktree_e2e, "down": worktree_down}[args.action](args, ctx)
+    except WorktreeError as exc:
+        print(f"cannot run: {exc}")
+        return 2
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["worktree"]:
+        return worktree_main(argv[1:])
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0],
+                                 epilog="Another branch: dev_stack.py worktree up|exec|e2e|down (see worktree --help).")
     ap.add_argument("action", choices=["plan", "up", "status", "refresh", "down"])
     ap.add_argument("--repo", default=".", help="repository root")
     ap.add_argument("--compose", default=None, help="compose file, relative to --repo (detected when omitted)")

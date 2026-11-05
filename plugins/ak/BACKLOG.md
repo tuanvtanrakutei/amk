@@ -12,6 +12,40 @@ that it should now work.
 
 ## Open
 
+### A143 - two sessions shared one checkout and switched its branch under each other
+
+**Done 2026-11-05 in part**: `dev_stack.py worktree up | exec | e2e | down`, the optional `PROJECT_CONFIG`
+keys `WORKTREE_COPY_FILES` and `WORKTREE_PORTS`, the manual rule that other-branch work goes through it, and
+the test scope rule for a fix round after Stage 4. Not yet run against a live stack: only the parts that
+need no Docker are tested (slug, port, copy list, the command lines of `--dry-run`).
+
+**Measured 2026-11-05 on a live project**, two sessions working on two branches at once:
+
+- Both used the one shared checkout, and each switched its branch for its own work. Each session's files
+  changed under the other's edits and test runs.
+- A plain `git worktree add` failed on its first try, for two reasons:
+  - git checks out tracked files only, so the worktree had no `frontend/.env` and no `backend/.env`, and the
+    screen loaded no rows;
+  - the worktree's new dev server was cold, so the first `page.goto` timed out on the compile.
+- A private project script that copies the ignored files, starts a frontend container per worktree (its own
+  port, `node_modules` in a Docker volume, a shared pnpm store) and warms the dev server with
+  `dev_stack.py`'s import-graph walk was ready in 46 s and passed 26/26 on its first run. It hard-coded the
+  project's network, image and container names and the plugin's install path, so no other project could
+  use it.
+
+The kit's version reads the image, the networks, the volumes, the command and the port from the frontend
+service in `docker compose config`, the file list and the port range from `PROJECT_CONFIG.md`, and the e2e
+runner from `FE_E2E_TEST_CMD`: the service that command names is run again with the worktree's folder
+mounted and the frontend's host name pointed at the worktree's container.
+
+Not yet known:
+- whether the frontend service's own command starts as it is in a `docker run` container on every
+  project (one that relies on a compose-only setting such as `depends_on` or `env_file` is not reproduced;
+  `env_file` values are, since `docker compose config` inlines them into `environment`);
+- whether a backend change on the branch needs a backend container per worktree too: the measured tests
+  mock the API, so the worktree shared the main stack's backend;
+- whether the Windows long-path fallback of `down` is still needed once `node_modules` lives in a volume.
+
 ### A142 - the first screen run on 2.31.0 found the owner-review round after acceptance unrepeatable
 
 **Done 2026-11-05 in part** (gaps 1, 4, 7, 8, 9, 14, 16 and 18 to 21 below). The other ten gaps of the run stay

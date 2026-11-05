@@ -19,7 +19,8 @@
         "Do not perform stage work for a screen a group agent owns; dispatch it.",
         "Do not prompt the user per group. Collect HIGH findings across all groups and prompt once with a numbered list.",
         "Do not stop the remaining groups when one group fails.",
-        "Never take a group's report of what it wrote as evidence: run collect_batch.py with --repo."
+        "Never take a group's report of what it wrote as evidence: run collect_batch.py with --repo.",
+        "Never switch the branch of the checkout the groups work in. Work on another branch runs in a worktree of its own: `dev_stack.py worktree up <branch>`."
       ]
     },
     {
@@ -41,7 +42,8 @@
         "Never widen your own write scope. A needed path outside the allowlist is a BLOCKED report, not a decision you make.",
         "Never run a formatter or any --fix flag over a whole change list. Lint in check mode and report; a formatter run over an entire diff once reformatted seven files belonging to other people's work in progress.",
         "Never run Stage 5 or the owner review for a screen you coded.",
-        "Never run a Stage 4 test command outside the stack lock: groups share one backend container and its test database."
+        "Never run a Stage 4 test command outside the stack lock: groups share one backend container and its test database.",
+        "Never switch the branch of the shared checkout: the other groups and the parent are working in it. Work that needs another branch is a BLOCKED report; the parent runs it through `dev_stack.py worktree`."
       ]
     }
   ]
