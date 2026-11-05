@@ -50,7 +50,10 @@ that serves Stage 3a's code, not the backend suite's result.
 - Run the two tracks at the same time, 4a's suites under the stack lock.
 - A failure in either is reported as it is. Do not hide a red backend suite behind a green
   end-to-end summary.
-- A code fix after either run turns the stamped results stale, and the affected suites rerun.
+- A code fix after either run turns the stamped results stale, and the affected suites rerun. A fix
+  round reruns the screen's own suites and spec and the cases of other screens the fix touches, not
+  every suite; the whole end-to-end suite runs once, after the last fix round and before the review
+  (`MASTER_WORKFLOW.md` Stage 4b, Fix round). Say in the report which suites and specs each round ran.
 
 - **Stage 4a** — write the backend cases of `<tests>`, then run `{{TEST_CMD}}` with the
   runner's JUnit option (`--junitxml=<evidence>/backend.junit.xml` for pytest) and keep the file.

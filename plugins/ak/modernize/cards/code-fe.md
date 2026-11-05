@@ -130,6 +130,28 @@ git status --short {{BACKEND_ROOT}}
 
 Repeat the check with `{{FRONTEND_ROOT}}` before Stage 3b.
 
+### Another Branch Runs In A Worktree Of Its Own
+
+The checkout the run started in stays on its branch. Work on another branch (a fix on a screen merged
+earlier, a second screen's branch, a branch a brief names) runs in a worktree of its own, never in a
+branch switch of the shared checkout. Two sessions that shared one checkout and each switched its
+branch changed the files under each other's edits and test runs.
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree up <branch> [--name <slug>] [--from <ref>]
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree exec <slug> -- <lint or unit test command>
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree e2e <slug> [-- <runner args>]
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree down <slug> [--keep-worktree]
+```
+
+`up` adds the worktree under `.claude/worktrees/<slug>`, copies the ignored files `WORKTREE_COPY_FILES` (`PROJECT_CONFIG.md` §12)
+lists (git checks out tracked files only, and a worktree without its `.env` loaded no rows), and starts a
+frontend container of its own on a free port of `WORKTREE_PORTS`, warmed like `dev_stack.py status`
+warms the main one (a cold dev server timed out the first `page.goto`). Edit and commit inside the
+worktree's folder. `e2e` runs `{{FE_E2E_TEST_CMD}}` against that container, and the worktree shares the
+main stack's backend. `down` refuses a worktree with uncommitted changes. A brief that sends an agent to
+another branch names the `up` command and the worktree's folder, never `git checkout` or `git switch`.
+
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Parallelism Rules
 
@@ -552,16 +574,3 @@ export against.
 State in the pre-flight report which tier was used for this screen. A run that silently fell
 back from the enriched tier to the generic minimum looks identical to one that had the
 stronger signal, and that silent equivalence is the failure this note exists to prevent.
-
-<!-- from LEGACY_EVIDENCE.md -->
-> Source: LEGACY_EVIDENCE.md § 6.5 When A Stage Measures The Legacy Differently: Errata
-
-### 6.5 When A Stage Measures The Legacy Differently: Errata
-
-The extraction is what was believed before any screen was built; a screen run measures the legacy runtime. When the two disagree, the measurement wins, and the extraction has to be told. On a live project an extraction decision said two list screens sort by store code, then product code. Their screen runs measured something else: the query has no ORDER BY, the order is date, code, then name in Shift_JIS order, and Jet groups names that differ only in case, width, kana or trailing spaces. That measurement lived only in the docs folder, and the next screen's planner read the extraction first.
-
-- **Record.** A stage that measures or proves a legacy fact that contradicts or extends an extraction document, register or decision runs `errata.py record --docs <docs> --id ERR-{screen_key}-<n> --screen {screen_key} --extraction-id <id> --believed ... --measured ... --evidence <the case file, the capture>` (plus `--patch` when the registers can take the correction by script; `MASTER_WORKFLOW.md` §Errata). The row lands in the project's `errata.json` as `proposed`. The stage that measured the fact already holds it, so the row costs a few thousand tokens; do not edit the extraction itself. While two stage agents of one screen run at once, return the command in the handoff and the parent runs it.
-- **Only the legacy.** An erratum is a fact about the legacy system. A choice for the new system is a decision (`adr.py record`); a bug or a task left to do is an issue. A decision may cite an erratum id in `--rests-on`.
-- **Cite, do not restate.** The contract's legacy baseline cites extraction ids for what the extraction already holds, and writes out only what is new, each new fact with its errata id.
-- **Read before planning.** Pre-flight warns on rows `accepted` and not yet applied (`errata.py list --docs <docs> --state accepted`): plan from the erratum, not from the superseded extraction text. The owner answers each `proposed` row on the owner review, and the parent then runs `errata.py apply` (`MASTER_WORKFLOW.md` §Errata).
-- **Capturing from the legacy runtime has an effect**: it opens the legacy application, may lock its files and writes files. It is granted once for the project in `PROJECT_CONFIG.md` §Standing Permissions, not asked per screen. When that section does not grant it, ask once and record the answer there.

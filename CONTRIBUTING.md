@@ -20,12 +20,20 @@ python -m pip install -r plugins/ak/requirements-dev.txt
 
 ## Validation
 
-Run before every pull request:
+The full suite, run by CI on every pull request and by `check_release.py` before a release:
 
 ```powershell
 python -m compileall -q scripts
 python plugins/ak/scripts/validate_structure.py --package plugins/ak --repository-root .
 python -m pytest -q
+```
+
+**Test scope.** A small change whose own tests already pass runs only those test files, `build_stage_cards.py --check` and `validate_structure.py --package plugins/ak --repository-root .`. The full suite (about 20 minutes, 3600 tests) is for a release (`check_release.py`) or a change that crosses many scripts; CI runs it on every PR. Say in the report which tests ran.
+
+```powershell
+python -m pytest -q plugins/ak/tests/test_<the changed script>.py
+python plugins/ak/modernize/scripts/build_stage_cards.py --check
+python plugins/ak/scripts/validate_structure.py --package plugins/ak --repository-root .
 ```
 
 If a change touches Access automation, also parse `plugins/ak/scripts/extract_access.ps1` with PowerShell and report whether executable COM/DAO extraction was actually tested. Never imply that dry-run validation proves live extraction.

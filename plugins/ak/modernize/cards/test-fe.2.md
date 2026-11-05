@@ -456,7 +456,7 @@ When every state is unchanged against the committed baseline, no round is record
 
 ## Relationship To The Pipeline
 
-- Runs as Stage 4b, beside Stage 4a once both coding stages have closed (`MASTER_WORKFLOW.md` Rule 2): the screen's own spec twice, the whole suite once.
+- Runs as Stage 4b, beside Stage 4a once both coding stages have closed (`MASTER_WORKFLOW.md` Rule 2): the screen's own spec twice, the whole suite once. A fix round after it reruns the screen's own spec and the cases the fix touches; the whole suite runs once more only after the last fix round, before Stage 5 (`MASTER_WORKFLOW.md` Stage 4b, Fix round).
 - Ends, for a frontend track, with a recorded UI round (§UI States). Stage 5 does not wait for the owner: the reviewer checks that the committed baselines match the latest round's hashes and does not judge the look.
 - Its results are one of the inputs the Stage 5 reviewer checks, alongside the backend test results.
 - It does not set `status_fe` — only a Stage 5 approval does that.

@@ -487,6 +487,9 @@ def instructions() -> list[str]:
         "mode. Never run a formatter or a --fix flag over a whole change list.",
         "Run the commands of stages 4a and 4b through stack_lock.wrap: the wrap list, then the command. The "
         "groups share one backend container and its test database, so two suites must not overlap.",
+        "Work on the branch the checkout is on, and never switch it: the groups and the parent share this "
+        "checkout. Work that needs another branch is a blocked report; the parent runs it through "
+        "dev_stack.py worktree.",
         "Stop each screen after stops_after (4b). On a frontend track return the UI states record's path as "
         "sheet_path and the intended rows; do not start Stage 5 or the owner review. Nobody asks the owner "
         "during a group. The parent starts a fresh Stage 5 reviewer, then writes each approved screen's owner "
