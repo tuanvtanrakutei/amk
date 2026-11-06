@@ -72,7 +72,7 @@ Private Const KIT_TOOL_ENTRY_POINTS As String = "Sub ListStaleLinks(|Sub DeleteS
 '                       a separate label control and records no link between the
 '                       two, so reading a button's Name as its caption is a guess;
 '                       and a hidden control looks exactly like a live one.
-'   schema\tables.txt   table list with linked/local flag and fields (UTF-8).
+'   schema\tables.json  table list with linked/local flag, fields and indexes (UTF-8).
 '   schema\imex-specs.json  the import/export specification tables, written when
 '                       some link declares DSN=. A text link saying HDR=NO has no header
 '                       row, so its columns are positional and the specification is the
