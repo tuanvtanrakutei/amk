@@ -7,6 +7,8 @@ script would reject in a file the turn changed, and on nothing else.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -312,3 +314,43 @@ def test_stop_runs_the_plan_gate_on_a_draft_in_the_screens_folder(tmp_path):
     plan.write_text("<!-- ak:twin-draft from=beta -->\n# Plan\n", encoding="utf-8", newline="\n")
     reason = blocked(run(GATE, {"cwd": str(repo)}, repo))["reason"]
     assert "plan-gate-G2 screens/alpha/contract.md: " in reason and "drafted from a twin" in reason
+
+
+# A macOS or Linux machine often has `python3` and no `python`; every hook command starts
+# whichever works. The commands are run through `sh` against stand-in interpreters on a PATH
+# of their own, so the choice is shown rather than assumed.
+@pytest.mark.skipif(shutil.which("sh") is None, reason="the launcher is a POSIX sh line, run by the harness through sh")
+@pytest.mark.parametrize("python3_works, python_exists, expected", [
+    (True, True, "python3"),
+    (True, False, "python3"),
+    (False, True, "python"),
+])
+def test_hook_commands_start_python3_when_it_works_and_python_otherwise(tmp_path, python3_works, python_exists, expected):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+
+    def interpreter(name: str, works: bool) -> None:
+        path = bin_dir / name
+        path.write_text(
+            "#!/bin/sh" + chr(10)
+            + ('[ "$1" = "-c" ] && exit ' + ("0" if works else "1") + chr(10))
+            + 'echo "' + name + ' ran $1"' + chr(10),
+            encoding="utf-8",
+        )
+        path.chmod(0o755)
+
+    interpreter("python3", python3_works)
+    if python_exists:
+        interpreter("python", True)
+    config = json.loads((PACKAGE / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    commands = [entry["hooks"][0]["command"] for key in config for entry in config[key]]
+    assert len(commands) == 3
+    for command in commands:
+        done = subprocess.run(
+            [shutil.which("sh"), "-c", command.replace("${CLAUDE_PLUGIN_ROOT}", str(PACKAGE))],
+            capture_output=True, text=True,
+            env={"PATH": os.pathsep.join([str(bin_dir), str(Path(shutil.which("sh")).parent)])},
+        )
+        assert done.returncode == 0, done.stderr
+        assert done.stdout.startswith(expected + " ran "), (command, done.stdout)
+        assert done.stdout.strip().endswith(".py"), "the hook script is the argument"
