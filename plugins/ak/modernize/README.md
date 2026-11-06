@@ -40,14 +40,12 @@ one manual step named under "Bootstrapping A New Project" below.
 ## Command Guide
 
 All twelve entries below are skills, all using one mechanism: pick one from the `/ak:<name>`
-slash-command picker, or describe the same request in plain language — both trigger the same
-skill. The first four have been skills since 2.8.0 and are confirmed working this way on both
-Claude Code and Codex. The five single-stage ones below were shipped as Claude-Code-only
-`commands/` files through most of 2.8.0, then converted to this same skill shape after real
-testing found Codex's separate `commands` manifest field unreliable — only 2 of 5 ever
-surfaced (`plugins/ak/modernize/BACKLOG.md` entry G10). The conversion is expected to resolve
-that on a fresh Codex install, using the exact mechanism already proven for the first four,
-but has not yet been re-verified against a real Codex cache.
+slash-command picker (Claude Code), or describe the same request in plain language (any agent) —
+both trigger the same skill. The agent runs every step itself; you answer the questions it asks.
+The five-phase investigation is the thirteenth skill, `/ak:investigate` (`$ak` in Codex), and has
+its own guide in the repository README. The first four have been confirmed on both Claude Code
+and Codex; the single-stage ones were converted from `commands/` files and have not been
+re-verified against a real Codex cache (`plugins/ak/modernize/BACKLOG.md` entries G10, G11).
 
 **The four whole-project / whole-screen skills:**
 
@@ -128,8 +126,8 @@ environment generates them; `dev_stack.py schema-diff` then shows a change's sch
 operations for review). An unfilled
 placeholder makes the agent stop and ask, rather than guess a path.
 
-**No `AK_RUN_DIR` yet?** Run `$ak run <APP_ID>` first — documented in `ak`'s own top-level
-`README.md`, a separate command, not part of this one. Or skip it: bootstrap still works
+**No `AK_RUN_DIR` yet?** Say `/ak:investigate next <APP_ID>` first (the repository README and
+`docs/OWNER_GUIDE.md` say how), then `/ak:owner-review`. Or skip it: bootstrap still works
 with `AK_RUN_DIR: n/a`. The registry then stays the template's empty skeleton, and rows get
 added by hand or via Agent-Assisted Registration, per screen, later.
 
@@ -275,7 +273,7 @@ plugins/ak/
     │   ├── roles.json               ← who may write what, and who may prompt the user
     │   └── parallelism.json         ← the parallelism rules as data, not prose
     ├── templates/                  ← copied into the target repo at bootstrap
-    │   ├── PROJECT_CONFIG.md        ← the only file you must author by hand
+    │   ├── PROJECT_CONFIG.md        ← proposed from your repository at bootstrap; you ok it
     │   ├── ARCHITECTURE.md
     │   ├── Screens_Registry.md
     │   ├── Known_Issues.md

@@ -1251,6 +1251,11 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 if which == "accept" and args.write:
                     notes.append(f"{rel} not created: no {review_name(facts)}")
             continue
+        if which == "accept" and re.search(r"^## 5\. Facts\s*$", text, re.M):
+            # The owner page already prints these facts in its section 5; a second copy after the
+            # owner's answers would show the same tables twice.
+            outcome.append({"file": rel, "block": "acceptance", "state": "in page"})
+            continue
         new, state = apply(text, wanted, optional, rel)
         outcome += [{"file": rel, "block": n, "state": s} for n, s in state.items()]
         if new != text:

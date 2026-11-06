@@ -1,0 +1,4 @@
+interface:
+  display_name: "Owner Review"
+  short_description: "Turn everything left undecided into one page of decision cards for the owner"
+  default_prompt: "Refresh the decision queue, write an ADR for every decision that shapes more than one screen, and put everything waiting on a person on one page of decision cards the owner can answer without opening another file. Decide nothing."

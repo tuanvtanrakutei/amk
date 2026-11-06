@@ -69,17 +69,20 @@ updating through GitHub's redirect.
 pip install "PyYAML>=6.0.3,<7" "jsonschema>=4.26.0,<5"
 ```
 
-Skipped it? Not a problem: the first `$ak next` notices they are missing and offers to install them.
+Skipped it? Not a problem: the first `next` notices they are missing and offers to install them.
 
-**3. Point it at your app and let it run:**
+**3. Point it at your app and let it run.** You type to the agent; it runs the commands.
 
-```text
-$ak init MYAPP --source D:/path/to/exported-sources-or-zip
-$ak next MYAPP
-```
+| | Claude Code | Codex | Plain language, either |
+| :--- | :--- | :--- | :--- |
+| Create the workspace | `/ak:investigate init MYAPP --source D:/path/to/exports-or-zip` | `$ak init MYAPP --source D:/path/to/exports-or-zip` | "start a workspace for MYAPP from this zip" |
+| Run until you are needed | `/ak:investigate next MYAPP` | `$ak next MYAPP` | "continue MYAPP" |
 
-`$ak next` keeps running the next step until something needs you, then tells you in one line
-what it needs. Say `$ak next MYAPP` (or just "continue MYAPP") again after answering.
+`next` keeps running the next step until something needs you, then tells you in one line what it
+needs. Say it again after answering. The rest of this page writes the investigation commands as
+`$ak <word>`; in Claude Code that is `/ak:investigate <word>`. The modernize skills below are
+`/ak:<skill>` in Claude Code and trigger from the plain sentence in Codex (the Codex `$ak` form is the
+one the plugin's own default prompts use; it has not been run against a live Codex here).
 
 > Have a live `.mdb` / `.accdb` instead of exports? Use `$ak init MYAPP` without `--source`;
 > `$ak next` will ask for the `access_snapshot_extract` authorization before it touches it.
@@ -88,19 +91,22 @@ what it needs. Say `$ak next MYAPP` (or just "continue MYAPP") again after answe
 
 > **On macOS or Linux, or without Access?** Only reading a live Access database needs Windows
 > (`extract_access.ps1`, the `capture_*` scripts, and `ExportAccessObjects.bas` run inside
-> Access). Everything else runs on Windows, macOS and Linux with Python 3.10 or later; use
-> `python3 -m venv .venv && source .venv/bin/activate`, then the `pip install` above. Ask whoever
-> has Access to export once and send you a zip, then `$ak init MYAPP --source MYAPP-export.zip`;
-> or point `init --adopt-existing` at an `input/` folder you prepared. The zip is verified against
-> its manifest; the folder is not. Formats, commands, what an export lacks and what was and was
-> not verified on macOS or Linux: **[docs/OWNER_GUIDE.md](docs/OWNER_GUIDE.md)**.
+> Access). Everything else runs on Windows, macOS and Linux with Python 3.10 or later. Ask whoever
+> has Access to export once and send you a zip, then say `init MYAPP --source MYAPP-export.zip`
+> and `next MYAPP` as above; or point `init --adopt-existing` at an `input/` folder you prepared.
+> The zip is verified against its manifest; the folder is not. The whole path, what to say at each
+> stop, the instructions for the Windows colleague, what an export lacks and what was and was not
+> verified on macOS or Linux: **[docs/OWNER_GUIDE.md](docs/OWNER_GUIDE.md)**.
 
 **4. When the investigation is published, modernize:**
 
 ```text
+/ak:owner-review               once — the decisions the investigation left open, on one page
 /ak:bootstrap-project          once — detects your repo's settings, asks you to ok them
 /ak:modernize-screen           once per screen — offers the next screen by priority
 ```
+
+`/ak:modernize-screen` offers to run the bootstrap itself when the project has none.
 
 ---
 
@@ -159,8 +165,9 @@ Details: [`plugins/ak/modernize/README.md`](plugins/ak/modernize/README.md).
 <summary><b>Investigation commands — full reference</b></summary>
 
 You rarely need these by name: `$ak next <APP_ID>` picks the right one. They are agent
-commands, typed into the chat (in Claude Code also reachable as `/ak:investigate`), and plain
-language works the same ("initialize a workspace for MYAPP").
+commands, typed into the chat (`$ak <word>` in Codex, `/ak:investigate <word>` in Claude Code),
+and plain language works the same ("initialize a workspace for MYAPP"). The agent fills in what
+you leave out (workspace folder, app name, exporter version) rather than asking.
 
 Order for one app: `init` → `assess` → `acquire` → `derive` → `documents` → `phase`/`run` →
 `citations`/`conformance` → `status` → `render`.
@@ -193,7 +200,7 @@ Order for one app: `init` → `assess` → `acquire` → `derive` → `documents
 | `$ak references --app-root <PATH>` | Every source read, with its digest. |
 | `$ak citations` / `$ak conformance` | Fail on a citation to a missing evidence id; check a document carries what its phase contract promises. |
 | `$ak backfill-needs --app-root <PATH>` | Give open questions the block the decision queue reads. |
-| `$ak import-sources --source <DIR> --producer-id <ID> --producer-version <V> --logical-id-prefix <APP_ID> [--source-database <MDB>] [--zip <FILE>]` | Write the manifest (every file, its SHA-256 and class) an already-exported source tree needs; `--zip` also packs the folder and manifest into one file for another machine. |
+| `$ak import-sources --source <DIR> [--source-database <MDB>] [--zip [<FILE>]]` | Write the manifest (every file, its SHA-256 and class) an already-exported source tree needs; The producer and its version are read from the export's `export-manifest.txt` (otherwise pass `--producer-id` and `--producer-version`), the logical-id prefix defaults to the folder's name (`--logical-id-prefix`), and `--zip` also packs the folder and manifest into one file for another machine (`<prefix>-export.zip` beside the folder when no file is named). |
 | `ak.py migrate-workspace --workspace <PATH> [--apply]` | Script only. Move a workspace laid out before 2.10.0 into `input/`, `output/` and `.ak/`; without `--apply` it prints the plan. |
 | `$ak clean --app-root <PATH>` | Report what a workspace no longer needs; remove it with `--delete`. |
 | `$ak render <APP_ID> [LANG]` | Final deliverables (EN, JA or VI), after QA passes. |

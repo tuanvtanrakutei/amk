@@ -4,6 +4,8 @@ This runbook is for an existing project that contains a local Microsoft Access `
 
 The goal is to create an evidence-backed investigation workspace without altering the current project or opening the original database file.
 
+**Shortcut.** `$ak next <APP_ID>` (`/ak:investigate next <APP_ID>` in Claude Code) runs the steps below that need no decision, and stops at the live-extraction authorization (step 5) and at each question that is yours. Use this page when you want to see each step, or to approve the live extraction in stages. A person without Access (macOS, Linux) works from an exported zip instead: [docs/OWNER_GUIDE.md](OWNER_GUIDE.md).
+
 ## Before you start
 
 Confirm all of the following:
@@ -126,7 +128,7 @@ claim. Phase conclusions still cite source locations. See
 
 ## 7. Run the investigation one phase at a time
 
-Review each phase before moving to the next. Before every command, the kit
+Review each phase before moving to the next (or say `$ak next <APP_ID>` and review at the stops it makes). Before every command, the kit
 checks that the phase's evidence classes are present and reports by name what a
 missing class costs the document - it never passes a phase by treating a
 structural inventory as though it answered a question about meaning.

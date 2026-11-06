@@ -9,7 +9,9 @@ instruction anybody can follow.
 """
 from __future__ import annotations
 
+import getpass
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -152,11 +154,28 @@ def _commands(app_root: Path, manifest_path: Path, phase: int, route: str,
     return ["# analyst work; no command produces this"]
 
 
+def default_waiver_owner() -> str:
+    """Who answers for a waiver when nobody said: ``git config user.name``, else the OS user."""
+    try:
+        done = subprocess.run(
+            ["git", "config", "user.name"], capture_output=True, text=True, timeout=10, check=False,
+        )
+        if done.returncode == 0 and done.stdout.strip():
+            return done.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        return getpass.getuser()
+    except Exception:  # no login name in some containers
+        return "unknown"
+
+
 def phase_report(
     app_root: Path,
     phase: int,
     waived: tuple[str, ...] = (),
     reason: str | None = None,
+    by: str | None = None,
 ) -> dict[str, Any]:
     manifest_path = app_root / "manifest.yaml"
     manifest = load_manifest(manifest_path)
@@ -208,7 +227,8 @@ def phase_report(
         package_root=PACKAGE, app_root=app_root,
     )
     report["bundle"] = str(bundle_dir) if bundle_dir else None
-    report["waived"] = [{"capability": name, "reason": reason} for name in waived]
+    owner = (by or default_waiver_owner()) if waived else None
+    report["waived"] = [{"capability": name, "reason": reason, "by": owner} for name in waived]
     for gap in report["missing"]:
         rendered: list[dict[str, Any]] = []
         for item in gap.get("supply", []):

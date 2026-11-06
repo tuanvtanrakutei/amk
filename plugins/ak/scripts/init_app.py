@@ -480,11 +480,11 @@ multi_agent:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    location = parser.add_mutually_exclusive_group(required=True)
-    location.add_argument("--root", help="Parent directory for a new app workspace")
+    location = parser.add_mutually_exclusive_group()
+    location.add_argument("--root", help="Parent directory for a new app workspace (default: the current directory)")
     location.add_argument("--app-root", help="Existing or new app workspace directory")
     parser.add_argument("--app-id", required=True, help="App identifier such as A99")
-    parser.add_argument("--name-en", required=True, help="English business name")
+    parser.add_argument("--name-en", help="English business name (default: the app id)")
     parser.add_argument(
         "--languages",
         default="EN",
@@ -515,7 +515,17 @@ def main() -> int:
     if args.max_parallel < 1:
         raise SystemExit("--max-parallel must be at least 1")
 
-    app_root = Path(args.app_root).expanduser().resolve() if args.app_root else Path(args.root).expanduser().resolve() / app_id
+    if args.name_en is None:
+        args.name_en = app_id
+        defaults_used = [f"--name-en {app_id}"]
+    else:
+        defaults_used = []
+    if args.app_root:
+        app_root = Path(args.app_root).expanduser().resolve()
+    else:
+        if args.root is None:
+            defaults_used.append(f"--root {Path.cwd()}")
+        app_root = Path(args.root or Path.cwd()).expanduser().resolve() / app_id
     if args.app_root and app_root.name.upper() != app_id:
         raise SystemExit("--app-root directory name must match --app-id")
 
@@ -614,6 +624,8 @@ def main() -> int:
         shutil.copy2(package_root / "templates" / "target-intent.README.md", intent_guide)
     verb = "Adopted existing workspace" if existing_nonempty else "Initialized"
     print(f"{verb} {app_root}")
+    if defaults_used:
+        print(f"Defaults used: {', '.join(defaults_used)}")
     # A role left unknown blocks Phase 1 by design, so say so here rather than letting
     # it surface much later as an unexplained readiness failure.
     undeclared = [item["id"] for item in discovered_artifacts if item.get("role") == "unknown"]

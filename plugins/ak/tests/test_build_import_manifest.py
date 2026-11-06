@@ -150,3 +150,35 @@ def test_report_samples_is_a_package_container_and_reports_out_keeps_its_meaning
     # while the exporter's own `reports-out` stays a report_output.
     assert bim.classify(Path("report-samples/invoice.pdf")) == ("sample", "interface")
     assert bim.classify(Path("reports-out/x.txt"))[0] == "report_output"
+
+
+def _bare_args(**overrides) -> argparse.Namespace:
+    defaults = {"producer_id": None, "producer_version": None, "logical_id_prefix": None, "zip": None}
+    return argparse.Namespace(**{**defaults, **overrides})
+
+
+def test_defaults_come_from_the_exporter_summary_and_folder_name(tmp_path: Path) -> None:
+    source = _export(tmp_path / "A99_export")
+    (source / "export-manifest.txt").write_text("forms=1\nexporter_version=2.12\nskipped=0\n", encoding="utf-8")
+    args = _bare_args(zip=bim.AUTO_ZIP)
+    bim.fill_defaults(args, source)
+    assert (args.producer_id, args.producer_version) == ("ExportAccessObjects.bas", "2.12")
+    assert args.logical_id_prefix == "A99_export"
+    assert args.zip == str(tmp_path / "A99_export-export.zip")
+
+
+def test_explicit_flags_win_over_inferred_defaults(tmp_path: Path) -> None:
+    source = _export(tmp_path / "src")
+    (source / "export-manifest.txt").write_text("exporter_version=2.12\n", encoding="utf-8")
+    args = _bare_args(producer_id="Other", producer_version="9", logical_id_prefix="X", zip="out.zip")
+    bim.fill_defaults(args, source)
+    assert (args.producer_id, args.producer_version, args.logical_id_prefix, args.zip) == ("Other", "9", "X", "out.zip")
+
+
+def test_a_source_without_exporter_summary_names_the_flag_to_pass(tmp_path: Path) -> None:
+    import pytest
+
+    with pytest.raises(SystemExit, match="--producer-id is required"):
+        bim.fill_defaults(_bare_args(), _export(tmp_path / "src"))
+    with pytest.raises(SystemExit, match="--producer-version is required"):
+        bim.fill_defaults(_bare_args(producer_id="Other"), _export(tmp_path / "src2"))

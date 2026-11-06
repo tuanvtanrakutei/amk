@@ -147,6 +147,16 @@ def test_content_failures_fail_the_run_and_apparatus_alone_does_not(tmp_path: Pa
     assert run(outputs, "--strict") == 1
 
 
+def test_a_pass_says_it_does_not_count_apparatus_failures(tmp_path: Path, capsys) -> None:
+    outputs = tmp_path / "outputs"
+    write(outputs, "A99_Phase1_DataUnderstanding_EN.md",
+          "## Naming Convention\n\nProduction names.\n\n```mermaid\ngraph TD\n```\n\nOB-01 x.\n")
+    run(outputs)
+    assert "PASS does not count the" in capsys.readouterr().out
+    run(outputs, "--strict")
+    assert "PASS does not count" not in capsys.readouterr().out
+
+
 def test_a_missing_outputs_directory_is_an_error_not_a_pass(tmp_path: Path) -> None:
     assert run(tmp_path / "nowhere") == 2
 
