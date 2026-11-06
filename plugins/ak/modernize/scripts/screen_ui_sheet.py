@@ -228,8 +228,9 @@ def render(screen: str, rev: str, groups: dict[str, list[str]], accepted: dict, 
         out += [state_html(f, "unchanged", screen, accepted[f], candidate[f]) for f in groups["unchanged"]]
         out.append("</details>")
     out += ['<footer><h2>How to answer</h2>',
-            '<p>Reply <code>accepted</code> to accept every candidate shown here, or send a numbered list of the changes you want, '
-            'each naming the state it applies to (for example: <code>1. first-load: the toolbar sits above the table</code>).</p>',
+            '<p>Answer on the owner review page of this screen, section 7, in its <code>FINAL</code> line: <code>accept</code> to accept every '
+            'candidate shown here, or <code>changes: &lt;list&gt;</code> naming the state each change applies to '
+            '(for example: <code>changes: first-load: the toolbar sits above the table</code>).</p>',
             '</footer>', '</body>', '</html>']
     return "\n".join(out) + "\n"
 

@@ -109,7 +109,7 @@ def find_one(where: Path, pattern: str, what: str) -> Path:
     found = (sorted(where.glob(pattern)) or sorted(where.glob(f"*/{pattern}"))
              or sorted(where.glob(f"output/registers/{pattern}")))
     if len(found) != 1:
-        raise Problem(f"{what}: expected exactly one {pattern} under {where}, found {len(found)}")
+        raise Problem(f"{what}: expected exactly one {pattern} under {where.name}, found {len(found)}")
     return found[0]
 
 

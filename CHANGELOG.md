@@ -24,6 +24,11 @@ Five command-line steps an owner used to type or work around are now inferred or
 ### Fixed
 
 - `owner-review` shipped without `agents/openai.yaml`. `validate_structure.py` now requires one for every skill.
+- The owner review page printed its Facts section (section 5) a second time after the answer block, because `screen_record.py --only accept --write` added its own copy; it now skips a page that already has section 5. Section 5 no longer repeats the "Decisions you accept with the screen" table, and section 4 says it lists the `difference` rows of section 2.
+- The UI sheet's footer asked the owner to reply `accepted`; it now points to the `FINAL` line of the owner review page (`accept` or `changes: <list>`).
+- The decisions page cut 33 of 60 decision cells on a real project; the limits for the "About", "What the replacement does" and note cells are raised so a decision is readable without opening its evidence.
+- The error for a missing or duplicated decision queue names the folder, not an absolute path.
+- `validate_phase_conformance.py` prints how many apparatus checks failed next to PASS, so a stale errata page no longer passes silently.
 
 ### Added
 
