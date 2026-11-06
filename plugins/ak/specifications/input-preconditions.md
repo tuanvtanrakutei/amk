@@ -92,7 +92,7 @@ Pass `--source-database` whenever the database is available. It records that
 database's digest, which is the only thing that can later detect an export gone
 stale against the database acquired beside it (`EXPORT_SOURCE_DRIFT`). Files are
 classified by their containing directory (`forms/`, `reports/`, `macros/`, `vba/`,
-`modules/`, `queries/`, `schema/`, `documents/`, `screenshots/`, `samples/`, `report-samples/`; `reports-out/` is the exporter's own report-output capture, not outbound samples); a file
+`modules/`, `queries/`, `schema/`, `ui/`, `documents/`, `screenshots/`, `samples/`, `report-samples/`, `sql/`; `reports-out/` is the exporter's own report-output capture, not outbound samples; `export-manifest.txt` is recognized at the root); a file
 that cannot be classified is refused rather than mislabelled, unless
 `--allow-unclassified` is passed.
 
@@ -107,7 +107,7 @@ declared in `manifest.yaml` as one artifact (`kind: source_export`,
 without `import-source-manifest.yaml` is read as loose files under `input/` and
 nothing verifies it; the folder names also differ there (`input/` uses `vba/`, `sql/`,
 `documents/`, `screenshots/`, `samples/`, `report-samples/`, `interviews/`; a package
-uses `forms/`, `reports/`, `macros/`, `vba/`, `modules/`, `queries/`, `schema/`,
+uses `forms/`, `reports/`, `macros/`, `vba/`, `modules/`, `queries/`, `schema/`, `ui/`,
 `documents/`, `screenshots/`, `samples/`, `report-samples/`). A package carries no `.mdb`, so drift
 detection has nothing to compare with, and it has no relationship inventory unless the
 producer wrote `schema/relations.json`. Two or more packages are a split application: `init` marks each `role: unknown` and the owner sets `frontend` and `backend` in `manifest.yaml`. A manifest at the root of `input/` itself is refused with the fix (move the package into its own folder), since `input/` also holds files the manifest does not declare. `init` also copies the package's `documents/`, `screenshots/`, `samples/` and `report-samples/` into the matching `input/` folders after checking each file against the manifest digest (a mismatch stops `init`), so they count as DOCUMENT, SCREENSHOT, SAMPLE_DATA and OUTPUT_SAMPLE evidence; a package unpacked by hand is not lifted. Keep your own files outside the package folder:

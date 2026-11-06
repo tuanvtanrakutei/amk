@@ -8,7 +8,7 @@ The goal is to create an evidence-backed investigation workspace without alterin
 
 Confirm all of the following:
 
-- `ak` version 2.7.0 or later is installed in Codex.
+- `ak` version 2.10.0 or later is installed in Codex or Claude Code. (A workspace made before 2.10.0 is read unchanged; `ak.py migrate-workspace` moves it.)
 - The application workspace already exists and may contain documents or exported code.
 - You have a copyable Access database file. Never provide the production/original MDB for extraction.
 - You know whether the app is local-only or has linked tables. If unknown, record it as an open question.
@@ -38,7 +38,7 @@ py -3.11 plugins\ak\scripts\ak.py init `
   --adopt-existing
 ```
 
-Adoption preserves existing files. It creates only missing kit-owned locations, including `sources/`, `extracted/`, `evidence/`, `outputs/`, `runs/`, `manifest.yaml`, `.investigationignore`, and `.gitignore`.
+Adoption preserves existing files. It creates only missing kit-owned locations: `input/` (everything you supply), `output/` (everything you read), `.ak/` (kit state, never opened by hand), `manifest.yaml`, `.investigationignore`, and `.gitignore`. The folder name must equal the app id. If `manifest.yaml` already exists, `init` refuses; run `preflight` instead.
 
 Stop and review the resulting file tree before continuing.
 
@@ -47,10 +47,10 @@ Stop and review the resulting file tree before continuing.
 Copy, do not move, the MDB into the adopted workspace:
 
 ```text
-<APP_ROOT>/sources/access/<database-copy>.mdb
+<APP_ROOT>/input/access/<database-copy>.mdb
 ```
 
-Keep authorized VBA exports in `sources/vba/` and business documents in `sources/documents/` where practical. Split Access applications may instead keep exports under database-specific paths such as `sources/A05_FRONTEND/vba/` and `sources/A05_DATA/vba/`; declare every such path in `sources.vba_exports`. Existing project documentation may remain in its current folder if the manifest records its role and source path.
+Keep authorized VBA exports in `input/vba/` and business documents in `input/documents/` (`input/README.md` lists every folder). A split Access application keeps one export package per database in its own folder, such as `input/A99_FRONTEND/` and `input/A99_DATA/`, each with its `import-source-manifest.yaml`. Existing project documentation may remain in its current folder if the manifest records its role and source path.
 
 Never commit Access databases, credentials, customer documents, raw extraction sessions, or agent run state. The generated ignore files are designed for this policy.
 
@@ -60,7 +60,7 @@ Ask the agent to update and review the manifest:
 
 ```text
 Use $ak to configure <APP_ID> for a local-only, <BITNESS> Microsoft Access MDB application.
-The copied database is at sources/access/<database-copy>.mdb.
+The copied database is at input/access/<database-copy>.mdb.
 SQL Server is not applicable for this app.
 Keep the existing documents as authorized business-document sources.
 Do not extract or analyze yet.
@@ -110,7 +110,7 @@ $ak derive --app-root <APP_ROOT>
 ```
 
 It reads the bundle and the extracted definition text and writes
-`extracted/derived-extraction.json`: query-to-table edges matched against the
+`.ak/extracted/derived-extraction.json`: query-to-table edges matched against the
 bundle's own table list, each screen's record source and bound fields,
 screen-to-screen open calls, and the ProgID of every embedded control. It also
 distils form and report definitions into those facts, so a definition contributes

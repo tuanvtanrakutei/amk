@@ -81,24 +81,19 @@ $ak next MYAPP
 `$ak next` keeps running the next step until something needs you, then tells you in one line
 what it needs. Say `$ak next MYAPP` (or just "continue MYAPP") again after answering.
 
-> **On macOS or Linux?** Only the Access export needs Windows. Ask whoever has Windows and
-> Access to run `ExportAccessObjects.bas` once, then
-> `python scripts/ak.py import-sources --source <EXPORT_FOLDER> --producer-id ExportAccessObjects.bas --producer-version <VERSION> --logical-id-prefix <APP_ID> --source-database <THE_MDB> --zip <APP_ID>-export.zip`.
-> You run `$ak init MYAPP --source <APP_ID>-export.zip` on your machine; the package is verified
-> against its manifest. It has no database to compare with and no declared relationships; see
-> [what an export does not carry](plugins/ak/references/access-extraction-guide.md#what-an-export-package-does-not-carry-compared-with-a-live-extraction).
-
 > Have a live `.mdb` / `.accdb` instead of exports? Use `$ak init MYAPP` without `--source`;
 > `$ak next` will ask for the `access_snapshot_extract` authorization before it touches it.
-> It never opens the original file — only a hash-verified disposable copy (Windows with
+> It never opens the original file, only a hash-verified disposable copy (Windows with
 > Microsoft Access or the ACE engine).
 
-> **Which operating system?** Only reading a live Access database needs Windows. Everything
-> else (investigating exported sources, the modernize pipeline, owner review, the dev stack) runs
-> on Windows, macOS and Linux, with Python 3.10 or later and Docker for the dev stack. On macOS or
-> Linux use `python3 -m venv .venv && source .venv/bin/activate`, then the `pip install` above.
-> A Windows colleague exports the sources once (`$ak init` without `--source`); everyone else
-> starts from that export with `--source`.
+> **On macOS or Linux, or without Access?** Only reading a live Access database needs Windows
+> (`extract_access.ps1`, the `capture_*` scripts, and `ExportAccessObjects.bas` run inside
+> Access). Everything else runs on Windows, macOS and Linux with Python 3.10 or later; use
+> `python3 -m venv .venv && source .venv/bin/activate`, then the `pip install` above. Ask whoever
+> has Access to export once and send you a zip, then `$ak init MYAPP --source MYAPP-export.zip`;
+> or point `init --adopt-existing` at an `input/` folder you prepared. The zip is verified against
+> its manifest; the folder is not. Formats, commands, what an export lacks and what was and was
+> not verified on macOS or Linux: **[docs/OWNER_GUIDE.md](docs/OWNER_GUIDE.md)**.
 
 **4. When the investigation is published, modernize:**
 
@@ -145,6 +140,7 @@ offer to run the missing step — when its input is not there yet.
 | :--- | :--- | :--- |
 | `/ak:screen-status` | "where do we stand" | Every screen, its status, and the **next command to paste**. Writes nothing. |
 | `/ak:review-queue` | "what is waiting on me" | One page of what waits on a person, highest risk first, each row with the command that records the answer. Decides nothing. |
+| `/ak:owner-review` | "what do I need to decide" | Refreshes the decision queue, writes an ADR for every decision that shapes more than one screen, and puts everything waiting on a person on one page of cards. Decides nothing. |
 | `/ak:dev-stack` | "start the dev stack", "is the backend up" | Backend, frontend and a local database up, migrated and checked; `status` and `down` too |
 | `/ak:modernize-screen` | "implement screen X", "continue screen X", "implement the next screen" | The full pipeline for one screen, or several in parallel |
 | `/ak:plan-screen` | "just plan screen X" | Stages 1–2: scope and screen plan, no code |
@@ -172,9 +168,9 @@ Order for one app: `init` → `assess` → `acquire` → `derive` → `documents
 | Command | Action |
 | :--- | :--- |
 | `$ak next <APP_ID>` | Run the next unfinished step, and keep going until a person is needed. |
-| `$ak init <APP_ID> [--source <PATH>]` | Scaffold the app workspace. With `--source` (folder or .zip), discover the artifacts into `manifest.yaml`. |
-| `$ak assess <APP_ID>` | Readiness, gaps, required approvals and host checks, before any phase. |
-| `$ak acquire <APP_ID>` | Plan and assemble the canonical bundle. |
+| `$ak init <APP_ID> [--source <PATH>]` | Scaffold the app workspace. With `--source` (folder or .zip), discover the artifacts into `manifest.yaml`; a package that carries `import-source-manifest.yaml` is unpacked into its own folder and verified. `--adopt-existing` scans an `input/` you already filled. |
+| `$ak assess <APP_ID>` | Readiness, gaps, required approvals and host checks, before any phase. (`preflight --app-root <PATH>` is the script behind the host checks.) |
+| `$ak acquire <APP_ID>` | Plan and assemble the canonical bundle. `acquire plan` says which phases the declared evidence reaches; `acquire run` assembles it. |
 | `$ak derive --app-root <PATH>` | Derive the relationships the bundle states literally. Once, before Phase 1. |
 | `$ak documents --app-root <PATH>` | Normalize XLSX/DOCX/PPTX/PDF into citable UTF-8. Required before Phase 5. |
 | `$ak phase <1-5> <APP_ID>` | Run one phase. |
@@ -191,11 +187,14 @@ Order for one app: `init` → `assess` → `acquire` → `derive` → `documents
 | `$ak meanings --app-root <PATH>` | Tables and columns still needing a business meaning. |
 | `$ak interviews --app-root <PATH>` | Where the Q&A register and its pages disagree. |
 | `$ak samples --app-root <PATH>` | Supplied samples against their import specification. |
+| `$ak report-output --app-root <PATH> --report <NAME> --authorize access_snapshot_extract` | Print one report of a copy as its preview shows it, with the rows it printed (Windows with Access). |
+| `$ak register` / `$ak qa-import` | Write a phase's findings into the evidence registers; write a Q&A register read through a connector. |
 | `$ak completeness --app-root <PATH>` | Whether every object's definition text arrived. |
 | `$ak references --app-root <PATH>` | Every source read, with its digest. |
 | `$ak citations` / `$ak conformance` | Fail on a citation to a missing evidence id; check a document carries what its phase contract promises. |
 | `$ak backfill-needs --app-root <PATH>` | Give open questions the block the decision queue reads. |
-| `$ak import-sources --source <DIR>` | Write the manifest an already-exported source tree needs. |
+| `$ak import-sources --source <DIR> --producer-id <ID> --producer-version <V> --logical-id-prefix <APP_ID> [--source-database <MDB>] [--zip <FILE>]` | Write the manifest (every file, its SHA-256 and class) an already-exported source tree needs; `--zip` also packs the folder and manifest into one file for another machine. |
+| `ak.py migrate-workspace --workspace <PATH> [--apply]` | Script only. Move a workspace laid out before 2.10.0 into `input/`, `output/` and `.ak/`; without `--apply` it prints the plan. |
 | `$ak clean --app-root <PATH>` | Report what a workspace no longer needs; remove it with `--delete`. |
 | `$ak render <APP_ID> [LANG]` | Final deliverables (EN, JA or VI), after QA passes. |
 | `$ak help` | This guide. |
@@ -219,6 +218,7 @@ Optional document readers for Phase 5, only when your agent has none of its own:
 
 ## More
 
+- On macOS or Linux, without Access: [docs/OWNER_GUIDE.md](docs/OWNER_GUIDE.md)
 - First investigation, step by step: [docs/first-access-mdb-investigation.md](docs/first-access-mdb-investigation.md)
 - The modernization pipeline in detail: [plugins/ak/modernize/README.md](plugins/ak/modernize/README.md)
 - [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md)

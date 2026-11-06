@@ -14,6 +14,14 @@ An owner on macOS or Linux can work the whole pipeline except reading a live Acc
 
 - CI runs the suite on macOS as well as Windows and Linux. The README and CONTRIBUTING say which steps need Windows and give the macOS/Linux setup.
 
+### Documentation
+
+- New `docs/OWNER_GUIDE.md` for an owner on macOS or Linux without Access: the two ways in (a zip from `import-sources --zip`, or an `input/` folder with `init --adopt-existing`, and what each verifies), the exact zip layout, what an export lacks, install lines, which steps need Windows, and what was and was not verified on macOS or Linux. The README links it from the quick start and drops its two overlapping OS notes.
+- README: `/ak:owner-review` in the skill table; `import-sources`, `init`, `acquire`, `report-output`, `register`, `qa-import` and `migrate-workspace` rows say what the code does today.
+- The modernize README counts twelve skills and lists `owner-review`, the agents, the three hooks and the main scripts, which it had stopped at four.
+- `first-access-mdb-investigation.md` uses the `input/` / `output/` / `.ak/` layout (it still described `sources/`, `extracted/`, `outputs/` and named a real application); `fact-derivation.md` gives the `.ak/extracted/` path.
+- `access-extraction-guide.md`, `input-preconditions.md` and `input.README.md` list every folder `import-sources` recognizes (`ui/`, `reports-out/`, `sql/`, `export-manifest.txt`), send `ui/controls.json` through the package instead of `screenshots/`, and drop an application's table counts and a backlog id from the extraction guide.
+
 ### Added
 
 - A verified export package now delivers samples, screenshots, documents and outbound samples as evidence. `init --source` copies the package's `documents/`, `screenshots/`, `samples/` and `report-samples/` into the matching `input/` folders after checking each file against the manifest digest (a mismatch or undeclared file stops `init`), so a package-only owner can supply SAMPLE_DATA, OUTPUT_SAMPLE, SCREENSHOT and DOCUMENT evidence. `report-samples/` is accepted as a package container (declared as `sample`); `reports-out/` keeps meaning the exporter's own report-output capture. No contract changes: evidence is still read from `input/`.
