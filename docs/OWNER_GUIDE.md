@@ -41,7 +41,17 @@ other pages say `python`. Through the agent you can say `$ak init A99 --source A
 
 ## Route A: a zip made on Windows (verified, recommended)
 
-**On Windows**, after `ExportAccessObjects "<folder>"` has run inside Access (steps:
+**On Windows with Access installed, one command** (the original `.mdb` is never opened: a verified
+copy is):
+
+```bash
+python plugins/ak/scripts/ak.py export-package --database <THE_MDB> --app-id A99   --authorize access_snapshot_extract
+```
+
+It writes `A99-export.zip` in the current folder and prints which Access tier ran and what the zip
+lacks. Without Access, or to add `ui/controls.json`, use the manual route below.
+
+**On Windows, manual route**, after `ExportAccessObjects "<folder>"` has run inside Access (steps:
 [access-extraction-guide.md](../plugins/ak/references/access-extraction-guide.md)):
 
 ```bash

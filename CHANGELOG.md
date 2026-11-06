@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `ak export-package --database <mdb> --app-id <id> --authorize access_snapshot_extract` (Windows) turns a database into the verified hand-over `.zip` in one step. It runs the existing extraction against a hash-verified disposable copy, packs the standard layout with the producer manifest and `source_database` recorded, and removes everything but the zip. It refuses without the authorization and off Windows, and reports which Access tier ran and what the zip lacks (no `ui/controls.json`, documents, screenshots or samples). Verified for real against a synthetic `.mdb` on Access 2003 (DAO and host tier), then `init --source` and `acquire run` gave a VALID bundle. The `investigate` skill gains the `export-package` word.
+
 ## [2.32.0] - 2026-11-06
 
 An owner on macOS or Linux can work the whole pipeline except reading a live Access database.
