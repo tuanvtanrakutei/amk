@@ -333,6 +333,23 @@ def test_legacy_pictures_are_linked_from_the_assets_folder_so_check_agrees(tmp_p
     assert orv.main(check) == 0
 
 
+def test_a_legacy_picture_mapped_to_a_state_sits_beside_it_and_check_agrees(tmp_path):
+    docs, ak = project(tmp_path)
+    shot = tmp_path / "input" / "legacy-form.png"
+    shot.parent.mkdir()
+    shot.write_bytes(b"png")
+    other = tmp_path / "input" / "legacy-other.png"
+    other.write_bytes(b"png")
+    check = ["check", "--docs", str(docs), "--screen", SCREEN, "--ak", str(ak), "--repo", str(docs.parent)]
+
+    assert write(docs, ak, "--legacy", f"loaded={shot}", str(other)) == 0
+    text = page_of(docs).read_text(encoding="utf-8")
+    assert "| State | Legacy | New |" in text
+    assert "| loaded | ![legacy](assets/legacy-form.png) | ![loaded](" in text
+    assert "- **Legacy, legacy-other**" in text and "legacy-form" not in text.split("| State | Legacy | New |")[0]
+    assert orv.main(check) == 0
+
+
 def test_a_superseded_decision_is_left_off_the_page(tmp_path):
     """D-1 stayed accepted beside D-9, which replaced it, and the page showed both (A142, gap 7)."""
     docs, ak = project(tmp_path)
@@ -400,3 +417,22 @@ def test_the_page_prints_its_facts_once_and_does_not_list_the_decisions_a_third_
 
     assert after == before and "ak:facts" not in after
     assert "### Decisions you accept with the screen" not in after
+
+
+def test_one_word_answers_every_line_and_the_older_words_still_read(tmp_path):
+    docs, ak = project(tmp_path)
+    record(docs, "D-ORDER")
+    record(docs, "D-ROWS")
+    (docs / "errata.json").write_text(json.dumps({"errata": [
+        {"id": "ERR-1", "screens": [KEY], "extraction_id": "D-SORT", "believed": "a", "measured": "b",
+         "evidence": ["evidence/order.json"], "state": "proposed"}]}), encoding="utf-8")
+    write(docs, ak)
+    text = page_of(docs).read_text(encoding="utf-8")
+    assert "Every line: `accept`" in text and "`ok`, or" not in text
+    answer(docs, **{"D-ORDER": "accept", "D-ROWS": "ok", "ERR-1": "reject", "FINAL": "change: drop the unit column"})
+    assert orv.main(["read", "--docs", str(docs), "--screen", SCREEN, "--by", "Pat Owner", "--date", "2026-11-02"]) == 0
+    entries = {e["id"]: e for e in adr.load_register(docs)}
+    assert entries["D-ORDER"]["state"] == "accepted" and entries["D-ROWS"]["state"] == "accepted"
+    assert json.loads((docs / "errata.json").read_text(encoding="utf-8"))["errata"][0]["state"] == "rejected"
+    rec = json.loads((docs / "screens" / KEY / "owner-review.json").read_text(encoding="utf-8"))
+    assert rec["final"] == "changes: drop the unit column"

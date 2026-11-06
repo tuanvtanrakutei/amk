@@ -363,6 +363,8 @@ LIST_MARKER = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z`(\"'*])")
 # Lowercase `may` only: `May 2025` is a month. These are the modals SimpleEnglish bans
 # because a reader cannot tell whether the system does the thing.
+# Technical-writing rule 8: state the fact, not its importance.
+FILLER = re.compile(r"\b(?:crucial|robust|seamless(?:ly)?|comprehensive(?:ly)?|it is worth noting|in order to)\b", re.IGNORECASE)
 HEDGE = re.compile(r"\b(?:[Ss]hould|may|[Mm]ight|[Ww]ould)\b")
 
 PROSE_WORDS_PER_DIAGRAM = 300
@@ -532,6 +534,46 @@ def unlinked_evidence(text: str) -> tuple[list[str], list[str], int]:
     return unlinked, broken, working
 
 
+PARITY_ID = re.compile(r"\b(?:[A-Z][A-Z0-9]*-P[1-6]-[A-Z][A-Z0-9_]*-\d{3,}|(?:BR|WF|F|RA|RD|RW|RS|AS|DISC|OB)-\d+|Q\d+)\b")
+
+
+def structure_of(text: str) -> tuple[int, int, set[str]]:
+    """Headings, table rows and the ids cited, outside code fences."""
+    body = FENCED.sub("", text)
+    lines = body.splitlines()
+    headings = sum(1 for line in lines if re.match(r"#{1,6}\s", line))
+    rows = sum(1 for line in lines if line.lstrip().startswith("|"))
+    return headings, rows, set(PARITY_ID.findall(body))
+
+
+def translation_parity(text: str, path: Path | None) -> dict[str, Any]:
+    """A VI or JA document keeps the structure of its EN document: same headings, table rows and ids.
+
+    The readability rules are measured on EN only, so a translation that dropped a section, a row or
+    an id, or never declared its reader, passed. Only a sibling `_EN` document can be compared."""
+    check = {"check": "translation_parity", "group": "readability"}
+    if path is None:
+        return {**check, "status": "SKIP", "detail": "no path"}
+    sibling = path.with_name(LANGUAGE_SUFFIX.sub(lambda m: m.group(0).replace(m.group(1), "EN"), path.name))
+    if sibling == path or not sibling.is_file():
+        return {**check, "status": "SKIP", "detail": "no EN document beside it to compare with"}
+    en_heads, en_rows, en_ids = structure_of(read(sibling))
+    heads, rows, ids = structure_of(text)
+    problems: list[str] = []
+    if heads != en_heads:
+        problems.append(f"{heads} heading(s) against {en_heads} in EN")
+    if rows != en_rows:
+        problems.append(f"{rows} table row(s) against {en_rows} in EN")
+    if en_ids - ids:
+        problems.append(f"{len(en_ids - ids)} id(s) in EN missing here, first: {sorted(en_ids - ids)[:3]}")
+    if ids - en_ids:
+        problems.append(f"{len(ids - en_ids)} id(s) not in EN, first: {sorted(ids - en_ids)[:3]}")
+    if audience_of(text) is None and audience_of(read(sibling)) is not None:
+        problems.append("no `Audience:` line, though the EN document has one")
+    return {**check, "status": "WARN" if problems else "PASS",
+            "detail": "; ".join(problems) if problems else f"{heads} heading(s), {rows} table row(s), {len(ids)} id(s) as in EN"}
+
+
 def readability_checks(phase: int, text: str, path: Path | None = None) -> list[dict[str, Any]]:
     def result(name: str, warn: bool, detail: str) -> dict[str, Any]:
         return {"check": name, "group": "readability",
@@ -539,7 +581,8 @@ def readability_checks(phase: int, text: str, path: Path | None = None) -> list[
 
     if document_language(path) != "EN":
         return [{"check": "readability", "group": "readability", "status": "SKIP",
-                 "detail": "measured on the EN document only"}]
+                 "detail": "measured on the EN document only"},
+                translation_parity(text, path)]
 
     results: list[dict[str, Any]] = []
     dense: list[str] = []
@@ -570,6 +613,19 @@ def readability_checks(phase: int, text: str, path: Path | None = None) -> list[
         "hedges", bool(hedges),
         f"{len(hedges)} hedge(s) about the system; state the fact or give it a UK- "
         f"identifier: {examples}" if hedges else "none",
+    ))
+
+    filler = [m.group(0).lower() for s in sentences for m in FILLER.finditer(s)]
+    results.append(result(
+        "filler_words", bool(filler),
+        f"{len(filler)} word(s) that state importance, not a fact ({sorted(set(filler))[:4]}); delete them"
+        if filler else "none",
+    ))
+    dashes = [s[:90] for s in sentences if " — " in s or " -- " in s]
+    results.append(result(
+        "dash_joins", bool(dashes),
+        f"{len(dashes)} sentence(s) join two ideas with a dash; write two sentences or name the relation: {dashes[:2]}"
+        if dashes else "none",
     ))
 
     # A110 - the person layer.

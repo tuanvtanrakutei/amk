@@ -12,7 +12,9 @@ diagram rules are this kit's own, calibrated on the reference set.
 `validate_phase_conformance.py` reports the measurable part as the `readability` group,
 on the EN document of each phase. That group warns and never fails a run, because the
 reference set is the calibration and it does not pass every rule. Treat a warning as a
-question to answer, not a defect to hide.
+question to answer, not a defect to hide. A VI or JA document is not measured for prose; it is
+compared with the EN document beside it (`translation_parity`): same headings, table rows and
+ids, and the same `Audience:` line.
 
 ## 0. Know which layer you write in
 
@@ -144,7 +146,7 @@ revise prose.
 2. Read the three longest sentences in each section. If one has more than 25 words,
    split it.
 3. Search for `should`, `may`, `might`, `would`, and `—`. Replace each hedge with a fact
-   or a `UK-` identifier.
+   or a `UK-` identifier. The gate also warns on `filler_words` (rule 8) and `dash_joins` (rule 12).
 4. For each section that has more than 300 words of prose for each diagram, find the
    paragraph that describes a shape, and draw it.
 5. Answer the layer warnings. `audience_declared`: add the `Audience: person` line.

@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- `$ak changes` writes `{APP}_Changes.md`, the change digest: one row per phase-document claim that was added, changed or removed since a person last accepted the documents (`--accept` records the current state), with the item codes and evidence ids it rests on. People review that page instead of rereading 500 to 850 lines.
+- `translation_parity` (conformance, WARN): a VI or JA phase document is compared with the EN one beside it for headings, table rows, ids and the `Audience:` line.
+- The three catalogues and the references page declare `Audience: record`.
+- Owner review: `write --legacy STATE=PNG` pairs a legacy screenshot with a state of the new screen, and section 3 shows them side by side in one table; the pairing is kept in the screen's assets folder, so `check` agrees. Unpaired screenshots keep their own list, labelled by file name.
+- A catalogue with open cells says at the top how many still read `_needs DOCUMENT_` or `_needs INTERVIEW_`, and points to `$ak meanings`.
+- Conformance warns (`filler_words`, `dash_joins`) on the words the writing guide's rule 8 bans and on a dash that joins two ideas (rule 12).
+- An owner answers every line of the owner review page with `accept` or `change: <text>` (an erratum may be `reject`); `ok`, `agree`, `disagree` and `changes:` still read.
+
 ### Fixed
 
 - The owner review page printed its Facts section (section 5) a second time after the answer block, because `screen_record.py --only accept --write` added its own copy; it now skips a page that already has section 5. Section 5 no longer repeats the "Decisions you accept with the screen" table, and section 4 says it lists the `difference` rows of section 2.

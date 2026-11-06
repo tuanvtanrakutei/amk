@@ -65,6 +65,10 @@ def page(root: Path) -> str:
     return (root / "output" / "T01_References.md").read_text(encoding="utf-8")
 
 
+def test_the_page_says_who_reads_it(workspace: Path) -> None:
+    assert "Audience: record" in page(workspace).split("## ", 1)[0]
+
+
 def test_every_supplied_file_appears(workspace: Path) -> None:
     text = page(workspace)
     for name in ("function-list.xlsx", "unread.docx", "menu.png", "app.mdb",
