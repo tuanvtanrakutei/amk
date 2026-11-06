@@ -96,6 +96,24 @@ classified by their containing directory (`forms/`, `reports/`, `macros/`, `vba/
 that cannot be classified is refused rather than mislabelled, unless
 `--allow-unclassified` is passed.
 
+`--zip <FILE>` additionally writes the files and the manifest as one zip, the single
+file to give an owner on another machine, with forward-slash member names and fixed
+timestamps so the same export gives the same bytes on every operating system.
+
+**Receiving a package.** `ak.py init --source <PACKAGE>` accepts such a zip, or a
+folder holding the manifest. It is unpacked into its own folder under `input/` and
+declared in `manifest.yaml` as one artifact (`kind: source_export`,
+`format: directory`), so the adapter verifies it against the manifest. A zip or folder
+without `import-source-manifest.yaml` is read as loose files under `input/` and
+nothing verifies it; the folder names also differ there (`input/` uses `vba/`, `sql/`,
+`documents/`, `screenshots/`, `samples/`, `report-samples/`, `interviews/`; a package
+uses `forms/`, `reports/`, `macros/`, `vba/`, `modules/`, `queries/`, `schema/`,
+`documents/`, `screenshots/`, `samples/`). A package carries no `.mdb`, so drift
+detection has nothing to compare with, and it has no relationship inventory unless the
+producer wrote `schema/relations.json`. Two or more packages are a split application: `init` marks each `role: unknown` and the owner sets `frontend` and `backend` in `manifest.yaml`. A manifest at the root of `input/` itself is refused with the fix (move the package into its own folder), since `input/` also holds files the manifest does not declare. Keep your own files outside the package folder:
+an extra member fails the artifact with `UNDECLARED_PACKAGE_MEMBER`. See
+`references/access-extraction-guide.md` for the whole route.
+
 When VBA or SQL is absent, the affected phases still run but must mark the
 missing coverage as an assumption or open question rather than guessing.
 
