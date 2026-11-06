@@ -21,7 +21,7 @@ part of this per-app sequence — most users only ever need them once, if at all
 
 | User input | Required action |
 |---|---|
-| `$ak init <APP_ID> [--source <PATH>]` | Scaffold or adopt an app workspace. If `--source` is provided (folder or .zip), automatically copy/extract sources and auto-generate `manifest.yaml`. For non-empty workspaces without `--source`, require `--adopt-existing`. |
+| `$ak init <APP_ID> [--source <PATH>]` | Scaffold or adopt an app workspace in `<cwd>/<APP_ID>`; the English name defaults to the app id (`--root` and `--name-en` override, the command prints the defaults it used) - do not ask the person for them. If `--source` is provided (folder or .zip), automatically copy/extract sources and auto-generate `manifest.yaml`. For non-empty workspaces without `--source`, require `--adopt-existing`. |
 | `$ak assess <APP_ID>` | Resolve or propose the project classification, inspect authorized artifacts/staging, report bundle and phase readiness, gaps, required approvals, and recommended optional evidence without analyzing a phase. Also reports the two required Python packages (`PyYAML`, `jsonschema`) and fails when either is missing — installing this plugin does not install them. |
 | `$ak acquire <APP_ID>` | Automatically plan and run acquisition to create a canonical bundle for analysis. For imported sources (exported VBA/SQL or zip packages), no Access runtime is required. For managed Access MDB files, requires host Access/ACE runtime and explicit `access_snapshot_extract` authorization. |
 | `$ak next <APP_ID>` | The default when the user only names the app ("continue A99", "what now for A99"). Run `$ak status <APP_ID>`, find the first step of the typical flow above that has not closed, and run it; repeat until a step needs a person — an authorization (`access_snapshot_extract`), a missing source the `phase requirements` report lists, a QA checkpoint, or the decision agenda `$ak decisions` prints. Stop there, and say in one line what was run and the one thing the person has to decide or supply. When `assess` reports `PyYAML` or `jsonschema` missing, offer to run `pip install -r <package root>/requirements.txt` and continue on `ok`. |
@@ -246,7 +246,7 @@ location, a class).
   a mode to choose: declare every source that exists and let the report say what is
   still missing.
 - Proceeding without a capability requires `--waive <capability> --reason "<why>"`. The
-  waiver is recorded in the report so the phase document can state what was not proven.
+  waiver is recorded in the report with who answers for it (`--by <name>`, default `git config user.name`) so the phase document can state what was not proven.
   `boundary_authority_resolved` is deliberately not waivable: an unresolved boundary
   makes every later finding provisional.
 

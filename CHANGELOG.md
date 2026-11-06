@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased]
+
+Five command-line steps an owner used to type or work around are now inferred or enforced.
+
+### Changed
+
+- `ak.py init` no longer needs `--root` or `--name-en`. The workspace is `<current directory>/<APP_ID>` and the English name is the app id; the command prints the defaults it used. Every earlier invocation behaves as before.
+- `ak.py import-sources` reads the producer and its version from the `exporter_version=` line of the export's `export-manifest.txt`, takes the logical-id prefix from the source folder's name, and a bare `--zip` writes `<prefix>-export.zip` beside the folder. A source with no such line fails naming `--producer-id` or `--producer-version`. Explicit flags win.
+- `phase requirements --waive` records who answers for the waiver: `--by <name>`, default `git config user.name`, then the OS user. The report's `waived` entries gain a `by` field.
+- `preflight` prints the two commands that create a workspace-local virtual environment when the interpreter refuses `pip install` (PEP 668, `EXTERNALLY-MANAGED`); it installs nothing.
+
+### Fixed
+
+- `owner-review` shipped without `agents/openai.yaml`. `validate_structure.py` now requires one for every skill.
+
 ## [2.32.0] - 2026-11-06
 
 An owner on macOS or Linux can work the whole pipeline except reading a live Access database.

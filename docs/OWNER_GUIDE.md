@@ -45,9 +45,8 @@ other pages say `python`. Through the agent you can say `$ak init A99 --source A
 [access-extraction-guide.md](../plugins/ak/references/access-extraction-guide.md)):
 
 ```bash
-python plugins/ak/scripts/ak.py import-sources --source <EXPORT_FOLDER> \
-  --producer-id ExportAccessObjects.bas --producer-version <DATE_OR_VERSION_OF_THE_BAS> \
-  --logical-id-prefix A99 --source-database <THE_MDB> --zip A99-export.zip
+python plugins/ak/scripts/ak.py import-sources --source <EXPORT_FOLDER_NAMED_A99> \
+  --source-database <THE_MDB> --zip
 ```
 
 This writes `import-source-manifest.yaml`, which lists every file with its SHA-256 and its class,
@@ -81,7 +80,7 @@ A file in any other folder stops `import-sources`; move it, or accept it with `-
 **On your machine:**
 
 ```bash
-python3 plugins/ak/scripts/ak.py init --root ~/work --app-id A99 --name-en "Order Support" --source A99-export.zip
+python3 plugins/ak/scripts/ak.py init --app-id A99 --source A99-export.zip
 python3 plugins/ak/scripts/ak.py preflight --app-root ~/work/A99
 python3 plugins/ak/scripts/ak.py acquire plan ~/work/A99
 python3 plugins/ak/scripts/ak.py acquire run ~/work/A99
