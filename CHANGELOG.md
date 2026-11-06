@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased]
+
+Documentation and skill wording only; no script, schema or contract changed. The owner works through skill commands and the agent runs the scripts.
+
+### Documentation
+
+- `docs/OWNER_GUIDE.md` is rewritten around what the owner says: one table of steps with the Claude Code form (`/ak:investigate ...`, `/ak:<skill>`), the Codex form (`$ak ...`) and the plain sentence, a table of what each stop asks and how to answer it, a one-time setup box, and a section for the Windows colleague. Shell lines, the zip layout and the manifest details moved to a reference section at the end. The README quick start shows the same two forms and `/ak:owner-review` before the bootstrap.
+- `agent-compatibility.md` says how each agent names a skill, counts thirteen skills, and notes that `owner-review` has no `agents/openai.yaml`. `$ak <word>` is matched from the `investigate` description, not a registered name.
+- `access-extraction-guide.md`: the stale-links table is whole again (a row had slipped below a paragraph) and no longer quotes one application's counts; the package sections lead with the skill request. `input-preconditions.md`: the waiver command had a literal `\n` in it, the split-application roles are set by the agent, and `phase requirements` is described as naming the missing part. `modernize/README.md` stops telling the reader that `PROJECT_CONFIG.md` is authored by hand and points at `next`, not `run`.
+
+### Changed
+
+- `investigate` skill: states the three spellings of one request, says to fill in what the user left out (workspace folder, English name, exporter id and version from `export-manifest.txt`, zip name) and ask only for the source database; asks the user once for `role:` of a split application and writes it itself; runs the four refresh commands when files are added; records the Phase 4 waiver only when the user says the files no longer exist; ends the investigation by naming `/ak:owner-review`. The description now matches the owner and Windows-colleague requests. The stale `sources/` path is `input/`.
+- `modernize-screen` skill offers to run `bootstrap-project` when the project has no `PROJECT_CONFIG.md` instead of asking for a path, and its description says an application id belongs to `investigate`. `bootstrap-project` lists `/ak:bootstrap-project` among its examples.
+
 ## [2.32.0] - 2026-11-06
 
 An owner on macOS or Linux can work the whole pipeline except reading a live Access database.
