@@ -8,6 +8,7 @@ An owner on macOS or Linux can work the whole pipeline except reading a live Acc
 
 - The hooks started `python`, which a macOS or Linux machine often does not have, so the session summary and the Stop check silently never ran. They start `python3` when it works and `python` otherwise.
 - `preflight.py` on a machine that is not Windows reports `runtime_status: NOT_APPLICABLE` and tells the owner to use an export from a Windows host, instead of asking for a smoke test that cannot pass there.
+- `acquire plan` no longer says an export package cannot reach Phase 1. A package carrying `schema/tables.json`, which `ExportAccessObjects.bas` writes, now lists `access_schema_inventory`, `field_inventory` and `key_index_inventory` as content-dependent, so the `if_content_present` outlook shows what acquisition really yields (the adapter already routed those inventories out of the file). `acquisition-modes.md` said the opposite and is corrected. `guaranteed` is unchanged: none of them is promised from a manifest.
 
 ### Changed
 
