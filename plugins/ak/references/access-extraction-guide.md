@@ -106,7 +106,7 @@ A split application arrives as two packages. `init` then marks both `role: unkno
 
 If you unpack a package by hand, put it in a folder of its own under `input/`. A manifest at the root of `input/` itself stops `init` with the fix, because the folders you add beside the package would not be declared by it.
 
-Add the rest of the evidence beside the package: documents under `input/documents/`, screen captures under `input/screenshots/`, and so on (`input/README.md` lists them). Adding files inside the unpacked package folder makes acquisition fail on purpose; keep your own files outside it.
+A package that carries `documents/`, `screenshots/`, `samples/` or `report-samples/` (outbound samples) delivers them as evidence: `init` copies each into the matching `input/` folder after checking its digest against the manifest, and refuses the package if one differs. Put such files in the export folder before running the manifest command. A package unpacked by hand is not lifted, so add those files under `input/` yourself. Add the rest of the evidence beside the package: documents under `input/documents/`, screen captures under `input/screenshots/`, and so on (`input/README.md` lists them). Adding files inside the unpacked package folder makes acquisition fail on purpose; keep your own files outside it.
 
 ### What an export package does not carry, compared with a live extraction
 
