@@ -129,7 +129,7 @@ def test_title_and_footer(repo: Path, tmp_path: Path) -> None:
     text = out.read_text(encoding="utf-8")
     assert f"<title>{SCREEN} — UI sign-off</title>" in text
     footer = text[text.index("<footer>"):]
-    assert "accepted" in footer and "numbered list" in footer
+    assert "FINAL" in footer and "owner review page" in footer
 
 
 def test_references_are_embedded_or_linked(repo: Path, tmp_path: Path) -> None:

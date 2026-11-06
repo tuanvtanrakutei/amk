@@ -249,8 +249,13 @@ def build(docs: Path, screen: str, ak: Path | None, repo: Path | None, legacy: l
              *decision_rows(register), "",
              "## 3. The look", "", *look_lines(docs, key, evidence, repo, page, assets), "",
              "## 4. Differences from the legacy", ""]
-    body += decision_rows(differences) if differences else ["None recorded."]
+    body += (["These are the rows of section 2 whose kind is `difference`; answer them there.", ""] + decision_rows(differences)
+             if differences else ["None recorded."])
     acceptance = [l for l in sr.block_acceptance(facts) if not l.startswith("- **Recommendation**")]
+    if "### Decisions you accept with the screen" in acceptance:  # section 2 lists them: do not print them again
+        acceptance = acceptance[:acceptance.index("### Decisions you accept with the screen")]
+        while acceptance and not acceptance[-1].strip():
+            acceptance.pop()
     body += ["", "## 5. Facts", "", *acceptance, "", "## 6. What this screen corrected in the extraction", ""]
     if errata:
         body += sr.table(["Id", "Extraction id", "Believed", "Measured", "Evidence", "State"],

@@ -385,3 +385,18 @@ def test_reading_a_changed_decision_prints_the_lines_that_restate_it(tmp_path, c
     assert orv.main(["read", "--docs", str(docs), "--screen", SCREEN, "--by", "Pat Owner"]) == 0
     out = capsys.readouterr().out
     assert "D-2: changed; 1 line(s) name it" in out and f"screens/{KEY}/contract.md:2: The unit column stays (D-2)." in out
+
+
+def test_the_page_prints_its_facts_once_and_does_not_list_the_decisions_a_third_time(tmp_path):
+    """The owner read section 5 twice, once after the answer block; sections 2 and 5 listed the same decisions."""
+    import screen_record as sr  # noqa: PLC0415
+    docs, ak = project(tmp_path)
+    record(docs, "D-ORDER")
+    write(docs, ak)
+    before = page_of(docs).read_text(encoding="utf-8")
+
+    sr.main(["--docs", str(docs), "--screen", SCREEN, "--only", "accept", "--write", "--ak", str(ak), "--repo", str(docs.parent)])
+    after = page_of(docs).read_text(encoding="utf-8")
+
+    assert after == before and "ak:facts" not in after
+    assert "### Decisions you accept with the screen" not in after
