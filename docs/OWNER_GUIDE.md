@@ -46,7 +46,7 @@ Every stop ends in one line saying what to supply. Say `next A99` again after an
 ## You hold a folder, not a zip
 
 If you already have exported text (VBA, SQL, documents), put it under `A99/input/` (`vba/`, `sql/`,
-`documents/`, `screenshots/`, `samples/`, `report-samples/`) and say
+`documents/`, `screenshots/`, `samples/`, `report-samples/`, `interviews/`) and say
 `/ak:investigate init A99 --adopt-existing` ("adopt the folder `A99` as a workspace"). The agent
 writes `manifest.yaml` itself. This route has **no digest check and no stale-export detection**:
 nothing notices a missing or edited file. To get that, keep the export and its
@@ -69,7 +69,8 @@ The export is the only part that needs Windows and Access. Send them this sectio
    (`/ak:investigate export-package --database D:\data\A99.mdb --app-id A99` in Claude Code,
    `$ak export-package ...` in Codex). The agent asks you to authorize `access_snapshot_extract`; the
    original database is never opened, a verified copy is. It writes `A99-export.zip`, says which Access
-   tier ran and what the zip lacks. Put business documents, screenshots and sample files in a folder
+   tier ran and what the zip lacks. Put business documents, screenshots, sample files and interview
+   records (`interviews/`) in a folder
    first and add it with `--extras <folder>`. The zip lacks `ui/controls.json`, row counts, startup
    options and references; if you need those, use the manual route in step 3.
 3. **Manual route, only when step 2 cannot run.** Export from inside Access: ask the agent "how do I
@@ -83,8 +84,9 @@ The export is the only part that needs Windows and Access. Send them this sectio
    (`/ak:investigate import-sources ...`, `$ak import-sources ...`). The agent fills in the exporter name
    and its version from `export-manifest.txt`. Keep the database path: it is the only way to notice
    later that the export went stale.
-4. **Send the zip.** It holds the application's object text: treat it as the database itself, never
-   commit it or put it in a shared repository. A split application is one zip per `.mdb`.
+4. **Send the zip.** It holds the application's object text, and any interview records you added
+   (which can hold personal remarks): treat it as the database itself, never commit it or put it in
+   a shared repository. A split application is one zip per `.mdb`.
 
 ## What was checked
 
@@ -118,11 +120,12 @@ ui/controls.json                   control inventory (visible, attached label)
 export-manifest.txt                counts, exporter version, skipped objects
 documents/  screenshots/           optional: business documents, screen captures
 samples/  report-samples/          optional: sample input files, sample output files
+interviews/                        optional: recorded answers from a named person, with the date
 ```
 
 `init` checks each file against the manifest (an undeclared file, a hash mismatch or a destination
 already holding different content stops it before anything is copied), unpacks the package into
-`input/A99-export/`, and copies `documents/`, `screenshots/`, `samples/` and `report-samples/` into
+`input/A99-export/`, and copies `documents/`, `screenshots/`, `samples/`, `report-samples/` and `interviews/` into
 the matching `input/` folders, where they count as evidence. Add your own files there, never inside
 the package folder: `acquire` fails on purpose on a package that gained a file (`HASH_MISMATCH`,
 `UNDECLARED_PACKAGE_MEMBER`). A package unzipped by hand is not lifted: use `init --source`. A file
