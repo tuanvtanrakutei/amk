@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.32.0] - 2026-11-06
 
 An owner on macOS or Linux can work the whole pipeline except reading a live Access database.
 
