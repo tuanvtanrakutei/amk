@@ -28,6 +28,7 @@ Five command-line steps an owner used to type or work around are now inferred or
 ### Added
 
 - `ak export-package --database <mdb> --app-id <id> --authorize access_snapshot_extract` (Windows) turns a database into the verified hand-over `.zip` in one step. It runs the existing extraction against a hash-verified disposable copy, packs the standard layout with the producer manifest and `source_database` recorded, and removes everything but the zip. It refuses without the authorization and off Windows, and reports which Access tier ran and what the zip lacks (no `ui/controls.json`, documents, screenshots or samples). Verified for real against a synthetic `.mdb` on Access 2003 (DAO and host tier), then `init --source` and `acquire run` gave a VALID bundle. The `investigate` skill gains the `export-package` word.
+- `modernize/scripts/handover.py`: the hand-over after Phase 5 without typing. It finds the modernize project beside the workspace (a `PROJECT_CONFIG.md` whose `SUBSYSTEM_CODE` is the app id, or `--repo` once, remembered in `.ak/modernize-project.json`), checks the `KIT_VERSION` floor, and runs `sync_extraction.py` into `AK_RUN_DIR`. Dry run unless `--apply`; never commits or edits the project's documents; refuses on two candidate projects, an older install, or a copied file a person edited; no project is a quiet no-op. The `investigate` skill's hand-over step calls it.
 
 
 ## [2.32.0] - 2026-11-06
