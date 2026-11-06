@@ -1,6 +1,6 @@
 ---
 name: modernize-screen
-description: "Run the end-to-end legacy Access modernization pipeline for one screen or several in parallel — computed scope, screen contract, backend coding, frontend coding, tests, review, and the owner review. Trigger when the user wants to implement, refresh, test, or review a screen of a legacy Access application being rebuilt as Django REST plus React. Examples: \"/ak:modernize-screen OrderInquiry\", \"continue screen X\", \"implement the next screen\", \"implement screen X\", \"refresh the pipeline for screen Y\", \"implement the frontend for screen Z\", \"review screen W\", \"implement X and Y in parallel\"."
+description: "Run the end-to-end legacy Access modernization pipeline for one screen or several in parallel — computed scope, screen contract, backend coding, frontend coding, tests, review, and the owner review. Trigger when the user wants to implement, refresh, test, or review a screen of a legacy Access application being rebuilt as Django REST plus React. Examples: \"/ak:modernize-screen OrderInquiry\", \"continue screen X\", \"implement the next screen\", \"implement screen X\", \"refresh the pipeline for screen Y\", \"implement the frontend for screen Z\", \"review screen W\", \"implement X and Y in parallel\". A screen is named by its registry name; an application id such as A99 means the five-phase investigation, which is the investigate skill."
 ---
 
 # Modernize One Screen
@@ -17,7 +17,7 @@ resolve from `PROJECT_CONFIG.md`.
 
 Before anything else, locate and read `PROJECT_CONFIG.md`. Every path, command, and convention you need is defined there, and none of it may be guessed.
 
-If you cannot find it, ask the user where it is. If a value you need is still an unfilled `{{...}}` placeholder, stop and ask the user to complete that row — do not substitute a plausible default. A wrong path silently writes files into the wrong place, and a wrong command silently reports a passing test suite that never ran.
+If the project has no `PROJECT_CONFIG.md` anywhere (it was never bootstrapped), do not ask for a path: say so and offer to run `bootstrap-project`, then continue with this request when it finishes. If one exists somewhere unexpected, ask where. If a value you need is still an unfilled `{{...}}` placeholder, stop and ask the user to complete that row — do not substitute a plausible default. A wrong path silently writes files into the wrong place, and a wrong command silently reports a passing test suite that never ran.
 
 ## Step 2 — Parse The Request
 

@@ -1,133 +1,147 @@
 # Owner guide: macOS or Linux, no Microsoft Access
 
-You own a legacy Access application, you have no Access, and your machine runs macOS or Linux.
-You can still run the whole investigation and the rebuild, **if someone with Windows and Access
-exports the application once**. This page says how the export gets to you and what you do with it.
+You own a legacy Access application, you have no Access, and your machine runs macOS or Linux. You
+can still run the investigation and the rebuild **if someone with Windows and Access exports the
+application once** and sends you one `.zip`. You then talk to your agent; the agent runs the
+commands, and you answer what it asks.
 
 Names below are invented: `A99` is the application id, `Order Support` its name.
 
-## What runs where
+## What you say
+
+Open your agent in the folder that should hold the workspace (for example `~/work`). Each step is
+one line. The plain sentence works in any agent; the first column is the form that skill is
+registered under.
+
+| # | Step | Claude Code | Codex | Or just say |
+| :-: | :--- | :--- | :--- | :--- |
+| 1 | Create the workspace from the zip | `/ak:investigate init A99 --source ~/Downloads/A99-export.zip` | `$ak init A99 --source ~/Downloads/A99-export.zip` | "start a workspace for A99 from this zip" |
+| 2 | Run until a person is needed | `/ak:investigate next A99` | `$ak next A99` | "continue A99" |
+| 3 | Answer the one thing it asks, then repeat 2 | | | see the table below |
+| 4 | Decide what the investigation left open | `/ak:owner-review` | the sentence in the last column | "what do I need to decide" |
+| 5 | Set up the rebuild repository, once | `/ak:bootstrap-project` | the sentence in the last column | "bootstrap a new project for A99" |
+| 6 | Build a screen, repeat per screen | `/ak:modernize-screen` | the sentence in the last column | "implement the next screen" |
+| any | Where do we stand / what waits on me | `/ak:screen-status`, `/ak:review-queue` | the sentence in the last column | "where do we stand", "what is waiting on me" |
+
+Step 2 is the whole investigation. It checks the host, plans and runs acquisition, derives the
+relationships, reads your documents and runs the five phases in order, and stops at the first thing
+only you can supply. It never touches a live Access database; here there is none.
+
+Skills are always named `/ak:<skill>` in Claude Code. In Codex, `$ak` starts the investigation
+skill (its default prompts use it) and the modernize skills trigger from the plain sentence. The
+Codex forms come from the plugin's own default prompts; they have not been run against a live Codex here.
+
+### What it asks, and what you answer
+
+| It stops because | You say |
+| :--- | :--- |
+| A phase has no evidence of a class it needs | give the files ("the documents are in `~/Downloads/a99-docs`"); the agent sorts them into `input/` and says where each went |
+| Phase 4 is BLOCKED: it needs a sample input file, a sample output file (PDF, Excel, CSV) and a traceability row naming a data target and an output | give the samples. If they no longer exist anywhere: "waive the Phase 4 trace, they are gone", which records the waiver with your reason |
+| The decision agenda: questions for the customer and defaults it proceeds on | `ok` to accept every default, or `3=preserve` to override one |
+| Two zips (a split application) and it asks which holds the forms and code | "A99-front is the frontend, A99-data is the backend"; the agent writes the roles into the manifest |
+| A Python package is missing | `ok` |
+
+Every stop ends in one line saying what to supply. Say `next A99` again after answering.
+
+## You hold a folder, not a zip
+
+If you already have exported text (VBA, SQL, documents), put it under `A99/input/` (`vba/`, `sql/`,
+`documents/`, `screenshots/`, `samples/`, `report-samples/`) and say
+`/ak:investigate init A99 --adopt-existing` ("adopt the folder `A99` as a workspace"). The agent
+writes `manifest.yaml` itself. This route has **no digest check and no stale-export detection**:
+nothing notices a missing or edited file. To get that, keep the export and its
+`import-source-manifest.yaml` together in a folder of its own under `input/`.
+
+## One-time setup
+
+| What | Do | Skill route |
+| :--- | :--- | :--- |
+| Install the plugin | Claude Code: `/plugin marketplace add tuanvtanrakutei/amk`, then `/plugin install ak@access-modernization-kit`. Codex: `codex plugin marketplace add tuanvtanrakutei/amk --sparse .agents/plugins --sparse plugins/ak`, then `codex plugin add ak@access-modernization-kit` | none (agent commands) |
+| Python 3.10 or later | Check `python3 --version` | none |
+| `PyYAML` and `jsonschema` | The first `next` finds them missing and offers to install: say `ok`. Where pip refuses (macOS and Debian mark the system Python as managed), run `python3 -m venv .venv && source .venv/bin/activate` once and start the agent from that shell | partly |
+
+## For the Windows colleague
+
+The export is the only part that needs Windows and Access. Send them this section.
+
+1. **Install the plugin and the two Python packages** as above (the packaging step needs them).
+2. **Export from inside Access.** Ask the agent: "how do I export A99 from Access". It prints the
+   steps with the real path of `ExportAccessObjects.bas` and the exact line to type; they are in
+   [access-extraction-guide.md](../plugins/ak/references/access-extraction-guide.md). In short: open
+   the database holding Shift, `Alt+F11`, import the `.bas`, run `ExportAccessObjects "<folder>"` in
+   the Immediate window. **No skill route**: Access does the export itself, so this stays by hand.
+   Add business documents, screenshots and sample files to the export folder now.
+3. **Pack it.** Say: "package the export in `D:\exports\A99-2026-11-06` as `A99-export.zip`, the
+   database is `D:\data\A99.mdb`" (`/ak:investigate import-sources ...` in Claude Code,
+   `$ak import-sources ...` in Codex). The agent fills in the exporter name, its version (from
+   `export-manifest.txt`) and the id, writes `import-source-manifest.yaml` and the zip. Keep the
+   database path: it is the only way to notice later that the export went stale.
+4. **Send the zip.** It holds the application's object text: treat it as the database itself, never
+   commit it or put it in a shared repository. A split application is one zip per `.mdb`.
+
+## What was checked
+
+On Linux in a container: `init` from a zip, `preflight`, `acquire plan` and `acquire run`. The
+Docker dev stack (`/ak:dev-stack`), the Playwright baselines and the modernize stages were **not**
+run on macOS or Linux; they are written to run there, but nobody has shown it.
+
+## Reference
+
+### What runs where
 
 | Step | Windows + Access | macOS / Linux |
 | :--- | :---: | :---: |
 | Run `ExportAccessObjects.bas` inside Access | yes | no |
-| Live extraction: `extract_access.ps1`, `acquire` on a `.mdb` / `.accdb` | yes | no |
-| The `capture_*` PowerShell scripts (`$ak design-view`, `runtime-view`, `report-output`, `mockup-data`) | yes | no |
-| `import-sources` (package the export), `init`, `preflight`, `acquire plan` / `run` on exported inputs | yes | **yes** |
+| Live extraction (`extract_access.ps1`, `acquire` on a `.mdb` / `.accdb`) and the `capture_*` scripts (`design-view`, `runtime-view`, `report-output`, `mockup-data`) | yes | no |
+| `import-sources`, `init`, `preflight`, `acquire plan` / `run` on exported inputs | yes | yes |
 | `derive`, `documents`, `phase`, `run`, `decisions`, `render`, the modernize skills | yes | yes |
 
-**What was checked.** The owner flow was verified on Linux in a container: `init` from a zip,
-`preflight`, `acquire plan` and `acquire run`. The Docker dev stack (`/ak:dev-stack`), the
-Playwright baselines and the modernize stages were **not** verified on macOS or Linux. They are
-written to run there, but nobody has shown it.
+### The zip
 
-## Install
-
-| Agent | Run |
-| :--- | :--- |
-| Claude Code | `/plugin marketplace add tuanvtanrakutei/amk` then `/plugin install ak@access-modernization-kit` |
-| Codex CLI | `codex plugin marketplace add tuanvtanrakutei/amk --sparse .agents/plugins --sparse plugins/ak` then `codex plugin add ak@access-modernization-kit` |
-
-The plugin install does not install Python packages. Python 3.10 or later is needed:
-
-```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install "PyYAML>=6.0.3,<7" "jsonschema>=4.26.0,<5"
-```
-
-Every command below is `python3 <kit>/plugins/ak/scripts/ak.py ...`; write it as `python3` where
-other pages say `python`. Through the agent you can say `$ak init A99 --source A99-export.zip` and
-`$ak next A99` instead and skip the paths. The hooks also start `python3` when it works.
-
-## Route A: a zip made on Windows (verified, recommended)
-
-**On Windows**, after `ExportAccessObjects "<folder>"` has run inside Access (steps:
-[access-extraction-guide.md](../plugins/ak/references/access-extraction-guide.md)):
-
-```bash
-python plugins/ak/scripts/ak.py import-sources --source <EXPORT_FOLDER> \
-  --producer-id ExportAccessObjects.bas --producer-version <DATE_OR_VERSION_OF_THE_BAS> \
-  --logical-id-prefix A99 --source-database <THE_MDB> --zip A99-export.zip
-```
-
-This writes `import-source-manifest.yaml`, which lists every file with its SHA-256 and its class,
-and packs the folder and the manifest into one zip. Pass `--source-database` while the `.mdb` is at
-hand: it is the only way to notice later that the export went stale. A split application is one zip
-per `.mdb`. The zip holds the application's object text: never commit it or share it widely.
-
-**Zip layout** (folders at the zip root, nothing nested under another folder):
+Folders at the zip root, nothing nested under another folder:
 
 ```text
-import-source-manifest.yaml        required
+import-source-manifest.yaml        required: every file, its SHA-256 and its class
 forms/  reports/  macros/          one .txt per object (SaveAsText)
 vba/  (or modules/)                standalone modules
-queries/                           one .sql per saved query
+queries/  sql/                     one .sql per saved query
 schema/tables.json                 tables, fields, indexes, linked tables
 schema/relations.json              optional: declared relationships
 ui/controls.json                   control inventory (visible, attached label)
-export-manifest.txt                counts and skipped objects
+export-manifest.txt                counts, exporter version, skipped objects
 documents/  screenshots/           optional: business documents, screen captures
-samples/  report-samples/          optional: sample input files, sample output files (PDF, Excel, CSV)
+samples/  report-samples/          optional: sample input files, sample output files
 ```
 
-The Windows colleague can put documents, screenshots and sample files in the zip. `init` checks each
-against the manifest (an undeclared file, a hash mismatch, or a destination already holding different
-content stops it before anything is copied) and copies them into `input/documents/`, `input/screenshots/`,
-`input/samples/` and `input/report-samples/`, where they count as evidence. You can add your own files
-there too. A package you unzip by hand into `input/` is not lifted: use `init --source`.
+`init` checks each file against the manifest (an undeclared file, a hash mismatch or a destination
+already holding different content stops it before anything is copied), unpacks the package into
+`input/A99-export/`, and copies `documents/`, `screenshots/`, `samples/` and `report-samples/` into
+the matching `input/` folders, where they count as evidence. Add your own files there, never inside
+the package folder: `acquire` fails on purpose on a package that gained a file (`HASH_MISMATCH`,
+`UNDECLARED_PACKAGE_MEMBER`). A package unzipped by hand is not lifted: use `init --source`. A file
+in a folder `import-sources` does not recognize stops it; move it, or accept it with
+`--allow-unclassified`.
 
-A file in any other folder stops `import-sources`; move it, or accept it with `--allow-unclassified`.
-
-**On your machine:**
-
-```bash
-python3 plugins/ak/scripts/ak.py init --root ~/work --app-id A99 --name-en "Order Support" --source A99-export.zip
-python3 plugins/ak/scripts/ak.py preflight --app-root ~/work/A99
-python3 plugins/ak/scripts/ak.py acquire plan ~/work/A99
-python3 plugins/ak/scripts/ak.py acquire run ~/work/A99
-```
-
-`init` unpacks the zip into `~/work/A99/input/A99-export/` and declares it as one package. `acquire`
-checks every file against the manifest: an edited file fails with `HASH_MISMATCH`, an extra one with
-`UNDECLARED_PACKAGE_MEMBER`, a missing one is reported. Put your own files in
-`input/documents/`, `input/screenshots/` and so on, never inside the package folder. `preflight` reports the live Access
-checks as `NOT_APPLICABLE` on this machine; that is expected.
-`acquire plan` says which phases the evidence reaches before anything runs. Then `$ak next A99`.
-
-## Route B: a `input/` folder you prepared yourself
-
-If you already hold exported text (VBA, SQL, documents) and no zip:
-
-```text
-~/work/A99/input/vba/*.bas|.cls|.txt   input/sql/*.sql   input/documents/   input/screenshots/   input/samples/
-```
-
-```bash
-python3 plugins/ak/scripts/ak.py init --app-root ~/work/A99 --app-id A99 --name-en "Order Support" --adopt-existing
-```
-
-The folder name must equal the app id. `init` scans `input/` and writes `manifest.yaml` itself.
-Know what this route does not give you: **no digest check and no stale-export detection**. Nothing
-notices a missing or edited file. To get that protection, put the export and its
-`import-source-manifest.yaml` in a folder of its own under `input/` (a manifest at the root of
-`input/` is refused). If `manifest.yaml` already exists, `init` refuses: run `preflight` instead,
-and edit the manifest by hand to add files.
-
-**Phase 4 needs samples.** Without at least one sample input file and one sample output file (PDF,
-Excel, CSV) in `input/samples/` and `input/report-samples/`, plus a traceability-matrix row naming a data target and an output (samples alone do not open it), Phase 4
-is BLOCKED and `$ak run` stops there: workflows cannot be traced from code alone. Supply the samples, or
-ask the person who decides to record a waiver (`ak.py phase requirements --phase 4 --waive
-trigger_effect_output_trace --reason "..."`), which is honest only when the files no longer exist.
-
-## What an export lacks compared with a live extraction
+### What an export lacks compared with a live extraction
 
 - **Declared relationships:** `ExportAccessObjects.bas` writes no `schema/relations.json`. Foreign
   keys are inferred from names and queries, labelled as assumptions.
-- **A freshness check:** with no `.mdb` to compare, the export is as old as the sender says it is.
-  Read `export-manifest.txt` and ask for a new export after any change.
+- **A freshness check:** with no `.mdb` to compare, the export is as old as the sender says. Read
+  `export-manifest.txt` and ask for a new export after any change.
 - **Skipped objects:** each one listed under `skipped=` is missing evidence.
 - **Live behavior:** no row data, record counts or runtime state, and no `capture_*` evidence.
 
-The table is in [access-extraction-guide.md](../plugins/ak/references/access-extraction-guide.md#what-an-export-package-does-not-carry-compared-with-a-live-extraction).
 In exchange the export carries what a live DAO extraction does not: form and report definitions,
-module source, and `ui/controls.json`.
+module source and `ui/controls.json`. The table is in
+[access-extraction-guide.md](../plugins/ak/references/access-extraction-guide.md#what-an-export-package-does-not-carry-compared-with-a-live-extraction).
+
+### The Phase 4 waiver, as the script takes it
+
+`python3 <kit>/plugins/ak/scripts/ak.py phase requirements --app-root ~/work/A99 --phase 4 --waive trigger_effect_output_trace --reason "..."`.
+It is honest only when the sample files no longer exist. `boundary_authority_resolved` cannot be waived.
+
+### If your agent cannot run skills
+
+Each step is a script: `ak.py init --root ~/work --app-id A99 --name-en "Order Support" --source A99-export.zip`,
+`ak.py preflight --app-root ~/work/A99`, `ak.py acquire plan ~/work/A99`, `ak.py acquire run ~/work/A99`,
+all as `python3 <kit>/plugins/ak/scripts/ak.py ...`. `ak.py <command> --help` lists the flags.

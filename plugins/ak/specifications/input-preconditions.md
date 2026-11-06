@@ -79,8 +79,8 @@ A **single file** declared directly as an artifact (for example
 requires a producer manifest, `import-source-manifest.yaml`, beside its contents.
 Without one the adapter fails the artifact with `IMPORT_MANIFEST_REQUIRED`, by
 design: the manifest is what lets it verify that every file was declared, that none
-appeared or vanished, what each file is, and what produced the export. Generate it
-with:
+appeared or vanished, what each file is, and what produced the export. Ask the agent
+(`$ak import-sources`); it fills in every value but the database path. The command it runs:
 
 ```
 python scripts/ak.py import-sources --source <PACKAGE_DIR> \
@@ -110,7 +110,7 @@ nothing verifies it; the folder names also differ there (`input/` uses `vba/`, `
 uses `forms/`, `reports/`, `macros/`, `vba/`, `modules/`, `queries/`, `schema/`, `ui/`,
 `documents/`, `screenshots/`, `samples/`, `report-samples/`). A package carries no `.mdb`, so drift
 detection has nothing to compare with, and it has no relationship inventory unless the
-producer wrote `schema/relations.json`. Two or more packages are a split application: `init` marks each `role: unknown` and the owner sets `frontend` and `backend` in `manifest.yaml`. A manifest at the root of `input/` itself is refused with the fix (move the package into its own folder), since `input/` also holds files the manifest does not declare. `init` also copies the package's `documents/`, `screenshots/`, `samples/` and `report-samples/` into the matching `input/` folders after checking each file against the manifest digest (a mismatch stops `init`), so they count as DOCUMENT, SCREENSHOT, SAMPLE_DATA and OUTPUT_SAMPLE evidence; a package unpacked by hand is not lifted. Keep your own files outside the package folder:
+producer wrote `schema/relations.json`. Two or more packages are a split application: `init` marks each `role: unknown`; the agent asks which holds the forms and code and which the authoritative data, and writes `frontend` and `backend` into `manifest.yaml`. A manifest at the root of `input/` itself is refused with the fix (move the package into its own folder), since `input/` also holds files the manifest does not declare. `init` also copies the package's `documents/`, `screenshots/`, `samples/` and `report-samples/` into the matching `input/` folders after checking each file against the manifest digest (a mismatch stops `init`), so they count as DOCUMENT, SCREENSHOT, SAMPLE_DATA and OUTPUT_SAMPLE evidence; a package unpacked by hand is not lifted. Keep your own files outside the package folder:
 an extra member fails the artifact with `UNDECLARED_PACKAGE_MEMBER`. See
 `references/access-extraction-guide.md` for the whole route.
 
@@ -119,10 +119,11 @@ traceability row (`contracts/phase_evidence.py`, `contracts/phase_readiness.py`)
 way past it is a recorded waiver:
 
 ```
-python scripts/ak.py phase requirements --app-root <APP_ROOT> --phase 4 \n  --waive trigger_effect_output_trace --reason "<why the files cannot be supplied>"
+python scripts/ak.py phase requirements --app-root <APP_ROOT> --phase 4 \
+  --waive trigger_effect_output_trace --reason "<why the files cannot be supplied>"
 ```
 
-A waiver is honest when the files no longer exist (the report is retired, the sender is gone); it is not a
+`phase requirements` names which of the three parts (sample input, sample output, matrix row) is still missing, lists only the routes that close it, and ends with the command that checks again. A waiver is honest when the files no longer exist (the report is retired, the sender is gone); it is not a
 substitute for asking for them. The waiver and its reason are recorded in the receipt.
 
 When VBA or SQL is absent, the affected phases still run but must mark the
