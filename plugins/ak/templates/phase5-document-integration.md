@@ -4,40 +4,22 @@ Audience: person
 
 <!-- TWO LAYERS, AND WHICH ONE THIS IS (A110)
 
-     This document is in the person layer: a developer reads it once to rebuild the system.
-     The record layer - the registers, the catalogues, the target-intent records, the
-     traceability matrix, the to-be and the screen model - is read by agents. The two meet
-     on `{{APP_ID}}_Decisions.md`, which `$ak decisions` generates: one row per decided
-     item, the decision in force, and the evidence id that records it. Keep the
-     `Audience: person` line above in every language; the conformance gate looks for it.
+     This document is the person layer: a developer reads it once to rebuild the system. The record
+     layer (registers, catalogues, target-intent records, traceability matrix, to-be, screen model) is
+     read by agents; the two meet on `{{APP_ID}}_Decisions.md`. Keep the `Audience: person` line above
+     in every language; the conformance gate looks for it. The full rules, with the reasons, are in
+     `references/technical-writing.md` sections 0 and 1. In short:
 
-     Citation rules. When a round of decisions was applied to one application's phases,
-     nearly every sentence came to end in "Decided: ... (<evidence id>)", some carried the
-     history of a decision taken twice, per-screen field lists were pasted in, and the
-     citations per document roughly doubled. Conformance still passed. So:
+     1. Cite a decision by its item code (`RA-04`, `Q12`, `D-EXPORT-NAME`), never by its evidence id,
+        and at most one code per claim, at the end of the sentence.
+     2. Put no decision history in the text. Mark a corrected sentence once with its `(E-nn)`.
+     3. A list longer than about 10 rows belongs in a catalogue; this document points to it.
+     4. Every evidence id you cite is a link `[A99-P1-CODE-004](#ev-a99-p1-code-004)` to its row in this
+        document's Evidence Register, and that row opens with `<a id="ev-a99-p1-code-004"></a>`.
+     5. Writing order: prose first, then tables, then diagrams. A table holds parallel items the prose
+        refers to; a diagram shows a mechanism the prose names. The one-diagram floor below stands.
 
-     1. Cite a decision by its item code - `RA-04`, `Q12`, or a decision-record row such as
-        `D-EXPORT-NAME` - never by its evidence id. Evidence ids stay for facts about the
-        legacy system.
-     2. Cite at most one code per claim, at the end of the sentence.
-     3. Put no decision history in the text: no "superseded", no "decided again", no list
-        of replaced ids. Mark a corrected sentence once with its `(E-nn)`. The history is
-        on the errata page and in `{{APP_ID}}_Decisions.md`.
-     4. A list longer than about 10 rows belongs in a catalogue; this document points to it.
-     5. Every evidence id you cite is a link to its row in this document's Evidence
-        Register: `[A99-P1-CODE-004](#ev-a99-p1-code-004)`. The anchor is the id in lower
-        case after `ev-`, and the register row opens with it (see the Evidence Register).
-        Cite an id from another phase the same way, and list it in this register too.
-
-     Writing order: prose first, then tables, then diagrams. Readable prose carries the
-     argument - what the system does, why it matters, what the replacement must not get
-     wrong. A table holds a set of parallel items the prose refers to. A diagram shows a
-     mechanism the prose names: an order of steps, a cycle, a fan-out, a failure branch.
-     This is the order of reading, not a ranking: the one-diagram floor below stands, and
-     a mechanism still gets its diagram.
-
-     The conformance gate's readability group measures 1, 3 and 5 (`citation_density`,
-     `no_decision_history`, `evidence_links`) and warns; it never fails a run.
+     The conformance gate's readability group measures 1, 2 and 4 and warns; it never fails a run.
 -->
 
 <!--

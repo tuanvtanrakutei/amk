@@ -12,6 +12,7 @@ The owner works through skill commands and the agent runs the scripts. Five comm
 
 ### Changed
 
+- The five phase templates carry a short pointer to the writing rules (18 lines each, was 37) instead of a full copy of them; the rules stay in `references/technical-writing.md`. The text the tests pin is unchanged.
 - `investigate` skill: states the three spellings of one request, says to fill in what the user left out (workspace folder, English name, exporter id and version from `export-manifest.txt`, zip name) and ask only for the source database; asks the user once for `role:` of a split application and writes it itself; runs the four refresh commands when files are added; records the Phase 4 waiver only when the user says the files no longer exist; ends the investigation by naming `/ak:owner-review`. The description now matches the owner and Windows-colleague requests. The stale `sources/` path is `input/`.
 - `modernize-screen` skill offers to run `bootstrap-project` when the project has no `PROJECT_CONFIG.md` instead of asking for a path, and its description says an application id belongs to `investigate`. `bootstrap-project` lists `/ak:bootstrap-project` among its examples.
 - `ak.py init` no longer needs `--root` or `--name-en`. The workspace is `<current directory>/<APP_ID>` and the English name is the app id; the command prints the defaults it used. Every earlier invocation behaves as before.
