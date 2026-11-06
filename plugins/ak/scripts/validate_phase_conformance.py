@@ -1228,6 +1228,9 @@ def main() -> int:
         print(f"{report['status']}: {len(documents)} phase document(s); "
               f"{content_failed} content failure(s), {apparatus_failed} apparatus failure(s), "
               f"{readability_warned} warning(s)")
+        if apparatus_failed and not args.strict:
+            print(f"note: PASS does not count the {apparatus_failed} apparatus failure(s); "
+                  "run with --strict to fail on them")
         for entry in report["phases"]:
             failures = [r for r in entry["checks"] if r["status"] == "FAIL"]
             warnings = [r for r in entry["checks"] if r["status"] == "WARN"]

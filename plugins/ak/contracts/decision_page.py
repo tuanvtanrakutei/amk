@@ -74,8 +74,9 @@ GROUPS: tuple[tuple[str, str], ...] = (
     ("Q", "Questions (Q)"),
     ("AS-", "Assumptions (AS-)"),
 )
-ABOUT_LIMIT = 110
-DOES_LIMIT = 320
+ABOUT_LIMIT = 240
+DOES_LIMIT = 600
+NOTE_LIMIT = 400
 NONE = "—"
 
 
@@ -265,7 +266,7 @@ def one_sentence(text: str) -> str:
     note = ""
     if NOTE_PREFIX in statement:
         statement, _, note = statement.partition(NOTE_PREFIX)
-        note = f" Note: {shorten(note.strip(), 160)}"
+        note = f" Note: {shorten(note.strip(), NOTE_LIMIT)}"
     sentence = shorten(statement.strip(), DOES_LIMIT)
     return (sentence + note).strip() or NONE
 
