@@ -6,4 +6,4 @@
 #   pip install -r plugins/ak/requirements-dev.txt
 -r requirements.txt
 -r requirements-documents.txt
-pytest>=9.1.1,<10
+pytest>=9.2.0,<10
