@@ -54,8 +54,8 @@ display. Supply both if you can; they answer different questions.
 Name them so the object is obvious: `<form name>-<tab or state>-runtime.png`,
 `<form name>-design.png`.
 
-Better than either: run `ExportAccessObjects` (see below) and drop the resulting
-`ui/controls.json` here. It records `visible` and the attached label per control as
+Better than either: run `ExportAccessObjects` (see below). Its `ui/controls.json` travels
+in the export package, in the `ui/` folder. It records `visible` and the attached label per control as
 data rather than as a picture.
 
 ### `samples/`
@@ -147,6 +147,6 @@ Open "<path>.txt" For Output As #1: For Each t In CurrentDb.TableDefs: Print #1,
 
 ## What this project specifically still needs
 
-Not here. `output/<APP>_EvidenceRequest.md` names it, item by item, with what each one
-unblocks and what stays unanswerable without it — and it is regenerated as the
-analysis learns more. This page describes the folders; that page describes the gaps.
+Not here. This page describes the folders. The gaps are reported by `preflight` (warnings for
+missing inputs) and by `acquire plan` (which phases the declared evidence reaches); run both
+after adding files.

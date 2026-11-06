@@ -7,8 +7,8 @@ literally. One command, once per bundle:
 python scripts/ak.py derive --app-root <APP_ROOT>
 ```
 
-It writes `extracted/derived-extraction.json` and the distilled UI facts under
-`extracted/ui-facts/`, and prints node, edge and object counts.
+It writes `.ak/extracted/derived-extraction.json` and the distilled UI facts under
+`.ak/extracted/ui-facts/` (`extracted/` in a workspace made before 2.10.0), and prints node, edge and object counts.
 
 ## Why it exists
 

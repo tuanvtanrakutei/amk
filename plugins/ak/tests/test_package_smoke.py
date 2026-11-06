@@ -474,7 +474,10 @@ def test_vba_export_tool_present() -> None:
 def test_recommended_optional_evidence_template() -> None:
     tpl = (PACKAGE / "templates" / "recommended-optional-evidence.md").read_text(encoding="utf-8")
     assert "{{APP_ID}}" in tpl
-    assert "optional, non-blocking" in tpl
+    # Optional, except that output samples and sample inputs gate Phase 4 (the readiness gate
+    # blocks it without them), so the template no longer calls the whole list non-blocking.
+    assert "optional" in tpl and "gate Phase 4" in tpl
+    assert "optional, non-blocking" not in tpl
     for phase in ("Phase 4", "Phase 5", "Phase 2"):
         assert phase in tpl
 def test_a_declared_access_runtime_that_does_not_match_stops_the_run(tmp_path: Path) -> None:

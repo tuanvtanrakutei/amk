@@ -39,7 +39,7 @@ one manual step named under "Bootstrapping A New Project" below.
 
 ## Command Guide
 
-All nine entries below are skills, all using one mechanism: pick one from the `/ak:<name>`
+All twelve entries below are skills, all using one mechanism: pick one from the `/ak:<name>`
 slash-command picker, or describe the same request in plain language — both trigger the same
 skill. The first four have been skills since 2.8.0 and are confirmed working this way on both
 Claude Code and Codex. The five single-stage ones below were shipped as Claude-Code-only
@@ -58,7 +58,7 @@ but has not yet been re-verified against a real Codex cache.
 | `validate-docs` | `/ak:validate-docs` | "Validate the docs" / "check the docs set" |
 | `triage-suite` | `/ak:triage-suite` | "Why are 48 tests failing" / "triage the test suite" |
 
-**The five single-stage skills** — for entering the pipeline mid-way, one stage at a time:
+**The single-stage and support skills** — for entering the pipeline mid-way, one stage at a time, and for reading status:
 
 | Skill | Slash (Claude Code) | Or say something like ... |
 | :--- | :--- | :--- |
@@ -68,6 +68,7 @@ but has not yet been re-verified against a real Codex cache.
 | `review-screen` | `/ak:review-screen` | "Review screen {screen} against its artifacts" |
 | `screen-status` | `/ak:screen-status` | "Where does screen {screen} stand" |
 | `review-queue` | `/ak:review-queue` | "What is waiting on me" / "refresh the review queue" |
+| `owner-review` | `/ak:owner-review` | "What do I need to decide" / "write an ADR for the import strategy" |
 | `dev-stack` | `/ak:dev-stack` | "Start the dev stack", "is the backend up" |
 
 Example: `/ak:plan-screen OrderEntry` runs Stages 1–2 for the `OrderEntry` screen. What each
@@ -251,10 +252,14 @@ plugins/ak/
 │   ├── review-screen/              ← Stage 5 only, a verdict against whatever upstream exists
 │   ├── screen-status/              ← read-only, writes nothing
 │   ├── review-queue/               ← one page of what waits on a person
+│   ├── owner-review/               ← the decision queue, ADRs and decision cards before the first screen
 │   └── dev-stack/                  ← the project's Docker stack, with a local database
-├── hooks/                          ← a sensor, never an actor (Codex support declared, unconfirmed)
-│   ├── hooks.json
-│   └── scope_sensor.py             ← warns on parent-owned files and over-long lines
+├── agents/                         ← the stage agents: planner, backend-coder, frontend-coder, tester, reviewer, gate-runner
+├── hooks/                          ← sensors; only the Stop check can ask for one more turn (Codex support declared, unconfirmed)
+│   ├── hooks.json                  ← starts `python3` when it works, `python` otherwise
+│   ├── scope_sensor.py             ← warns on parent-owned files and over-long lines
+│   ├── session_context.py          ← at session start: plugin version, screen counts, open issues
+│   └── stop_gate.py                ← at turn end: the validate-docs checks and the screen-plan gate
 └── modernize/
     ├── docs/                       ← L1 + L2 reference documents, no project values
     │   ├── MASTER_WORKFLOW.md      ← the orchestrator
@@ -288,11 +293,14 @@ plugins/ak/
     │   ├── FRONTEND_UI_PATTERNS_TEMPLATE.md    ← same; both fill-in-the-blank, generalized from a real project
     │   ├── group-task-envelope.json ← one per module group; write_paths is the agent's scope
     │   └── group-agent-prompt.md    ← the group agent's standing instructions
-    └── scripts/
+    └── scripts/                     ← one script per job; the main ones:
         ├── validate_docs.py         ← reports documentation defects, never repairs
         ├── review_queue.py          ← writes the review queue: what waits on a person
         ├── triage_suite.py          ← groups failing tests by cause, runs nothing
-        └── scan_phase2_inventory.py ← detects Screens_Registry rows from a Phase 2 doc, never writes them
+        ├── scan_phase2_inventory.py ← detects Screens_Registry rows from a Phase 2 doc, never writes them
+        ├── dev_stack.py             ← the Docker stack, schema-diff and per-branch worktrees
+        ├── owner_review.py, adr.py, errata.py ← the owner's page, decision records, corrections
+        └── screen_*.py, run_batch.py ← per-screen scope, record, canary, parity and G4 checks, and the batch runner
 ```
 
 Skills, commands, and hooks sit at the plugin root, not nested under `modernize/`. That is

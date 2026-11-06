@@ -48,13 +48,13 @@ When the runtime extractor cannot run — no Access on the host, activation bloc
 1. **Open the database in Microsoft Access.** If the database has startup code (an `AutoExec` macro) that errors — common for a split front-end that relinks its back-end by a relative path — **hold `Shift` while opening** to bypass startup and avoid the error dialog.
 2. **Open the Visual Basic editor with `Alt+F11`.** This is a *separate* window titled "Microsoft Visual Basic".
 3. **Import the module in that editor:** menu **File → Import File…** (`Ctrl+M`) and choose `tools/ExportAccessObjects.bas`. Do **not** use the Access application's *File → Get External Data → Import* — that dialog only lists database files (`*.mdb`), not `*.bas`. (Alternative: **Insert → Module**, then paste the whole `.bas` file.)
-4. **Run it from the Immediate window (`Ctrl+G`),** replacing the path with a per-database folder under the app `sources`:
+4. **Run it from the Immediate window (`Ctrl+G`),** replacing the path with a per-database folder (it can be anywhere; `import-sources` below turns it into a verified package):
 
    ```text
    ExportAccessObjects "<WORKSPACE_ROOT>\<APP>\input\exports\<DATABASE_ID>-<YYYY-MM-DD>"
    ```
 
-5. For a **split database, export each `.mdb` separately** (Access opens one database at a time): run the exporter once per file into its own folder, e.g. `sources\<APP>_FRONTEND` and `sources\<APP>_DATA`.
+5. For a **split database, export each `.mdb` separately** (Access opens one database at a time): run the exporter once per file into its own folder, e.g. `<APP>_FRONTEND` and `<APP>_DATA`.
 
 ### Output
 
@@ -88,7 +88,7 @@ python scripts/ak.py import-sources --source <EXPORT_FOLDER> \
   --logical-id-prefix <APP_ID> --source-database <THE_MDB> --zip <APP_ID>-export.zip
 ```
 
-This classifies every file by its folder, records each file's SHA-256, writes `import-source-manifest.yaml` and packs the files and that manifest into one zip. Pass `--source-database` here, while the database is at hand: the digest it records is what lets a later run notice an export gone stale. Add `--dry-run` first to see the plan without writing anything. A file in a folder the kit does not recognize stops the command; move it, or accept it as unclassified metadata with `--allow-unclassified`. A split application is one export and one zip per `.mdb`, each with its own `--logical-id-prefix`.
+This classifies every file by its folder, records each file's SHA-256, writes `import-source-manifest.yaml` and packs the files and that manifest into one zip. Pass `--source-database` here, while the database is at hand: the digest it records is what lets a later run notice an export gone stale. Add `--dry-run` first to see the plan without writing anything. A file in a folder the kit does not recognize stops the command (recognized: `forms reports macros vba modules queries schema ui documents screenshots samples reports-out sql`, plus `export-manifest.txt` at the root); move it, or accept it as unclassified metadata with `--allow-unclassified`. A split application is one export and one zip per `.mdb`, each with its own `--logical-id-prefix`.
 
 Send the zip. It holds the application's object text, so it is as sensitive as the database itself: never commit it or put it in a shared repository.
 
@@ -122,16 +122,17 @@ An export is the application as it was when the Windows machine ran it. With `sc
 ## Reading the links, without deleting them
 
 That last rule is the kit's position and it has not changed: **nothing needs to be
-deleted for the analysis to be right.** One frontend carried 188 table objects for 35
-tables, and since A39 the catalogue reconciles the two itself — it names the 153
-auto-numbered duplicates, keeps the three ODBC links, keeps the one source table that
-genuinely ends in digits, and reports both bounds where two paths name one table.
+deleted for the analysis to be right.** A frontend can carry several times as many
+table objects as it has tables, because Access auto-numbers a link each time it relinks.
+The catalogue reconciles the two itself: it names the auto-numbered duplicates, keeps the
+ODBC links, keeps a source table that genuinely ends in digits, and reports both bounds
+where two paths name one table.
 Cleaning the database changes none of those figures.
 
 `tools/ListStaleLinks.bas` exists for the other case: an operator who has decided, for
 their own maintenance reasons, to remove links their application no longer resolves.
 That decision belongs to whoever owns the application. What the tool does is stop it
-being made by hand, one object at a time, in a list of 188.
+being made by hand, one object at a time, in a list of hundreds.
 
 Run it inside the frontend from the Immediate window:
 

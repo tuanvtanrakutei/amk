@@ -154,7 +154,7 @@ evidence_classes:
   SAMPLE_DATA:
     means: "A real file the application reads, as the producer actually wrote it."
     typical_source_types: ["CSV", "TXT", "XLSX"]
-    typical_locations: ["sources/samples/"]
+    typical_locations: ["input/samples/", "sources/samples/"]
     supports: [FORMAT]
     corroborates: [BEHAVIOUR, STRUCTURE]
     cannot_support: [MEANING, USAGE, INTENT]
@@ -167,7 +167,7 @@ evidence_classes:
   OUTPUT_SAMPLE:
     means: "A real file or printed report the application produced."
     typical_source_types: ["CSV", "TXT", "XLSX", "REPORT", "PDF"]
-    typical_locations: ["sources/reports/"]
+    typical_locations: ["input/report-samples/", "sources/reports-out/"]
     supports: [FORMAT]
     corroborates: [BEHAVIOUR]
     cannot_support: [MEANING, USAGE, INTENT]
@@ -333,6 +333,11 @@ phase_needs:
       - class: OUTPUT_SAMPLE
         costs: "Every outbound contract (§6)."
 
+  # Not every Phase 4 gate is in `required` below. `trigger_effect_output_trace` (A63) also
+  # BLOCKS the phase (contracts/phase_readiness.py): it needs at least one SAMPLE_DATA file, one
+  # OUTPUT_SAMPLE file and a traceability-matrix row with a data target and an output
+  # (evidence_classes.trace_capability). Only a recorded waiver passes it:
+  # `ak.py phase requirements --phase 4 --waive trigger_effect_output_trace --reason ...`.
   phase4:
     characteristic_claim: "What an operator does end to end, and when."
     required: [CODE, UI_DEFINITION]
