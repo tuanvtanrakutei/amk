@@ -397,8 +397,11 @@ import pathlib, subprocess, sys
 port, here = sys.argv[1], pathlib.Path(__file__).parent
 with open(here / "log.txt", "a") as log:
     log.write("up" + chr(10))
-proc = subprocess.Popen([sys.executable, "-m", "http.server", port, "--bind", "127.0.0.1"], cwd=here,
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+# the server's own output is kept: when a host never gets an answer from it, that file is the
+# only record of why (a failure message prints it)
+server_log = open(here / "server.log", "w")
+proc = subprocess.Popen([sys.executable, "-u", "-m", "http.server", port, "--bind", "127.0.0.1"], cwd=here,
+                        stdout=server_log, stderr=subprocess.STDOUT)
 (here / "pid.txt").write_text(str(proc.pid))
 '''
 
@@ -459,7 +462,9 @@ def test_a_service_is_started_once_for_every_screen_and_stopped_after(tmp_path):
     results = tmp_path / "results"
     proc = subprocess.run([sys.executable, str(SCRIPT), "--config", str(path), "--results-dir", str(results)],
                           capture_output=True, text=True, encoding="utf-8")
-    assert proc.returncode == 0, proc.stdout + proc.stderr
+    server_log = root / "svc" / "server.log"
+    why = server_log.read_text(errors="replace") if server_log.is_file() else "(no server.log)"
+    assert proc.returncode == 0, proc.stdout + proc.stderr + chr(10) + "server.log:" + chr(10) + why
     summary = json.loads((results / "summary.json").read_text(encoding="utf-8"))
     assert [o["suites"]["image"] for o in summary] == [0, 0]
     assert (root / "svc" / "log.txt").read_text().split() == ["up", "down"]
