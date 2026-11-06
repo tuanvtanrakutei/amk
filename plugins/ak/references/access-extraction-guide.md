@@ -102,6 +102,10 @@ python scripts/ak.py preflight --app-root <WORKSPACE_PARENT>/<APP_ID>
 
 `init` unpacks the zip into its own folder under `input/` and declares it in `manifest.yaml` as one imported package. Acquisition then verifies every member against the manifest before anything is read: a missing, extra or altered file fails the artifact (`UNDECLARED_PACKAGE_MEMBER`, `HASH_MISMATCH`) instead of being imported as complete. A zip without `import-source-manifest.yaml` is unpacked as loose files and checked by nothing; ask the sender for a package made with the command above. Preflight reports `NOT_APPLICABLE` for the live Access checks on a machine without Access, which is expected.
 
+A split application arrives as two packages. `init` then marks both `role: unknown` and reports the topology as `split_file`; open `manifest.yaml` and set `role: frontend` on the package with the forms and code and `role: backend` (with `backend_kind`) on the one holding the authoritative data. Phase 1 stays blocked until one is declared.
+
+If you unpack a package by hand, put it in a folder of its own under `input/`. A manifest at the root of `input/` itself stops `init` with the fix, because the folders you add beside the package would not be declared by it.
+
 Add the rest of the evidence beside the package: documents under `input/documents/`, screen captures under `input/screenshots/`, and so on (`input/README.md` lists them). Adding files inside the unpacked package folder makes acquisition fail on purpose; keep your own files outside it.
 
 ### What an export package does not carry, compared with a live extraction

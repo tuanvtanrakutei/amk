@@ -136,3 +136,60 @@ def test_a_package_zip_may_not_be_written_inside_the_export(tmp_path: Path) -> N
     packed = _pack(export, export / "inside.zip")
     assert packed.returncode != 0
     assert not (export / "inside.zip").exists()
+
+
+def _unpacked(tmp_path: Path, name: str, prefix: str) -> Path:
+    """A package as an owner would have it unpacked, under the given folder name."""
+    export = _export(tmp_path / f"export-{name}")
+    zipped = tmp_path / f"{name}.zip"
+    args = [str(PACKAGE / "scripts" / "ak.py"), "import-sources", "--source", str(export),
+            "--producer-id", "ExportAccessObjects.bas", "--producer-version", "test",
+            "--logical-id-prefix", prefix, "--zip", str(zipped)]
+    assert _run(*args).returncode == 0
+    target = tmp_path / "both" / name
+    with zipfile.ZipFile(zipped) as archive:
+        archive.extractall(target)
+    return target
+
+
+def test_two_packages_are_a_split_application_with_roles_left_to_the_owner(tmp_path: Path) -> None:
+    _unpacked(tmp_path, "FRONT", "SYNFRONT")
+    _unpacked(tmp_path, "DATA", "SYNDATA")
+    app_root = tmp_path / "SYNAPP"
+    initialised = _init(app_root, tmp_path / "both")
+    assert initialised.returncode == 0, initialised.stderr or initialised.stdout
+    manifest = yaml.safe_load((app_root / "manifest.yaml").read_text(encoding="utf-8"))
+    assert [item["format"] for item in manifest["artifacts"]] == ["directory", "directory"]
+    assert {item["role"] for item in manifest["artifacts"]} == {"unknown"}
+    assert manifest["project"]["classification"]["topology"] == "split_file"
+    assert "Split application detected" in initialised.stdout
+    # Once the owner has set the roles the packages still verify.
+    for item, role in zip(manifest["artifacts"], ("frontend", "backend")):
+        item["role"] = role
+    (app_root / "manifest.yaml").write_text(yaml.safe_dump(manifest), encoding="utf-8")
+    assert _acquire(app_root)[2].status == "VALID"
+
+
+def test_one_package_keeps_the_frontend_role(tmp_path: Path) -> None:
+    _unpacked(tmp_path, "FRONT", "SYNFRONT")
+    app_root = tmp_path / "SYNAPP"
+    assert _init(app_root, tmp_path / "both").returncode == 0
+    manifest = yaml.safe_load((app_root / "manifest.yaml").read_text(encoding="utf-8"))
+    assert [item["role"] for item in manifest["artifacts"]] == ["frontend"]
+
+
+def test_a_manifest_at_the_root_of_input_is_refused_with_the_fix(tmp_path: Path) -> None:
+    import init_app
+    import pytest
+
+    app_root = tmp_path / "SYNAPP"
+    package = _unpacked(tmp_path, "FRONT", "SYNFRONT")
+    (app_root / "input").mkdir(parents=True)
+    for path in package.rglob("*"):
+        if path.is_file():
+            target = app_root / "input" / path.relative_to(package)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(path.read_bytes())
+    with pytest.raises(SystemExit) as refused:
+        init_app.discover_sources(app_root)
+    assert "own" in str(refused.value) and "import-source-manifest.yaml" in str(refused.value)

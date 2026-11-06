@@ -110,7 +110,7 @@ nothing verifies it; the folder names also differ there (`input/` uses `vba/`, `
 uses `forms/`, `reports/`, `macros/`, `vba/`, `modules/`, `queries/`, `schema/`,
 `documents/`, `screenshots/`, `samples/`). A package carries no `.mdb`, so drift
 detection has nothing to compare with, and it has no relationship inventory unless the
-producer wrote `schema/relations.json`. Keep your own files outside the package folder:
+producer wrote `schema/relations.json`. Two or more packages are a split application: `init` marks each `role: unknown` and the owner sets `frontend` and `backend` in `manifest.yaml`. A manifest at the root of `input/` itself is refused with the fix (move the package into its own folder), since `input/` also holds files the manifest does not declare. Keep your own files outside the package folder:
 an extra member fails the artifact with `UNDECLARED_PACKAGE_MEMBER`. See
 `references/access-extraction-guide.md` for the whole route.
 
