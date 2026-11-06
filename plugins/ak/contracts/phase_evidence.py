@@ -89,9 +89,31 @@ CLASS_SUPPLY_ROUTE = {
 }
 
 
-def _commands(app_root: Path, manifest_path: Path, phase: int, route: str) -> list[str]:
+def _commands(app_root: Path, manifest_path: Path, phase: int, route: str,
+              capability: str | None = None) -> list[str]:
     """Render the command for one supply route against this workspace."""
     manifest = str(manifest_path)
+    if capability == "trigger_effect_output_trace" and route in ("files", "analysis"):
+        # The "files" route renders the Access exporter for every capability that names
+        # it, but for this one the files are samples a person copies in, and the missing
+        # piece is often the matrix, which no export produces. Printing the exporter here
+        # sent an owner who already held every sample to a machine with Access (A63).
+        recheck = f'python {PACKAGE / "scripts" / "ak.py"} phase requirements --app-root "{app_root}" --phase {phase}'
+        if route == "files":
+            return [
+                "# Copy files into the workspace; nothing needs exporting from Access for this.",
+                "# Whichever of these is still missing:",
+                f'#   sample inputs the application reads  -> {app_root / "input" / "samples"}',
+                f'#   outputs the application produced     -> {app_root / "input" / "report-samples"}',
+                "# then check again:",
+                recheck,
+            ]
+        return [
+            "# Phase 3 seeds the traceability matrix; run it ($ak next), or write the rows by hand:",
+            f'#   {app_root / "output" / "<APP_ID>_TraceabilityMatrix.csv"}: one row per step, with data_target and output',
+            "# then check again:",
+            recheck,
+        ]
     if route == "runtime":
         return [
             f'python {PACKAGE / "scripts" / "ak.py"} acquire run --manifest "{manifest}" '
@@ -192,7 +214,7 @@ def phase_report(
         for item in gap.get("supply", []):
             rendered.append({
                 **item,
-                "commands": _commands(app_root, manifest_path, phase, item["route"]),
+                "commands": _commands(app_root, manifest_path, phase, item["route"], item.get("capability")),
             })
         gap["supply"] = rendered
     # And for a class that blocks with every capability satisfied, which is the state

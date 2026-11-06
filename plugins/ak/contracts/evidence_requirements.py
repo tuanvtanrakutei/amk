@@ -159,6 +159,32 @@ SUPPLY: dict[str, tuple[str, list[tuple[str, str]]]] = {
 }
 
 
+TRACE = "trigger_effect_output_trace"
+
+
+def _narrow_trace_routes(routes: list[tuple[str, str]], gaps: list[str]) -> list[tuple[str, str]]:
+    """Keep, of the routes that can produce the trace, the ones that close what is missing.
+
+    Samples already supplied do not need to be supplied again, and a matrix already
+    seeded does not need seeding; the runtime route stays, as the one that does not
+    depend on either. Without this a person holding every sample was told to supply
+    samples, which is A63's defect again with a different cause.
+    """
+    kept: list[tuple[str, str]] = []
+    for route, how in routes:
+        if route == FILES:
+            if "sample_data" not in gaps and "output_sample" not in gaps:
+                continue
+            if "output_sample" not in gaps:
+                how = "supply the sample inputs the application reads in input/samples/ (outputs are already supplied)"
+            elif "sample_data" not in gaps:
+                how = "supply the outputs the application produces in input/report-samples/ (sample inputs are already supplied)"
+        elif route == ANALYSIS and "matrix_rows" not in gaps:
+            continue
+        kept.append((route, how))
+    return kept
+
+
 def required_capabilities(phase: str) -> dict[str, set[str]]:
     baseline = phase_readiness_contract.BASELINE.get(phase, {})
     return {"all": set(baseline.get("all", set())), "any": set(baseline.get("any", set()))}
@@ -199,12 +225,24 @@ def requirements(
     missing_all = list(missing_all)
     missing_any = list(missing_any)
 
+    trace_gaps = (
+        evidence_classes.trace_gaps(app_root, evidence_classes.supplied_inventory(app_root))
+        if app_root is not None else []
+    )
+
     def describe(capability: str) -> dict[str, Any]:
         purpose, routes = SUPPLY.get(capability, ("", []))
+        parts: dict[str, Any] = {}
+        if capability == TRACE and trace_gaps:
+            routes = _narrow_trace_routes(routes, trace_gaps)
+            parts["parts_missing"] = list(trace_gaps)
         return {
             "capability": capability,
             "needed_for": purpose,
-            "supply": [{"route": route, "how": how} for route, how in routes],
+            # `capability` rides on each route so a renderer of an any-of group still knows
+            # which capability a route belongs to; the group's routes are flattened.
+            "supply": [{"route": route, "how": how, "capability": capability} for route, how in routes],
+            **parts,
         }
 
     # Readiness states its reasons as "missing:a,b" or "missing:any:x|y", covering both
