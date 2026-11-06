@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `modernize/scripts/handover.py`: the hand-over after Phase 5 without typing. It finds the modernize project beside the workspace (a `PROJECT_CONFIG.md` whose `SUBSYSTEM_CODE` is the app id, or `--repo` once, remembered in `.ak/modernize-project.json`), checks the `KIT_VERSION` floor, and runs `sync_extraction.py` into `AK_RUN_DIR`. Dry run unless `--apply`; never commits or edits the project's documents; refuses on two candidate projects, an older install, or a copied file a person edited; no project is a quiet no-op. The `investigate` skill's hand-over step calls it.
+
 ## [2.32.0] - 2026-11-06
 
 An owner on macOS or Linux can work the whole pipeline except reading a live Access database.

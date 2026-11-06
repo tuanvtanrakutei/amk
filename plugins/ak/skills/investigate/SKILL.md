@@ -267,7 +267,7 @@ Every output belongs to one of two layers, and says which (`output_layers` in th
 When Phase 5 passes conformance, three steps close the investigation, in this order:
 
 1. `$ak clean --app-root <PATH>`: report what the workspace no longer needs (disposable snapshots, superseded sessions) and remove it with `--delete` once the user agrees.
-2. When the modernize repository exists and not every developer has this workspace, copy into it only what the pipeline reads: `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/sync_extraction.py" --workspace <PATH> --repo <REPO>`, and point `AK_RUN_DIR` at the folder it writes. Never copy the whole `output/` into the repository: nobody keeps a whole copy current, and the narratives in it are read by nobody downstream.
+2. Hand the copy to the modernize repository: `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/handover.py" --workspace <PATH> --apply`. `$ak next` runs it itself when Phase 5 passes. It finds the project beside the workspace (or takes `--repo <REPO>` once and remembers it), copies only what the pipeline reads through `sync_extraction.py`, never commits, and does nothing when no project is configured. It refuses, with the one thing to fix, on two candidate projects, a `KIT_VERSION` floor above the install, or a copied file a person edited; without `--apply` it only prints what it would copy. Never copy the whole `output/` into the repository: nobody keeps a whole copy current, and the narratives in it are read by nobody downstream.
 3. `/ak:owner-review`: the decisions the investigation left open, architecture ones as ADRs, on one page the owner answers. The owner reads that page, not the phase documents.
 
 ## Validate without running an app
