@@ -323,3 +323,31 @@ def test_a_v22_workspace_counts_its_shared_documents(tmp_path: Path) -> None:
     (shared / "overview.pdf").write_bytes(b"%PDF")
     present = preflight.scan_app_sources(tmp_path, preflight.manifest_source_paths(manifest))
     assert present["shared_docs"] is True
+
+
+# Live extraction needs Windows. On any other host a smoke test cannot pass, so the report
+# says the runtime does not apply and sends the owner to an export, instead of asking for a
+# check that is bound to fail; a Windows host without a ready runtime keeps the old advice.
+def test_a_host_that_is_not_windows_reports_the_access_runtime_as_not_applicable(tmp_path: Path) -> None:
+    manifest = _hybrid_workspace(tmp_path)
+    block, warnings = preflight.input_preconditions(
+        manifest, {"access": True}, {"windows": False, "runtime_status": "NO_HOST"}
+    )
+    assert block["needs_extraction"] is True
+    assert block["runtime_status"] == "NOT_APPLICABLE"
+    assert any("not Windows" in w and "import mode" in w for w in warnings)
+    assert not any("smoke-test" in w for w in warnings)
+
+
+def test_a_windows_host_without_a_ready_runtime_still_gets_the_smoke_test_advice(tmp_path: Path) -> None:
+    manifest = _hybrid_workspace(tmp_path)
+    block, warnings = preflight.input_preconditions(
+        manifest, {"access": True}, {"windows": True, "runtime_status": "NO_HOST"}
+    )
+    assert block["runtime_status"] == "NO_HOST"
+    assert any("smoke-test" in w for w in warnings)
+    ready, ready_warnings = preflight.input_preconditions(
+        manifest, {"access": True}, {"windows": True, "runtime_status": "READY"}
+    )
+    assert ready["runtime_status"] == "READY"
+    assert not any("smoke-test" in w or "not Windows" in w for w in ready_warnings)
