@@ -147,6 +147,6 @@ Open "<path>.txt" For Output As #1: For Each t In CurrentDb.TableDefs: Print #1,
 
 ## What this project specifically still needs
 
-Not here. `output/<APP>_EvidenceRequest.md` names it, item by item, with what each one
-unblocks and what stays unanswerable without it — and it is regenerated as the
-analysis learns more. This page describes the folders; that page describes the gaps.
+Not here. This page describes the folders. The gaps are reported by `preflight` (warnings for
+missing inputs) and by `acquire plan` (which phases the declared evidence reaches); run both
+after adding files.

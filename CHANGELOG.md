@@ -20,6 +20,7 @@ An owner on macOS or Linux can work the whole pipeline except reading a live Acc
 - README: `/ak:owner-review` in the skill table; `import-sources`, `init`, `acquire`, `report-output`, `register`, `qa-import` and `migrate-workspace` rows say what the code does today.
 - The modernize README counts twelve skills and lists `owner-review`, the agents, the three hooks and the main scripts, which it had stopped at four.
 - `first-access-mdb-investigation.md` uses the `input/` / `output/` / `.ak/` layout (it still described `sources/`, `extracted/`, `outputs/` and named a real application); `fact-derivation.md` gives the `.ak/extracted/` path.
+- Phase 4 stays BLOCKED without a sample input file, a sample output file and a traceability row (`trigger_effect_output_trace`, A63); `input-preconditions.md`, `evidence-classes.yaml` (comment only), `recommended-optional-evidence.md` and the owner guide now say so and give the recorded waiver. Stale `sources/...` paths in those two files are `input/...`; `input.README.md` no longer promises an `_EvidenceRequest.md` nothing generates.
 - `access-extraction-guide.md`, `input-preconditions.md` and `input.README.md` list every folder `import-sources` recognizes (`ui/`, `reports-out/`, `sql/`, `export-manifest.txt`), send `ui/controls.json` through the package instead of `screenshots/`, and drop an application's table counts and a backlog id from the extraction guide.
 
 ### Added

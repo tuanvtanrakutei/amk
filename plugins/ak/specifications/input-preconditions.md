@@ -68,8 +68,8 @@ by hand. A workspace created before 2.10.0 uses `sources/`, `shared-docs/`,
 | SQL schema, queries, stored procedures | `input/sql/` | Required for data and logic phases |
 | Export package (forms/reports/macros/modules/queries together) | declared per artifact | See below |
 | Screen captures | `input/screenshots/` | Phase 2 loses layout, grouping and tab structure without them |
-| Output samples | `input/report-samples/` | Phase 3 cannot settle an outbound format without them |
-| Sample input files | `input/samples/` | Phase 3 cannot settle an inbound format without them |
+| Output samples | `input/report-samples/` | Phase 3 cannot settle an outbound format without them. **Phase 4 is BLOCKED** until both kinds of sample exist and the traceability matrix has a row with a data target and an output, or a recorded waiver |
+| Sample input files | `input/samples/` | Phase 3 cannot settle an inbound format without them. **Phase 4 is BLOCKED** on the same condition (`trigger_effect_output_trace`) |
 | App documents | `input/documents/` | **Phase 5 is BLOCKED without document evidence** |
 | Shared documents | `input/shared-docs/` | Counts as document evidence for Phase 5 |
 | Recorded stakeholder answers | `input/interviews/` | Closes what no document records |
@@ -113,6 +113,17 @@ detection has nothing to compare with, and it has no relationship inventory unle
 producer wrote `schema/relations.json`. Two or more packages are a split application: `init` marks each `role: unknown` and the owner sets `frontend` and `backend` in `manifest.yaml`. A manifest at the root of `input/` itself is refused with the fix (move the package into its own folder), since `input/` also holds files the manifest does not declare. `init` also copies the package's `documents/`, `screenshots/`, `samples/` and `report-samples/` into the matching `input/` folders after checking each file against the manifest digest (a mismatch stops `init`), so they count as DOCUMENT, SCREENSHOT, SAMPLE_DATA and OUTPUT_SAMPLE evidence; a package unpacked by hand is not lifted. Keep your own files outside the package folder:
 an extra member fails the artifact with `UNDECLARED_PACKAGE_MEMBER`. See
 `references/access-extraction-guide.md` for the whole route.
+
+Phase 4 passes the sample gate only with at least one `SAMPLE_DATA` file, one `OUTPUT_SAMPLE` file and a
+traceability row (`contracts/phase_evidence.py`, `contracts/phase_readiness.py`); `$ak run` stops there. The one
+way past it is a recorded waiver:
+
+```
+python scripts/ak.py phase requirements --app-root <APP_ROOT> --phase 4 \n  --waive trigger_effect_output_trace --reason "<why the files cannot be supplied>"
+```
+
+A waiver is honest when the files no longer exist (the report is retired, the sender is gone); it is not a
+substitute for asking for them. The waiver and its reason are recorded in the receipt.
 
 When VBA or SQL is absent, the affected phases still run but must mark the
 missing coverage as an assumption or open question rather than guessing.

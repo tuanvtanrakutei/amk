@@ -110,6 +110,12 @@ notices a missing or edited file. To get that protection, put the export and its
 `input/` is refused). If `manifest.yaml` already exists, `init` refuses: run `preflight` instead,
 and edit the manifest by hand to add files.
 
+**Phase 4 needs samples.** Without at least one sample input file and one sample output file (PDF,
+Excel, CSV) in `input/samples/` and `input/report-samples/`, plus a traceability row linking them, Phase 4
+is BLOCKED and `$ak run` stops there: workflows cannot be traced from code alone. Supply the samples, or
+ask the person who decides to record a waiver (`ak.py phase requirements --phase 4 --waive
+trigger_effect_output_trace --reason "..."`), which is honest only when the files no longer exist.
+
 ## What an export lacks compared with a live extraction
 
 - **Declared relationships:** `ExportAccessObjects.bas` writes no `schema/relations.json`. Foreign
