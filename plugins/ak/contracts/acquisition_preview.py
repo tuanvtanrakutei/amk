@@ -88,6 +88,16 @@ def contradictions(artifacts: list[dict[str, Any]]) -> list[dict[str, str]]:
             })
     return found
 
+# A package carrying schema/tables.json yields the schema inventories the adapter
+# routes out of it (specifications/evidence-layout.yaml, schema_files.tables). The
+# preview left these out, so an owner holding only an export was told Phase 1 was
+# out of reach although the same package reaches it at acquisition.
+_IMPORTED_SCHEMA_CONDITIONAL = {
+    "access_schema_inventory": "the export package contains schema/tables.json",
+    "field_inventory": "schema/tables.json lists the fields of each table",
+    "key_index_inventory": "schema/tables.json lists at least one index",
+}
+
 
 def expected_capabilities(artifacts: list[dict[str, Any]]) -> dict[str, Any]:
     """Capabilities the declared artifacts should yield, and what each depends on."""
@@ -121,6 +131,7 @@ def expected_capabilities(artifacts: list[dict[str, Any]]) -> dict[str, Any]:
                     # A directory or archive package: its contents are unknown until
                     # the producer manifest is read at acquisition time.
                     conditional.update(_IMPORTED_CONDITIONAL)
+                    conditional.update(_IMPORTED_SCHEMA_CONDITIONAL)
                     conditional.setdefault(
                         "vba_query_inventory",
                         "the export package contains modules or query SQL",

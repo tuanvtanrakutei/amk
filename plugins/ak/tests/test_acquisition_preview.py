@@ -60,15 +60,21 @@ def test_imported_on_an_access_database_is_reported_as_a_contradiction() -> None
     assert acquisition_preview.contradictions([mdb("FE")]) == []
 
 
-def test_only_extract_reaches_the_phase1_capabilities() -> None:
+def test_extract_and_a_package_both_reach_the_phase1_capabilities() -> None:
     extract = acquisition_preview.expected_capabilities([mdb("FE")])
     reachable = set(extract["expected"]) | set(extract["content_dependent"])
     assert {"field_inventory", "key_index_inventory", "access_schema_inventory"} <= reachable
 
     exported = acquisition_preview.expected_capabilities([export("PKG"), document("LIST")])
     reachable = set(exported["expected"]) | set(exported["content_dependent"])
-    assert "field_inventory" not in reachable
-    assert "key_index_inventory" not in reachable
+    # A package carrying schema/tables.json yields the schema inventories, but only if
+    # it carries that file, so none of them is promised.
+    assert {"access_schema_inventory", "field_inventory", "key_index_inventory"} <= set(
+        exported["content_dependent"])
+    assert not {"field_inventory", "key_index_inventory"} & set(exported["expected"])
+    # A single exported file declares no schema.
+    single = acquisition_preview.expected_capabilities([export("MOD", fmt="vba")])
+    assert "field_inventory" not in set(single["expected"]) | set(single["content_dependent"])
     # ...and only export declares documents, which is what Phase 5 asks for.
     assert "document_inventory" in exported["expected"]
 

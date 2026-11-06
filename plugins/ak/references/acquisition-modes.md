@@ -29,9 +29,9 @@ They produce different evidence, and the phase gates need both kinds:
 
 | Capability | extract | export |
 |---|:--:|:--:|
-| `access_schema_inventory` | yes | no |
-| `field_inventory` | yes | no |
-| `key_index_inventory` | yes | no |
+| `access_schema_inventory` | yes | if `schema/tables.json` |
+| `field_inventory` | yes | if `schema/tables.json` |
+| `key_index_inventory` | yes | if `schema/tables.json` |
 | `access_object_inventory` | yes | no |
 | `boundary_inventory` | yes | if declared |
 | `ui_object_inventory` | names | names **and definition text** |
@@ -40,8 +40,13 @@ They produce different evidence, and the phase gates need both kinds:
 
 Consequences, from `contracts/phase_readiness.py`:
 
-- **Only extract reaches Phase 1.** It requires `field_inventory`,
-  `key_index_inventory` and `boundary_inventory` together. No export declares them.
+- **Phase 1 is reached from extract, or from an export package that carries
+  `schema/tables.json`.** It requires `field_inventory`, `key_index_inventory` and
+  `boundary_inventory` together. `tools/ExportAccessObjects.bas` writes that file, so its
+  package supplies all three when the tables have fields, an index and (for the boundary)
+  a linked table; an export without the file, or a single exported file, supplies none.
+  An export still lacks the declared relationships and any freshness check against the
+  database.
 - **Only an import reaches Phase 5 fully.** It requires `document_inventory`.
 - Phase 2 and Phase 3 gates open from either, but the gate opening is not the same
   as having the evidence those phases analyse - see below.
