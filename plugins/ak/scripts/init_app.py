@@ -139,6 +139,63 @@ def _zip_is_package(zip_path: Path) -> bool:
         )
 
 
+# What a verified package carries for the evidence classes that only a person can
+# supply. Evidence classes are read from `input/<folder>` (contracts/evidence_classes.py),
+# and a package is unpacked into a folder of its own, so a sample, a screenshot or a
+# document inside it counted as nothing. Copying these folders out, after checking every
+# file against the manifest, makes them count without changing what a class is or where
+# it is read from. The package itself is left untouched, so the adapter still verifies it.
+PACKAGE_EVIDENCE_FOLDERS = ("documents", "screenshots", "samples", "report-samples")
+
+
+def _sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def lift_package_evidence(package_dir: Path, input_root: Path) -> list[str]:
+    """Copy a package's evidence folders into `input/`, hash-checked; return what was copied.
+
+    Everything is verified before anything is copied: a file the manifest does not
+    declare, one whose digest differs, or one whose destination already holds different
+    content stops the lift with the file named. A package without these folders lifts
+    nothing and is left exactly as it was.
+    """
+    import yaml
+
+    candidates: list[tuple[Path, Path]] = []
+    for folder in sorted(p for p in package_dir.iterdir() if p.is_dir()):
+        if folder.name.lower() in PACKAGE_EVIDENCE_FOLDERS:
+            candidates += [(item, folder) for item in sorted(folder.rglob("*")) if item.is_file()]
+    if not candidates:
+        return []
+    manifest = yaml.safe_load((package_dir / PACKAGE_MANIFEST).read_text(encoding="utf-8")) or {}
+    declared = {str(item.get("path")): str(item.get("sha256")) for item in manifest.get("files") or []}
+    plan: list[tuple[Path, Path]] = []
+    for item, folder in candidates:
+        relative = item.relative_to(package_dir).as_posix()
+        expected = declared.get(relative)
+        if expected is None:
+            raise SystemExit(f"Package member {relative} is not declared in {PACKAGE_MANIFEST}; refusing to use it as evidence.")
+        if _sha256_of(item) != expected:
+            raise SystemExit(f"Package member {relative} does not match its digest in {PACKAGE_MANIFEST}; refusing to use it as evidence.")
+        target = input_root / folder.name.lower() / item.relative_to(folder)
+        if target.exists() and _sha256_of(target) != expected:
+            raise SystemExit(f"{target.relative_to(input_root).as_posix()} already exists in input/ with different content; move it and run init again.")
+        plan.append((item, target))
+    lifted: list[str] = []
+    for item, target in plan:
+        if target.exists():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(item, target)
+        lifted.append(target.relative_to(input_root).as_posix())
+    return lifted
+
+
 def discover_sources(app_root: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     sources_dir = _input_root(app_root)
     if not sources_dir.exists():
@@ -497,10 +554,12 @@ def main() -> int:
                 # Kept in a folder of its own so the manifest still sits beside the
                 # contents it declares, and the workspace's own files never join it.
                 safe_extract_zip(src_path, sources_dest / src_path.stem)
+                lift_package_evidence(sources_dest / src_path.stem, sources_dest)
             else:
                 safe_extract_zip(src_path, sources_dest)
         elif src_path.is_dir() and (src_path / PACKAGE_MANIFEST).is_file():
             shutil.copytree(src_path, sources_dest / src_path.name)
+            lift_package_evidence(sources_dest / src_path.name, sources_dest)
         elif src_path.is_dir() and src_path.resolve() != sources_dest.resolve():
             for item in src_path.iterdir():
                 dest_item = sources_dest / item.name

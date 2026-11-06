@@ -299,3 +299,81 @@ def test_a_zip_made_on_windows_initializes_the_same_on_any_platform(tmp_path: Pa
     assert by_id["ORDERENTRY"]["kind"] == "source_export"
     assert by_id["ORDERENTRY"]["acquisition"] == "imported"
     assert all(a["acquisition"] == "imported" for a in artifacts), "an export needs no Access runtime"
+
+
+# A package must be able to carry the evidence only a person can supply. Evidence classes
+# are read from input/<folder>, and a package unpacks into a folder of its own, so these
+# members used to count as nothing and Phase 4 stayed blocked for an owner holding only
+# the package.
+def _evidence_package(tmp_path: Path, with_evidence: bool = True) -> Path:
+    import argparse
+    import build_import_manifest as bim
+
+    source = tmp_path / "export"
+    (source / "forms").mkdir(parents=True)
+    (source / "forms" / "OrderEntry.txt").write_text("Version =20", encoding="utf-8")
+    if with_evidence:
+        for folder, name in (("samples", "受注サンプル.csv"), ("screenshots", "order-entry.png"),
+                             ("documents", "spec.pdf"), ("report-samples", "invoice.pdf")):
+            (source / folder).mkdir()
+            (source / folder / name).write_bytes(b"synthetic " + name.encode("utf-8"))
+    args = argparse.Namespace(
+        producer_id="ExportAccessObjects.bas", producer_version="test", logical_id_prefix="APP",
+        output=None, allow_unclassified=False, dry_run=False, source_database=None)
+    manifest, unclassified = bim.build_manifest(source, args)
+    assert unclassified == []
+    import yaml
+    manifest_path = source / bim.MANIFEST_NAME
+    manifest_path.write_bytes(yaml.safe_dump(manifest, sort_keys=False, allow_unicode=True).encode("utf-8"))
+    archive = tmp_path / "pkg.zip"
+    bim.write_package_zip(source, manifest_path, manifest["files"], archive)
+    return archive
+
+
+def test_a_package_carries_samples_screenshots_and_documents_as_evidence(tmp_path: Path) -> None:
+    import evidence_classes
+
+    archive = _evidence_package(tmp_path)
+    app_root = tmp_path / "A96"
+    run_init(app_root, "A96", "--source", str(archive))
+
+    found = evidence_classes.observe(set(), app_root)
+    for name in ("SAMPLE_DATA", "SCREENSHOT", "DOCUMENT", "OUTPUT_SAMPLE"):
+        assert name in found, (name, found)
+    inventory = {(r["evidence_class"], Path(r["path"]).name) for r in evidence_classes.supplied_inventory(app_root)}
+    assert ("SAMPLE_DATA", "受注サンプル.csv") in inventory
+    # The package itself stays whole, so the adapter still verifies every member.
+    assert (app_root / "input" / "pkg" / "samples" / "受注サンプル.csv").is_file()
+
+
+def test_a_tampered_carried_sample_is_refused(tmp_path: Path) -> None:
+    import zipfile
+
+    good = _evidence_package(tmp_path)
+    tampered = tmp_path / "tampered.zip"
+    with zipfile.ZipFile(good) as source, zipfile.ZipFile(tampered, "w") as target:
+        for info in source.infolist():
+            data = source.read(info.filename)
+            if info.filename.startswith("samples/"):
+                data += b" edited"
+            target.writestr(info.filename, data)
+
+    app_root = tmp_path / "A95"
+    result = subprocess.run(
+        [sys.executable, str(PACKAGE / "scripts" / "init_app.py"), "--app-root", str(app_root),
+         "--app-id", "A95", "--name-en", "Test App", "--source", str(tampered)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    assert result.returncode != 0
+    assert "digest" in result.stderr
+    assert not (app_root / "input" / "samples").exists() or not any((app_root / "input" / "samples").iterdir())
+
+
+def test_a_package_without_evidence_folders_is_unchanged(tmp_path: Path) -> None:
+    import evidence_classes
+
+    archive = _evidence_package(tmp_path, with_evidence=False)
+    app_root = tmp_path / "A94"
+    run_init(app_root, "A94", "--source", str(archive))
+
+    assert evidence_classes.observe(set(), app_root) == {}
+    assert not (app_root / "input" / "samples").exists() or not any((app_root / "input" / "samples").iterdir())

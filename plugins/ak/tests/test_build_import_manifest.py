@@ -143,3 +143,10 @@ def test_generated_manifest_is_accepted_by_the_imported_adapter(tmp_path: Path) 
     assert len(contribution["ui"]["forms"]) == 1
     assert len(contribution["code"]["vba"]) == 1
     assert len(contribution["code"]["access_sql"]) == 1
+
+
+def test_report_samples_is_a_package_container_and_reports_out_keeps_its_meaning(tmp_path: Path) -> None:
+    # Outbound samples are carried as `sample` (the kind the schema and adapter know),
+    # while the exporter's own `reports-out` stays a report_output.
+    assert bim.classify(Path("report-samples/invoice.pdf")) == ("sample", "interface")
+    assert bim.classify(Path("reports-out/x.txt"))[0] == "report_output"

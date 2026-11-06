@@ -50,6 +50,8 @@ containers:
     kind: document
     role: documentation
     description: Business documents. No runtime route exists; a person supplies these.
+      `init --source` lifts documents/, screenshots/, samples/ and report-samples/ out of a
+      verified package into input/, so they count as evidence there.
   screenshots:
     kind: screenshot
     role: interface
@@ -58,10 +60,21 @@ containers:
     kind: sample
     role: interface
     description: Sample input files the application reads.
+  report-samples:
+    # Declared as `sample`: the manifest schema and the adapter know no other kind for a
+    # carried file, and `init --source` lifts this folder into input/report-samples/ by
+    # name, which is what makes it OUTPUT_SAMPLE evidence.
+    kind: sample
+    role: interface
+    description: Real outputs the application produced - printed reports, exports. Settles
+      an outbound contract. Lifted into input/report-samples/ when a package is received.
   reports-out:
+    # The exporter's own report-output capture, routed into databases.objects. Not
+    # evidence: put real outputs a person supplies in report-samples/ instead.
     kind: report_output
     role: interface
-    description: Sample outputs the application produces - printed reports, exports.
+    description: Report output captured by the exporter itself. Not the outbound samples
+      a person supplies; those go in report-samples/.
   ui:
     # `metadata` rather than a kind of its own. A new kind would have to be added to
     # import-source-manifest.schema.json, to the bundle contribution shape, and to the
