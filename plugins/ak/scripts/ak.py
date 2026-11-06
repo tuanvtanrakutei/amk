@@ -392,15 +392,19 @@ def parse_args() -> argparse.Namespace:
         help="Write the producer manifest an already-exported source tree needs to be imported.",
     )
     import_sources.add_argument("--source", required=True, help="Export directory that becomes the import package.")
-    import_sources.add_argument("--producer-id", required=True, help="What produced the export.")
-    import_sources.add_argument("--producer-version", required=True, help="Version of that producer.")
-    import_sources.add_argument("--logical-id-prefix", required=True, help="Prefix for each file's logical id, normally the artifact id.")
+    import_sources.add_argument("--producer-id", help="What produced the export (default: read from export-manifest.txt).")
+    import_sources.add_argument("--producer-version", help="Version of that producer (default: its exporter_version line).")
+    import_sources.add_argument("--logical-id-prefix", help="Prefix for each file's logical id (default: the source folder's name).")
     import_sources.add_argument(
         "--source-database",
         help="The .mdb/.accdb this export was produced from. Recorded so a run can detect an export gone stale.",
     )
     import_sources.add_argument("--allow-unclassified", action="store_true", help="Declare files in unrecognized directories as metadata instead of failing.")
-    import_sources.add_argument("--zip", help="Also write the export and its manifest as one .zip to hand to another machine.")
+    import_sources.add_argument(
+        "--zip", nargs="?", const="@auto",
+        help="Also write the export and its manifest as one .zip to hand to another machine "
+             "(without a value: <prefix>-export.zip next to the source).",
+    )
     import_sources.add_argument("--dry-run", action="store_true", help="Report the plan without writing the manifest.")
 
     preflight = commands.add_parser("preflight", help="Check capabilities and manifest before any analysis.")
@@ -1003,12 +1007,14 @@ def main() -> int:
             print_json(classification_result(manifest_data.classification, manifest_data.profile))
         return 0
     if args.command == "import-sources":
-        import_args = [
-            "--source", args.source,
-            "--producer-id", args.producer_id,
-            "--producer-version", args.producer_version,
-            "--logical-id-prefix", args.logical_id_prefix,
-        ]
+        import_args = ["--source", args.source]
+        for flag, value in (
+            ("--producer-id", args.producer_id),
+            ("--producer-version", args.producer_version),
+            ("--logical-id-prefix", args.logical_id_prefix),
+        ):
+            if value:
+                import_args += [flag, value]
         if args.source_database:
             import_args += ["--source-database", args.source_database]
         if args.allow_unclassified:
