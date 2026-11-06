@@ -322,6 +322,23 @@ def trace_capability(app_root: Path | str, supplied: list[dict[str, Any]]) -> bo
     application really produced; the matrix is what says which action produced each.
     Either alone answers a different question than the one Phase 4 asks.
     """
+    return not trace_gaps(app_root, supplied)
+
+
+def trace_gaps(app_root: Path | str, supplied: list[dict[str, Any]]) -> list[str]:
+    """Which parts of `trigger_effect_output_trace` are still missing, in a fixed order.
+
+    `sample_data` and `output_sample` are evidence classes the person supplies;
+    `matrix_rows` is the traceability matrix Phase 3 seeds. A report that names only the
+    missing part lets the operator do the one thing that closes the gap, rather than all
+    three routes the capability could ever come from.
+    """
     classes = {str(item.get("evidence_class") or "") for item in supplied}
-    has_samples = "SAMPLE_DATA" in classes and "OUTPUT_SAMPLE" in classes
-    return has_samples and trace_matrix_rows(app_root) > 0
+    gaps: list[str] = []
+    if "SAMPLE_DATA" not in classes:
+        gaps.append("sample_data")
+    if "OUTPUT_SAMPLE" not in classes:
+        gaps.append("output_sample")
+    if trace_matrix_rows(app_root) == 0:
+        gaps.append("matrix_rows")
+    return gaps

@@ -274,3 +274,70 @@ def test_workflow_id_is_not_required_so_the_gate_is_not_circular(tmp_path) -> No
     root = _trace_workspace(tmp_path,
                       matrix_rows=(",,,,,click,F1,Click,import,受注情報,out.csv,E1\n",))
     assert evidence_classes.trace_matrix_rows(root) == 1
+
+
+# --- A63 again: the remedy has to name what is missing, not every route ----------
+#
+# Supplying every sample and still reading "supply samples", with the Access exporter's
+# commands beneath it, is the same defect as A63 with a different cause: the gap was the
+# traceability matrix, which no export produces. The report now names the missing part
+# and renders commands that close it.
+
+ROW = ",,,,,click,F1,Click,import,Orders,out.csv,E1" + chr(10)
+
+
+def _trace_gap(root):
+    report = evidence_requirements.requirements(4, SPLIT, PROFILES, set(), app_root=root)
+    gap = next(item for item in report["missing"] if item["capability"] == "any_of")
+    commands = {
+        item["route"]: phase_evidence._commands(
+            root, root / "manifest.yaml", 4, item["route"], item["capability"])
+        for item in gap["supply"]
+    }
+    return gap, commands
+
+
+def test_with_every_sample_supplied_only_the_matrix_is_asked_for(tmp_path) -> None:
+    root = _trace_workspace(tmp_path)
+    gap, commands = _trace_gap(root)
+    assert {item["route"] for item in gap["supply"]} == {"analysis", "runtime"}
+    analysis = " ".join(commands["analysis"])
+    assert "TraceabilityMatrix.csv" in analysis and "phase requirements" in analysis
+    assert "ExportAccessObjects" not in " ".join(sum(commands.values(), []))
+
+
+def test_with_a_matrix_row_only_the_samples_are_asked_for_and_no_export_is_printed(tmp_path) -> None:
+    root = _trace_workspace(tmp_path, samples=False, outputs=False, matrix_rows=(ROW,))
+    gap, commands = _trace_gap(root)
+    assert {item["route"] for item in gap["supply"]} == {"files", "runtime"}
+    files = " ".join(commands["files"])
+    assert "input" in files and "samples" in files and "report-samples" in files
+    assert "ExportAccessObjects" not in files and "import-sources" not in files
+    assert "phase requirements" in files
+
+
+def test_a_missing_half_of_the_samples_is_named(tmp_path) -> None:
+    only_inputs = _trace_workspace(tmp_path / "a", outputs=False, matrix_rows=(ROW,))
+    gap, _ = _trace_gap(only_inputs)
+    how = next(item["how"] for item in gap["supply"] if item["route"] == "files")
+    assert "report-samples" in how and "already supplied" in how
+
+    only_outputs = _trace_workspace(tmp_path / "b", samples=False, matrix_rows=(ROW,))
+    gap, _ = _trace_gap(only_outputs)
+    how = next(item["how"] for item in gap["supply"] if item["route"] == "files")
+    assert "input/samples" in how and "already supplied" in how
+
+
+def test_nothing_supplied_keeps_all_three_routes_without_the_access_exporter(tmp_path) -> None:
+    root = _trace_workspace(tmp_path, samples=False, outputs=False)
+    gap, commands = _trace_gap(root)
+    assert {item["route"] for item in gap["supply"]} == {"files", "analysis", "runtime"}
+    assert "ExportAccessObjects" not in " ".join(commands["files"] + commands["analysis"])
+
+
+def test_trace_gaps_lists_the_missing_parts_in_a_fixed_order(tmp_path) -> None:
+    root = _trace_workspace(tmp_path / "x", samples=False, outputs=False)
+    assert evidence_classes.trace_gaps(root, evidence_classes.supplied_inventory(root)) == [
+        "sample_data", "output_sample", "matrix_rows"]
+    complete = _trace_workspace(tmp_path / "y", matrix_rows=(ROW,))
+    assert evidence_classes.trace_gaps(complete, evidence_classes.supplied_inventory(complete)) == []
