@@ -211,6 +211,15 @@ def parse_args() -> argparse.Namespace:
     errata.add_argument("--replace-handwritten", action="store_true",
                         help="Overwrite an _Errata.md this command did not write.")
 
+    changes = commands.add_parser(
+        "changes",
+        help="Write what the phase documents say now that they did not when a person last accepted them.",
+    )
+    changes.add_argument("--app-root", required=True)
+    changes.add_argument("--accept", action="store_true",
+                         help="Record the current phase documents as the accepted state.")
+    changes.add_argument("--dry-run", action="store_true")
+
     backfill = commands.add_parser(
         "backfill-needs",
         help="Give a workspace's open questions the `needs` block the decision queue "
@@ -866,6 +875,13 @@ def main() -> int:
             if wanted:
                 errata_args.append(flag)
         return run("build_errata.py", *errata_args)
+
+    if args.command == "changes":
+        changes_args = ["--app-root", args.app_root]
+        for flag, wanted in (("--accept", args.accept), ("--dry-run", args.dry_run)):
+            if wanted:
+                changes_args.append(flag)
+        return run("phase_changes.py", *changes_args)
 
     if args.command == "backfill-needs":
         backfill_args = ["--app-root", args.app_root]

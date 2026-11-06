@@ -550,6 +550,8 @@ def data_catalogue(app_id: str, bundle: Path, types: dict[int, dict[str, str]],
     out: list[str] = [
         f"# {app_id} — Data Catalogue",
         "",
+        "Audience: record. An agent reads it; a person looks a row up, not the whole file.",
+        "",
         "Every table and every column, generated from the acquisition bundle. This is "
         "the exhaustive reference; the reasoning about what matters is in "
         "`Phase1_DataUnderstanding`.",
@@ -1252,6 +1254,8 @@ def screen_catalogue(app_id: str, bundle: Path, facts_dir: Path,
     out: list[str] = [
         f"# {app_id} — Screen Catalogue",
         "",
+        "Audience: record. An agent reads it; a person looks a row up, not the whole file.",
+        "",
         f"Every form and report: {len(forms)} forms, {len(reports)} reports, "
         f"{len(macros)} macro(s). Generated from the acquisition bundle and the "
         "distilled object facts. The reasoning is in `Phase2_ScreenAnalysis`.",
@@ -1545,6 +1549,8 @@ def logic_catalogue(app_id: str, bundle: Path, derived: dict | None,
     out: list[str] = [
         f"# {app_id} — Logic Catalogue",
         "",
+        "Audience: record. An agent reads it; a person looks a row up, not the whole file.",
+        "",
         f"Every saved query and every VBA module: {len(queries)} queries, "
         f"{len(modules)} modules. Generated from the acquisition bundle. The reasoning "
         "is in `Phase3_LogicProcessing`.",
@@ -1724,6 +1730,22 @@ def logic_catalogue(app_id: str, bundle: Path, derived: dict | None,
     return "\n".join(out) + "\n"
 
 
+AUDIENCE_LINE = "Audience: record. An agent reads it; a person looks a row up, not the whole file."
+
+
+def with_open_count(text: str) -> str:
+    """Say at the top how many cells are still open, so a reader knows the table is a worklist in part."""
+    open_cells = text.count(NEEDS_DOC) + text.count(NEEDS_INTERVIEW)
+    # the legend names the marker once per catalogue; it is not an open cell
+    legend = sum(line.count(NEEDS_DOC) for line in text.splitlines() if line.startswith("| `Business role`"))
+    open_cells -= legend
+    if open_cells <= 0 or AUDIENCE_LINE not in text:
+        return text
+    note = (f"{open_cells} cell(s) below still read `{NEEDS_DOC}` or `{NEEDS_INTERVIEW}`: no source was supplied "
+            "for them. `$ak meanings` lists them as a worklist.")
+    return text.replace(AUDIENCE_LINE + "\n", AUDIENCE_LINE + "\n\n" + note + "\n", 1)
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1779,6 +1801,7 @@ def main() -> int:
     output = space.output_dir()
     output.mkdir(parents=True, exist_ok=True)
     for name, text in catalogues.items():
+        text = with_open_count(text)
         io.open(output / name, "w", encoding="utf-8", newline="\n").write(text)
         written.append(f"{name} ({len(text):,} bytes)")
     for entry in written:

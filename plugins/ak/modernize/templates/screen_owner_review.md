@@ -20,7 +20,7 @@ The owner review replaces Stage 6 (final acceptance), the UI sign-off and every 
 | 4 | The differences from the legacy | The register's entries of kind `difference` |
 | 5 | The facts: review, tests, G4, UI round | `screen_record.py` |
 | 6 | What the screen corrected in the extraction | The screen's rows of `errata.json` |
-| 7 | The owner's answers | An `ak:answers` block: one line per waiting decision (`ok`, or `change: <what instead>`), one per proposed erratum (`agree` or `disagree`), and `FINAL`: `accept`, or `changes: <the list>` |
+| 7 | The owner's answers | An `ak:answers` block: one line per waiting decision (`accept`, or `change: <what instead>`), one per proposed erratum (`accept` or `reject`), and `FINAL`: `accept`, or `change: <the list>` |
 
 `owner-review.json` holds only what is the owner's: the sha256 of the page as written, the final answer, who and when, and the ids answered.
 
@@ -31,9 +31,10 @@ Run the owner review for this screen, after Stage 5 returned `approved` or `appr
 and update gate 3 is written:
 
 1. Write the page:
-   owner_review.py write --docs {{DOCS_DIR}} --screen "{screen}" --ak {{AK_RUN_DIR}} [--legacy <legacy PNG> ...]
+   owner_review.py write --docs {{DOCS_DIR}} --screen "{screen}" --ak {{AK_RUN_DIR}} [--legacy [<state>=]<legacy PNG> ...]
    `--legacy` copies the as-is screenshots into the screen's assets folder, because the extraction's
-   input folder is outside the repository on most projects.
+   input folder is outside the repository on most projects. `<state>=<PNG>` also pairs the picture with that
+   state of the new screen, and section 3 then shows the two side by side; the pairing is kept in the assets folder.
 2. Give the owner the page's path, and wait. Ask nothing else: every question is on the page.
 3. When the owner has answered in section 7, read the answers back:
    owner_review.py read --docs {{DOCS_DIR}} --screen "{screen}" --by "<owner>"
@@ -51,9 +52,9 @@ and update gate 3 is written:
 
 | FINAL | Next step |
 |---|---|
-| `accept` | Ready to merge. Every decision answered `ok` is `accepted`; follow-ups stay as issue rows |
-| `changes: <list>` about the look | One batch to 3b, then 4b (a new round in `evidence/ui-states.json`), then one Stage 5 iteration scoped to the diff, then `owner_review.py write --force` and the owner answers the new page. `write` refuses a page whose final answer was read back, which is why `--force` is needed |
-| `changes: <list>` about behavior | Back to the stage the change touches: 3a for a rule, Stage 2 when the contract changes. Then the affected downstream stages, a diff-only review, and the page again |
+| `accept` | Ready to merge. Every decision answered `accept` is `accepted`; follow-ups stay as issue rows |
+| `change: <list>` about the look | One batch to 3b, then 4b (a new round in `evidence/ui-states.json`), then one Stage 5 iteration scoped to the diff, then `owner_review.py write --force` and the owner answers the new page. `write` refuses a page whose final answer was read back, which is why `--force` is needed |
+| `change: <list>` about behavior | Back to the stage the change touches: 3a for a rule, Stage 2 when the contract changes. Then the affected downstream stages, a diff-only review, and the page again |
 | A decision answered `change:` | The register holds the owner's answer; the stage it touches implements it, in the same batch as the FINAL changes. A parity difference answered `change:` keeps its `proposedDifference`; one answered `ok` gets its `approvedDifference` from `read` |
 
 A recommendation of `fix required` or `test rerun required` on the page is routed back before the owner is asked: the owner decides on a screen that is technically ready, not on one that is not.

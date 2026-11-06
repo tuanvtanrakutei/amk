@@ -179,6 +179,20 @@ def build(workspace: Path) -> dict[str, str]:
     return {p.name: p.read_text(encoding="utf-8") for p in output.glob("*.md")}
 
 
+def test_every_catalogue_says_who_reads_it(workspace: Path) -> None:
+    pages = build(workspace)
+    assert len(pages) == 3
+    for name, text in pages.items():
+        assert "Audience: record" in text.split("## ", 1)[0], name
+
+
+def test_a_catalogue_with_open_cells_says_how_many_at_the_top(workspace: Path) -> None:
+    pages = build(workspace)
+    data = next(text for name, text in pages.items() if "Data" in name)
+    head = data.split("## ", 1)[0]
+    assert "still read" in head and "$ak meanings" in head
+
+
 # --- the two silent defects -------------------------------------------------
 
 

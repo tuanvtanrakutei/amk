@@ -32,7 +32,13 @@ The owner works through skill commands and the agent runs the scripts. Five comm
 
 - `ak export-package --database <mdb> --app-id <id> --authorize access_snapshot_extract` (Windows) turns a database into the verified hand-over `.zip` in one step. It runs the existing extraction against a hash-verified disposable copy, packs the standard layout with the producer manifest and `source_database` recorded, and removes everything but the zip. It refuses without the authorization and off Windows, and reports which Access tier ran and what the zip lacks (no `ui/controls.json`, documents, screenshots or samples). Verified for real against a synthetic `.mdb` on Access 2003 (DAO and host tier), then `init --source` and `acquire run` gave a VALID bundle. The `investigate` skill gains the `export-package` word.
 - `modernize/scripts/handover.py`: the hand-over after Phase 5 without typing. It finds the modernize project beside the workspace (a `PROJECT_CONFIG.md` whose `SUBSYSTEM_CODE` is the app id, or `--repo` once, remembered in `.ak/modernize-project.json`), checks the `KIT_VERSION` floor, and runs `sync_extraction.py` into `AK_RUN_DIR`. Dry run unless `--apply`; never commits or edits the project's documents; refuses on two candidate projects, an older install, or a copied file a person edited; no project is a quiet no-op. The `investigate` skill's hand-over step calls it.
-
+- `$ak changes` writes `{APP}_Changes.md`, the change digest: one row per phase-document claim that was added, changed or removed since a person last accepted the documents (`--accept` records the current state), with the item codes and evidence ids it rests on. People review that page instead of rereading 500 to 850 lines.
+- `translation_parity` (conformance, WARN): a VI or JA phase document is compared with the EN one beside it for headings, table rows, ids and the `Audience:` line.
+- The three catalogues and the references page declare `Audience: record`.
+- Owner review: `write --legacy STATE=PNG` pairs a legacy screenshot with a state of the new screen, and section 3 shows them side by side in one table; the pairing is kept in the screen's assets folder, so `check` agrees. Unpaired screenshots keep their own list, labelled by file name.
+- A catalogue with open cells says at the top how many still read `_needs DOCUMENT_` or `_needs INTERVIEW_`, and points to `$ak meanings`.
+- Conformance warns (`filler_words`, `dash_joins`) on the words the writing guide's rule 8 bans and on a dash that joins two ideas (rule 12).
+- An owner answers every line of the owner review page with `accept` or `change: <text>` (an erratum may be `reject`); `ok`, `agree`, `disagree` and `changes:` still read.
 
 ## [2.32.0] - 2026-11-06
 

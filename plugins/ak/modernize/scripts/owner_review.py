@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The owner's one page per screen, after Stage 5: written from the sources, answered in place (A137).
 
-    python3 owner_review.py write --docs DIR --screen SCREEN [--ak DIR] [--repo DIR] [--legacy PNG ...] [--force]
+    python3 owner_review.py write --docs DIR --screen SCREEN [--ak DIR] [--repo DIR] [--legacy [STATE=]PNG ...] [--force]
     python3 owner_review.py read  --docs DIR --screen SCREEN --by NAME [--date YYYY-MM-DD]
     python3 owner_review.py check --docs DIR --screen SCREEN [--ak DIR] [--repo DIR]
 
@@ -33,12 +33,12 @@ records the sha256 of the page as written, without its answer block.
 `read` refuses when the page changed after it was written. The owner may have answered a different
 page from the one the sources describe, which is the failure this script exists to prevent. Otherwise it
 applies the answers:
-  - a decision answered `ok` is accepted, and one answered `change: <text>` is changed, through
+  - a decision answered `accept` (or the older `ok`) is accepted, and one answered `change: <text>` is changed, through
     `adr.py answer`; an accepted decision of kind `difference` also sets `approvedDifference` on every
     parity case whose `proposedDifference` is that id (in the case files of the screen's evidence
     folder), and says that parity and G4 must be run again; a changed one leaves the cases as they
     are and says that the code must change;
-  - an errata row answered `agree` or `disagree` becomes `accepted` or `rejected`;
+  - an errata row answered `accept` or `reject` (the older `agree`, `disagree`) becomes `accepted` or `rejected`;
   - `FINAL: accept` or `FINAL: changes: <text>` goes into `owner-review.json`, with who and when.
 A blank answer is left as it is, and a missing FINAL is exit 1.
 
@@ -67,6 +67,9 @@ import screen_record as sr  # noqa: E402
 
 ANSWERS_OPEN = "<!-- ak:answers -->"
 ANSWERS_CLOSE = "<!-- /ak:answers -->"
+# The words an answer may use. `accept` is the one word; the older `ok` and `agree` still read.
+YES = ("accept", "ok", "agree")
+NO = ("reject", "disagree")
 ANSWER_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_.-]*):[ \t]*(.*)$")
 WF_HEAD = re.compile(r"^###\s+(WF-\d+)\s+[—-]+\s+(.*)$")
 WAITING = {"default", "proposed"}
@@ -190,21 +193,62 @@ def rel_link(target: Path, page: Path) -> str:
         return target.resolve().as_uri()
 
 
-def look_lines(docs: Path, key: str, evidence: Path | None, repo: Path, page: Path, assets: list[Path]) -> list[str]:
-    out = []
-    for a in assets:
-        out.append(f"Legacy: ![legacy]({rel_link(a, page)})")
+LEGACY_MAP = "legacy-states.json"
+
+
+def load_legacy_map(asset_dir: Path | None) -> dict[str, str]:
+    """State name -> legacy screenshot file name, as `write --legacy STATE=PNG` recorded it."""
+    path = asset_dir / LEGACY_MAP if asset_dir else None
+    if path is None or not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+
+
+def legacy_for(state: str, mapping: dict[str, str]) -> str | None:
+    """The legacy file mapped to a state: the exact name, else a mapped name the state ends with."""
+    if state in mapping:
+        return mapping[state]
+    return next((v for k, v in sorted(mapping.items()) if state.endswith("-" + k)), None)
+
+
+def look_lines(docs: Path, key: str, evidence: Path | None, repo: Path, page: Path, assets: list[Path],
+               mapping: dict[str, str] | None = None) -> list[str]:
+    mapping = mapping or {}
+    by_name = {a.name: a for a in assets}
+    states_files: dict[str, str] = {}
     record = sp.ui_states(evidence)
+    last: dict[str, Any] = {}
+    if record is not None and record.is_file():
+        rounds = json.loads(record.read_text(encoding="utf-8"))
+        if isinstance(rounds, list) and rounds:
+            last = rounds[-1]
+            states_files = dict(last.get("files") or {})
+    paired = {legacy_for(s, mapping) for s in states_files} - {None}
+    out: list[str] = []
+    loose = [a for a in assets if a.name not in paired]
+    if loose:
+        note = "Legacy screens, as they are today."
+        if not paired:
+            note += (" Nothing maps a legacy screenshot to a state: compare each state below with the legacy screen "
+                     "it replaces, or map them with `write --legacy STATE=PNG`.")
+        out += [note, ""]
+        out += [f"- **Legacy, {a.stem}**: ![legacy]({rel_link(a, page)})" for a in loose]
     if record is None or not record.is_file():
         return out + ["", "not measured: no UI state record in the evidence folder"]
-    rounds = json.loads(record.read_text(encoding="utf-8"))
-    if not isinstance(rounds, list) or not rounds:
+    if not last:
         return out + ["", "not measured: the UI state record holds no round"]
-    last = rounds[-1]
     shots = repo / str(last.get("shots", ""))
-    out += ["", f"Round {last.get('round', '-')}: {len(last.get('files', {}))} states, pictures from the committed baselines.", ""]
-    for state, file in sorted((last.get("files") or {}).items()):
-        out.append(f"- **{state}**: ![{state}]({rel_link(shots / file, page)})")
+    out += ["", f"New screen, round {last.get('round', '-')}: {len(states_files)} states, pictures from the committed baselines.", ""]
+    if not paired:
+        for state, file in sorted(states_files.items()):
+            out.append(f"- **{state}**: ![{state}]({rel_link(shots / file, page)})")
+        return out
+    out += ["| State | Legacy | New |", "|---|---|---|"]
+    for state, file in sorted(states_files.items()):
+        name = legacy_for(state, mapping)
+        legacy = f"![legacy]({rel_link(by_name[name], page)})" if name in by_name else "-"
+        out.append(f"| {state} | {legacy} | ![{state}]({rel_link(shots / file, page)}) |")
     return out
 
 
@@ -226,6 +270,7 @@ def build(docs: Path, screen: str, ak: Path | None, repo: Path | None, legacy: l
     asset_dir = sp.artifact(docs, screen, key, "assets")
     assets = sorted(asset_dir.glob("*.png")) if asset_dir and asset_dir.is_dir() else []
     assets += [p for p in legacy if p not in assets]
+    mapping = load_legacy_map(asset_dir)
     facts = sr.gather(argparse.Namespace(docs=docs, screen=screen, results=None, repo=repo, base=None, ak=ak), {"test", "accept"})
     value, why = sr.recommend(facts)
     register = load_register(docs, key)
@@ -247,7 +292,7 @@ def build(docs: Path, screen: str, ak: Path | None, repo: Path | None, legacy: l
     body += ["## 1. Recommendation", "", f"**{value}**: {why}", "",
              "## 2. Decisions of this screen", "", "From `decisions/register.json`. A `default` was applied by a stage and waits for your answer.", "",
              *decision_rows(register), "",
-             "## 3. The look", "", *look_lines(docs, key, evidence, repo, page, assets), "",
+             "## 3. The look", "", *look_lines(docs, key, evidence, repo, page, assets, mapping), "",
              "## 4. Differences from the legacy", ""]
     body += (["These are the rows of section 2 whose kind is `difference`; answer them there.", ""] + decision_rows(differences)
              if differences else ["None recorded."])
@@ -266,8 +311,8 @@ def build(docs: Path, screen: str, ak: Path | None, repo: Path | None, legacy: l
     ids = [e["id"] for e in register if e.get("state") in WAITING and e.get("id")]
     ids += [e["id"] for e in errata if e.get("state") == "proposed" and e.get("id")]
     body += ["", "## 7. Your answers", "",
-             "A decision: `ok`, or `change: <what instead>`. A correction: `agree` or `disagree`.",
-             "FINAL: `accept`, or `changes: <the list>`. Leave a line blank to answer it later.", ""]
+             "Every line: `accept`, or `change: <what instead>`. A correction may also be `reject`.",
+             "FINAL is the whole screen: `accept`, or `change: <the list>`. Leave a line blank to answer it later.", ""]
     return page, "\n".join(body) + "\n", ids + ["FINAL"]
 
 
@@ -309,12 +354,21 @@ def cmd_write(args: argparse.Namespace) -> int:
     # The pictures are copied first and linked from the assets folder, the place `check` links them from too.
     linked: list[Path] = []
     dest_dir = sp.artifact(docs, args.screen, key, "assets")
-    for legacy in args.legacy or []:
+    mapped: dict[str, str] = {}
+    for item in args.legacy or []:
+        state, sep, legacy = item.partition("=")
+        if not (sep and state and legacy and not any(c in state for c in "/\\:.")):
+            state, legacy = "", item   # a plain path: `STATE=PNG` maps the picture to a state of the new screen
         if dest_dir is None:  # the stage-folder layout has no assets folder: link the file where it is
             linked.append(Path(legacy))
             continue
         dest_dir.mkdir(parents=True, exist_ok=True)
         (dest_dir / Path(legacy).name).write_bytes(Path(legacy).read_bytes())
+        if state:
+            mapped[state] = Path(legacy).name
+    if mapped and dest_dir is not None:
+        mapping = load_legacy_map(dest_dir) | mapped
+        (dest_dir / LEGACY_MAP).write_text(json.dumps(mapping, indent=1, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
     page, body, ids = build(docs, args.screen, args.ak, args.repo, linked)
     kept = parse_answers(split_answers(page.read_text(encoding="utf-8"))[1]) if page.is_file() else {}
     if record.get("final"):
@@ -333,12 +387,12 @@ def cmd_write(args: argparse.Namespace) -> int:
 
 def run_adr(docs: Path, ident: str, value: str, by: str, date: str) -> None:
     cmd = [sys.executable, str(HERE / "adr.py"), "answer", "--docs", str(docs), "--id", ident, "--by", by, "--date", date]
-    if value.lower() == "ok":
+    if value.lower() in YES:
         cmd.append("--accept")
     elif value.lower().startswith("change:"):
         cmd += ["--change", value.split(":", 1)[1].strip()]
     else:
-        raise Refused(f"{ident}: answer `ok` or `change: <text>`, not {value!r}")
+        raise Refused(f"{ident}: answer `accept` or `change: <text>`, not {value!r}")
     done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     if done.returncode != 0:
         raise Refused(f"{ident}: adr.py answer refused: {(done.stderr or done.stdout).strip()}")
@@ -413,8 +467,10 @@ def cmd_read(args: argparse.Namespace) -> int:
     final = answers.pop("FINAL", "")
     if not final:
         raise Refused("FINAL is not answered")
+    if final.lower().startswith("change:"):  # the word every other line uses
+        final = "changes:" + final[len("change:"):]
     if not (final.lower() == "accept" or final.lower().startswith("changes:")):
-        raise Refused(f"FINAL: `accept` or `changes: <list>`, not {final!r}")
+        raise Refused(f"FINAL: `accept` or `change: <list>`, not {final!r}")
     date = args.date or dt.date.today().isoformat()
     errata_path = docs / "errata.json"
     errata = json.loads(errata_path.read_text(encoding="utf-8")) if errata_path.is_file() else None
@@ -426,13 +482,13 @@ def cmd_read(args: argparse.Namespace) -> int:
     notes: list[str] = []
     for ident, value in answers.items():
         if ident in by_id:
-            if value.lower() not in ("agree", "disagree"):
-                raise Refused(f"{ident}: answer `agree` or `disagree`, not {value!r}")
-            by_id[ident].update({"state": "accepted" if value.lower() == "agree" else "rejected", "decided_by": args.by, "date": date})
+            if value.lower() not in YES + NO:
+                raise Refused(f"{ident}: answer `accept` or `reject`, not {value!r}")
+            by_id[ident].update({"state": "accepted" if value.lower() in YES else "rejected", "decided_by": args.by, "date": date})
         else:
             run_adr(docs, ident, value, args.by, date)
             if kinds.get(ident) == "difference":
-                if value.lower() == "ok":
+                if value.lower() in YES:
                     files = accept_difference(evidence, ident, args.by, date)
                     shown = ", ".join(str(p) for p in files) or "none (no case file proposes it)"
                     notes.append(f"{ident}: approvedDifference set in {shown}; run parity and G4 again")
@@ -476,7 +532,7 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--ak", "--queue", dest="ak", type=Path, help="the extraction folder (default AK_RUN_DIR)")
             p.add_argument("--repo", type=Path, help="the project repository (default: found from --docs)")
         if name == "write":
-            p.add_argument("--legacy", nargs="*", help="legacy screenshots to copy into the screen's assets")
+            p.add_argument("--legacy", nargs="*", help="legacy screenshots to copy into the screen's assets; STATE=PNG also pairs the picture with that state of the new screen")
             p.add_argument("--force", action="store_true")
         if name == "read":
             p.add_argument("--by", required=True, help="the owner's name")

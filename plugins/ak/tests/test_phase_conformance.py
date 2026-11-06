@@ -705,6 +705,16 @@ def test_a_hedge_warns_and_the_month_of_may_does_not() -> None:
     assert readability("## A\n\nThe client confirmed it in May 2025.\n")["hedges"]["status"] == "PASS"
 
 
+def test_a_word_that_states_importance_warns_and_a_plain_sentence_does_not() -> None:
+    assert readability("## A\n\nThe import is a crucial step.\n")["filler_words"]["status"] == "WARN"
+    assert readability("## A\n\nThe import deletes the quantities typed the night before.\n")["filler_words"]["status"] == "PASS"
+
+
+def test_a_dash_that_joins_two_ideas_warns() -> None:
+    assert readability("## A\n\nThe import runs twice — the second run deletes edits.\n")["dash_joins"]["status"] == "WARN"
+    assert readability("## A\n\nThe import runs twice. The second run deletes edits.\n")["dash_joins"]["status"] == "PASS"
+
+
 def test_a_hedge_inside_code_is_not_prose() -> None:
     assert readability("## A\n\nThe flag is `may_skip`.\n")["hedges"]["status"] == "PASS"
 
@@ -713,7 +723,8 @@ def test_a_hedge_inside_code_is_not_prose() -> None:
 def test_readability_is_measured_on_the_en_document_only(suffix: str) -> None:
     results = checker.readability_checks(1, "## A\n\nshould " * 50,
                                          Path(f"X_Phase1_DataUnderstanding_{suffix}.md"))
-    assert [r["status"] for r in results] == ["SKIP"]
+    # the prose rules are skipped; the structure check also skips, as there is no EN document beside it
+    assert [(r["check"], r["status"]) for r in results] == [("readability", "SKIP"), ("translation_parity", "SKIP")]
 
 
 def test_readability_warnings_do_not_fail_the_run(tmp_path: Path) -> None:
@@ -770,3 +781,28 @@ def test_an_item_inside_a_longer_code_span_or_a_fence_is_not_a_citation() -> Non
         results = checker.apparatus_checks(3, text, registers)
         result = next(r for r in results if r["check"] == "prior_unknowns_accounted")
         assert result["status"] == "FAIL", text
+
+
+# --- translation parity -------------------------------------------------------
+
+
+def parity(tmp_path: Path, vi_lines: list[str]) -> dict:
+    en = (chr(10)).join(["# A99", "", "Audience: person", "", "## One", "", "| ID | Note |", "|---|---|", "| BR-01 | x |", "| BR-02 | y |", "", "Cites A99-P1-CODE-001."])
+    outputs = tmp_path / "outputs"
+    write(outputs, "A99_Phase1_DataUnderstanding_EN.md", en)
+    path = write(outputs, "A99_Phase1_DataUnderstanding_VI.md", (chr(10)).join(vi_lines))
+    return checker.translation_parity(path.read_text(encoding="utf-8"), path)
+
+
+VI_SAME = ["# A99", "", "Audience: person", "", "## Mot", "", "| ID | Ghi chu |", "|---|---|", "| BR-01 | x |", "| BR-02 | y |", "", "Cites A99-P1-CODE-001."]
+
+
+def test_a_translation_with_the_same_structure_passes(tmp_path: Path) -> None:
+    assert parity(tmp_path, VI_SAME)["status"] == "PASS"
+
+
+def test_a_translation_that_lost_a_row_an_id_or_the_audience_line_warns(tmp_path: Path) -> None:
+    lost = [line for line in VI_SAME if "BR-02" not in line and "Audience" not in line]
+    result = parity(tmp_path, lost)
+    assert result["status"] == "WARN"
+    assert "table row" in result["detail"] and "BR-02" in result["detail"] and "Audience" in result["detail"]
