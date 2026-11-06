@@ -66,8 +66,12 @@ schema/tables.json                 tables, fields, indexes, linked tables
 schema/relations.json              optional: declared relationships
 ui/controls.json                   control inventory (visible, attached label)
 export-manifest.txt                counts and skipped objects
-documents/  screenshots/  samples/ optional
 ```
+
+The zip carries the extracted objects only. Documents, screenshots and sample input/output files
+(PDF, Excel, CSV) do **not** count as evidence from inside a package: the kit counts them only from
+`input/documents/`, `input/screenshots/`, `input/samples/` and `input/report-samples/`. A Windows
+colleague sends them separately and you put them there, beside the package.
 
 A file in any other folder stops `import-sources`; move it, or accept it with `--allow-unclassified`.
 
