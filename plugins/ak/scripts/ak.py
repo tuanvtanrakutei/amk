@@ -407,6 +407,20 @@ def parse_args() -> argparse.Namespace:
     )
     import_sources.add_argument("--dry-run", action="store_true", help="Report the plan without writing the manifest.")
 
+    export_package = commands.add_parser(
+        "export-package",
+        help="Windows only: export an Access database to the verified hand-over .zip in one step.",
+    )
+    export_package.add_argument("--database", required=True, help="The .mdb/.accdb to export; never opened, a verified copy is.")
+    export_package.add_argument("--app-id", required=True, help="Application id; names the default zip.")
+    export_package.add_argument("--zip", help="Output zip (default: <app-id>-export.zip in the current directory).")
+    export_package.add_argument("--authorize", action="append", default=[], help="Required: access_snapshot_extract.")
+    export_package.add_argument("--password-env", help="Environment variable holding the database password.")
+    export_package.add_argument("--timeout", type=int, default=1800, help="Seconds before a hung Access host is stopped.")
+    export_package.add_argument("--skip-object-export", action="store_true", help="DAO tier only: schema and queries, no forms or code.")
+    export_package.add_argument("--extras", help="Folder whose documents/, screenshots/, samples/, report-samples/ are added to the zip.")
+    export_package.add_argument("--overwrite", action="store_true", help="Replace an existing zip.")
+
     preflight = commands.add_parser("preflight", help="Check capabilities and manifest before any analysis.")
     preflight.add_argument("--app-root", required=True, help="Initialized app workspace directory.")
     preflight.add_argument("--runtime", default="generic", help="Agent runtime label (default: generic).")
@@ -1027,6 +1041,17 @@ def main() -> int:
         if args.dry_run:
             import_args.append("--dry-run")
         return run("build_import_manifest.py", *import_args)
+    if args.command == "export-package":
+        export_args = ["--database", args.database, "--app-id", args.app_id, "--timeout", str(args.timeout)]
+        for flag, value in (("--zip", args.zip), ("--password-env", args.password_env), ("--extras", args.extras)):
+            if value:
+                export_args += [flag, value]
+        for granted in args.authorize:
+            export_args += ["--authorize", granted]
+        for flag, wanted in (("--skip-object-export", args.skip_object_export), ("--overwrite", args.overwrite)):
+            if wanted:
+                export_args.append(flag)
+        return run("export_package.py", *export_args)
     if args.command == "manifest":
         from migration import propose_migration
 

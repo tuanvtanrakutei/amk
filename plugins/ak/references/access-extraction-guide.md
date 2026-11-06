@@ -39,7 +39,23 @@ python scripts/access_runtime.py [--smoke-test] [--powershell <PATH>] [--allow-r
 
 `extract_access.py` runs this discovery automatically, records it in the extraction `runtime` block, and drives the adapter with the matched host. An authorized `--execute` run is refused with `BLOCKED` status **before any snapshot is copied** when the runtime cannot be activated (for example a `RunAsAdmin` executable that requires elevation). If the registered executable carries a `RunAsAdmin` flag, run the command from an elevated (Administrator) terminal, or pass `--allow-run-as-invoker` to activate it without an elevation prompt. Use `--skip-runtime-check` only to restore the pre-2.3 behavior of calling the default `powershell` host directly.
 
-## Manual export from inside Access (recommended default)
+## One command to the hand-over zip (Windows)
+
+```powershell
+python scripts/ak.py export-package --database <THE_MDB> --app-id <APP_ID> --authorize access_snapshot_extract
+```
+
+This runs the extraction above against a verified disposable copy (never the original), copies the
+`forms/ reports/ macros/ vba/ queries/ schema/` files into a temporary folder, writes the producer
+manifest with `--source-database` recorded, and packs `<APP_ID>-export.zip`. Nothing else is left
+behind; the snapshot is removed. The extractor redacts connect strings and `--password-env` keeps the
+password off the command line. It refuses without `--authorize access_snapshot_extract` and on a host
+that is not Windows. The zip carries no `ui/controls.json` (the VBA exporter writes it; controls are
+still read from the form definitions), and no business documents, screenshots or samples: add those to
+the manual route. If the Access host cannot start, it falls back to the DAO tier (schema and queries
+only) and says so.
+
+## Manual export from inside Access
 
 When the runtime extractor cannot run — no Access on the host, activation blocked by elevation (`RunAsAdmin`), a split database whose startup code fails, or a non-Windows environment holding only a source dump — export from **inside** Access with `tools/ExportAccessObjects.bas`. This needs no external COM automation and no administrator elevation, because Access itself performs the export.
 

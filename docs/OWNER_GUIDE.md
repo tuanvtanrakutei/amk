@@ -65,17 +65,24 @@ nothing notices a missing or edited file. To get that, keep the export and its
 The export is the only part that needs Windows and Access. Send them this section.
 
 1. **Install the plugin and the two Python packages** as above (the packaging step needs them).
-2. **Export from inside Access.** Ask the agent: "how do I export A99 from Access". It prints the
-   steps with the real path of `ExportAccessObjects.bas` and the exact line to type; they are in
-   [access-extraction-guide.md](../plugins/ak/references/access-extraction-guide.md). In short: open
-   the database holding Shift, `Alt+F11`, import the `.bas`, run `ExportAccessObjects "<folder>"` in
-   the Immediate window. **No skill route**: Access does the export itself, so this stays by hand.
-   Add business documents, screenshots and sample files to the export folder now.
-3. **Pack it.** Say: "package the export in `D:\exports\A99-2026-11-06` as `A99-export.zip`, the
-   database is `D:\data\A99.mdb`" (`/ak:investigate import-sources ...` in Claude Code,
-   `$ak import-sources ...` in Codex). The agent fills in the exporter name, its version (from
-   `export-manifest.txt`) and the id, writes `import-source-manifest.yaml` and the zip. Keep the
-   database path: it is the only way to notice later that the export went stale.
+2. **Export and pack in one step.** Say: "export A99 from `D:\data\A99.mdb`"
+   (`/ak:investigate export-package --database D:\data\A99.mdb --app-id A99` in Claude Code,
+   `$ak export-package ...` in Codex). The agent asks you to authorize `access_snapshot_extract`; the
+   original database is never opened, a verified copy is. It writes `A99-export.zip`, says which Access
+   tier ran and what the zip lacks. Put business documents, screenshots and sample files in a folder
+   first and add it with `--extras <folder>`. The zip lacks `ui/controls.json`, row counts, startup
+   options and references; if you need those, use the manual route in step 3.
+3. **Manual route, only when step 2 cannot run.** Export from inside Access: ask the agent "how do I
+   export A99 from Access". It prints the steps with the real path of `ExportAccessObjects.bas` and the
+   exact line to type; they are in
+   [access-extraction-guide.md](../plugins/ak/references/access-extraction-guide.md). In short: open the
+   database holding Shift, `Alt+F11`, import the `.bas`, run `ExportAccessObjects "<folder>"` in the
+   Immediate window (Access does this export itself, so no skill can). Add business documents,
+   screenshots and sample files to the folder, then say: "package the export in
+   `D:\exports\A99-2026-11-06` as `A99-export.zip`, the database is `D:\data\A99.mdb`"
+   (`/ak:investigate import-sources ...`, `$ak import-sources ...`). The agent fills in the exporter name
+   and its version from `export-manifest.txt`. Keep the database path: it is the only way to notice
+   later that the export went stale.
 4. **Send the zip.** It holds the application's object text: treat it as the database itself, never
    commit it or put it in a shared repository. A split application is one zip per `.mdb`.
 
