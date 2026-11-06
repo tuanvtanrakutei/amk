@@ -13,14 +13,17 @@ An owner on macOS or Linux can work the whole pipeline except reading a live Acc
 
 - CI runs the suite on macOS as well as Windows and Linux. The README and CONTRIBUTING say which steps need Windows and give the macOS/Linux setup.
 
+### Added
+
+- `init` marks each package `role: unknown` and the topology `split_file` when `input/` holds two or more packages, as it does for two `.mdb` files, and the manifest header says how to set the roles. An `import-source-manifest.yaml` at the root of `input/` itself now stops `init` with the fix (put the package in its own folder) instead of being skipped while its files were read as loose ones.
+- One path from a Windows export to an owner on any operating system. `ak.py import-sources --zip <FILE>` writes the export and its `import-source-manifest.yaml` as a single deterministic zip, and `ak.py init --source <zip or folder>` unpacks a package that carries the manifest into its own folder under `input/` and declares it as one `format: directory` artifact, so the adapter verifies it (`HASH_MISMATCH`, `UNDECLARED_PACKAGE_MEMBER`). Before, `init` read the files of such a package one by one and skipped the manifest, so nothing verified them. A zip or folder without the manifest is read as loose files, as before. `access-extraction-guide.md`, `input-preconditions.md` and the README say how to make and receive the package and what it lacks compared with a live extraction (no declared relationships, no freshness check without the database).
+
 ## [2.31.2] - 2026-11-05
 
 Backlog entry A144: **migrations are committed by default.** `MIGRATIONS_POLICY` gains `per-environment` for a project whose migration files are git-ignored and generated on each environment; `owned` is the default and means the migration is committed with the model change.
 
 ### Added
 
-- `init` marks each package `role: unknown` and the topology `split_file` when `input/` holds two or more packages, as it does for two `.mdb` files, and the manifest header says how to set the roles. An `import-source-manifest.yaml` at the root of `input/` itself now stops `init` with the fix (put the package in its own folder) instead of being skipped while its files were read as loose ones.
-- One path from a Windows export to an owner on any operating system. `ak.py import-sources --zip <FILE>` writes the export and its `import-source-manifest.yaml` as a single deterministic zip, and `ak.py init --source <zip or folder>` unpacks a package that carries the manifest into its own folder under `input/` and declares it as one `format: directory` artifact, so the adapter verifies it (`HASH_MISMATCH`, `UNDECLARED_PACKAGE_MEMBER`). Before, `init` read the files of such a package one by one and skipped the manifest, so nothing verified them. A zip or folder without the manifest is read as loose files, as before. `access-extraction-guide.md`, `input-preconditions.md` and the README say how to make and receive the package and what it lacks compared with a live extraction (no declared relationships, no freshness check without the database).
 - `dev_stack.py schema-diff [--base REF] [--local]`: the schema operations `HEAD` makes against its merge base with `REF`, for a `per-environment` project. It generates the merge base's migrations in a temporary copy, copies them into a temporary copy of `HEAD`'s backend and prints `makemigrations --check --dry-run -v 3` there. Exit 0 no change, 3 the operations are printed, 2 could not run. It never writes into the project's backend folders.
 - `MIGRATIONS_POLICY: per-environment` in `PROJECT_CONFIG.md` §3.
 
