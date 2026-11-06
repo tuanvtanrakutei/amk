@@ -42,6 +42,7 @@ APP_ID_PATTERN = r"[A-Za-z0-9_-]+"
 # Folders the extraction writes that carry evidence under the layout both routes share
 # (specifications/evidence-layout.yaml). Everything else in its output is its own receipt.
 CONTAINERS = ("forms", "reports", "macros", "vba", "queries")
+EXTRA_FOLDERS = ("documents", "screenshots", "samples", "report-samples")
 SCHEMA_FILES = ("tables.json", "relations.json")
 
 
@@ -55,6 +56,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--timeout", type=int, default=1800, help="Seconds before a hung Access host is stopped (default 1800).")
     parser.add_argument("--skip-object-export", action="store_true",
                         help="DAO tier only: schema and queries, no forms, reports, macros or modules.")
+    parser.add_argument("--extras", help="A folder (for example an app's input/) whose documents/, screenshots/, samples/ and "
+                        "report-samples/ subfolders are added to the zip. Nothing else in it is read.")
     parser.add_argument("--overwrite", action="store_true", help="Replace an existing zip.")
     return parser.parse_args(argv)
 
@@ -92,6 +95,21 @@ def collect_export(stage: Path, export: Path) -> dict[str, int]:
     return counts
 
 
+def collect_extras(extras: Path, export: Path) -> dict[str, int]:
+    """Copy the person-supplied evidence folders the layout declares; ignore everything else."""
+    counts: dict[str, int] = {}
+    for name in EXTRA_FOLDERS:
+        source = extras / name
+        files = sorted(path for path in source.rglob("*") if path.is_file()) if source.is_dir() else []
+        for path in files:
+            target = export / name / path.relative_to(source)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+        if files:
+            counts[name] = len(files)
+    return counts
+
+
 def write_summary(export: Path, counts: dict[str, int], tiers: dict[str, Any], warnings: int) -> None:
     """The producer's own account, written at the package root as the VBA exporter does."""
     lines = [
@@ -125,6 +143,8 @@ def main(argv: list[str] | None = None) -> int:
         return fail("NOT_APPLICABLE", "Exporting needs Microsoft Access, which runs on Windows. Run this on the Windows host that has the database.")
     if AUTHORIZATION not in args.authorize:
         return fail("REFUSED", f"Pass --authorize {AUTHORIZATION}. Extraction copies the database and opens the copy in Access.")
+    if args.extras and not Path(args.extras).expanduser().is_dir():
+        return fail("REFUSED", f"--extras is not a folder: {args.extras}")
     if not re.fullmatch(APP_ID_PATTERN, args.app_id):
         return fail("REFUSED", "--app-id may contain only letters, digits, underscores and hyphens.")
     database = Path(args.database).expanduser().resolve()
@@ -164,7 +184,8 @@ def main(argv: list[str] | None = None) -> int:
         export.mkdir()
         counts = collect_export(stage, export)
         warnings = receipt.get("warnings") or []
-        write_summary(export, counts, tiers, len(warnings))
+        extra_counts = collect_extras(Path(args.extras).expanduser().resolve(), export) if args.extras else {}
+        write_summary(export, {**counts, **extra_counts}, tiers, len(warnings))
 
         target.parent.mkdir(parents=True, exist_ok=True)
         packed = subprocess.run(
@@ -181,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
             "zip": str(target),
             "zip_members": packed_summary.get("zip_members"),
             "tiers": {"dao": bool(tiers["dao"]), "access_host_object_export": bool(tiers["objects"])},
-            "exported": counts,
+            "exported": {**counts, **extra_counts},
             "kinds": packed_summary.get("kinds"),
             "extraction_warnings": warnings[:20],
             "lacks": lacks(counts, tiers),

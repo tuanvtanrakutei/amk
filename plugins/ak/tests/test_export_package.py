@@ -107,3 +107,17 @@ def test_blocked_extraction_writes_no_zip(tmp_path: Path, monkeypatch, capsys) -
     assert _run(tmp_path, "--authorize", ep.AUTHORIZATION) == 3
     assert json.loads(capsys.readouterr().out)["status"] == "BLOCKED"
     assert not (tmp_path / "out.zip").exists()
+
+
+def test_extras_are_added_and_only_the_declared_folders(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(ep.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(ep.subprocess, "run", _fake_extraction(True))
+    extras = tmp_path / "input"
+    (extras / "documents").mkdir(parents=True)
+    (extras / "documents" / "spec.txt").write_text("x", encoding="utf-8")
+    (extras / "interviews").mkdir()
+    (extras / "interviews" / "a.txt").write_text("y", encoding="utf-8")
+    assert _run(tmp_path, "--authorize", ep.AUTHORIZATION, "--extras", str(extras)) == 0
+    names = set(zipfile.ZipFile(tmp_path / "out.zip").namelist())
+    assert "documents/spec.txt" in names
+    assert not any(name.startswith("interviews/") for name in names)
