@@ -351,3 +351,15 @@ def test_a_windows_host_without_a_ready_runtime_still_gets_the_smoke_test_advice
     )
     assert ready["runtime_status"] == "READY"
     assert not any("smoke-test" in w or "not Windows" in w for w in ready_warnings)
+
+
+def test_install_hint_gives_venv_commands_only_when_pip_refuses(monkeypatch) -> None:
+    import preflight
+    import sys
+
+    monkeypatch.setattr(preflight, "python_is_externally_managed", lambda: False)
+    assert preflight.install_requirements_hint() == "Run `pip install -r plugins/ak/requirements.txt`."
+    monkeypatch.setattr(preflight, "python_is_externally_managed", lambda: True)
+    hint = preflight.install_requirements_hint()
+    assert "-m venv .venv" in hint and "-m pip install -r plugins/ak/requirements.txt" in hint
+    assert ("Scripts" in hint) == (sys.platform == "win32")
