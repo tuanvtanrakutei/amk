@@ -400,10 +400,25 @@ with open(here / "log.txt", "a") as log:
 # the server's own output is kept: when a host never gets an answer from it, that file is the
 # only record of why (a failure message prints it)
 server_log = open(here / "server.log", "w")
-proc = subprocess.Popen([sys.executable, "-u", "-m", "http.server", port, "--bind", "127.0.0.1"], cwd=here,
+proc = subprocess.Popen([sys.executable, "-u", str(here / "stub.py"), port], cwd=here,
                         stdout=server_log, stderr=subprocess.STDOUT)
 (here / "pid.txt").write_text(str(proc.pid))
 '''
+
+STUB = '''\
+import http.server, socketserver, sys, time
+t0 = time.monotonic()
+print("starting", flush=True)
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+class Server(socketserver.TCPServer):
+    allow_reuse_address = True
+with Server(("127.0.0.1", int(sys.argv[1])), Quiet) as httpd:
+    print("listening after %.2f s" % (time.monotonic() - t0), flush=True)
+    httpd.serve_forever()
+'''
+
 
 STOP = '''\
 import os, pathlib, signal, sys
@@ -436,6 +451,7 @@ def served(root: Path, two_screens: bool = False, ready: bool = True) -> dict:
     svc.mkdir(exist_ok=True)
     (svc / "serve.py").write_text(SERVE, encoding="utf-8")
     (svc / "stop.py").write_text(STOP, encoding="utf-8")
+    (svc / "stub.py").write_text(STUB, encoding="utf-8")
     (svc / "against.py").write_text(AGAINST, encoding="utf-8")
     port = free_port()
     cfg = config(root, rules=["BR-SHP-01", "BR-SHP-02", "BR-SHP-03"],
