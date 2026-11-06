@@ -115,9 +115,22 @@ def test_extras_are_added_and_only_the_declared_folders(tmp_path: Path, monkeypa
     extras = tmp_path / "input"
     (extras / "documents").mkdir(parents=True)
     (extras / "documents" / "spec.txt").write_text("x", encoding="utf-8")
-    (extras / "interviews").mkdir()
-    (extras / "interviews" / "a.txt").write_text("y", encoding="utf-8")
+    (extras / "notes").mkdir()
+    (extras / "notes" / "a.txt").write_text("y", encoding="utf-8")
     assert _run(tmp_path, "--authorize", ep.AUTHORIZATION, "--extras", str(extras)) == 0
     names = set(zipfile.ZipFile(tmp_path / "out.zip").namelist())
     assert "documents/spec.txt" in names
-    assert not any(name.startswith("interviews/") for name in names)
+    assert not any(name.startswith("notes/") for name in names)
+
+
+def test_extras_carry_interview_records(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(ep.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(ep.subprocess, "run", _fake_extraction(True))
+    extras = tmp_path / "input"
+    (extras / "interviews").mkdir(parents=True)
+    (extras / "interviews" / "Order Support 2026-01-05.md").write_text("Q1: A: yes", encoding="utf-8")
+    (extras / "interviews" / "受注確認.md").write_text("synthetic", encoding="utf-8")
+    assert _run(tmp_path, "--authorize", ep.AUTHORIZATION, "--extras", str(extras)) == 0
+    names = set(zipfile.ZipFile(tmp_path / "out.zip").namelist())
+    assert "interviews/Order Support 2026-01-05.md" in names
+    assert "interviews/受注確認.md" in names

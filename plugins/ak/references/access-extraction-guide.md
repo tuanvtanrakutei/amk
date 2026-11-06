@@ -51,7 +51,7 @@ manifest with `--source-database` recorded, and packs `<APP_ID>-export.zip`. Not
 behind; the snapshot is removed. The extractor redacts connect strings and `--password-env` keeps the
 password off the command line. It refuses without `--authorize access_snapshot_extract` and on a host
 that is not Windows. The zip carries no `ui/controls.json` (the VBA exporter writes it; controls are
-still read from the form definitions), and no business documents, screenshots or samples: add those to
+still read from the form definitions), and no business documents, screenshots, samples or interviews unless you pass `--extras <folder>` (its `documents/ screenshots/ samples/ report-samples/ interviews/` are added), or use
 the manual route. If the Access host cannot start, it falls back to the DAO tier (schema and queries
 only) and says so.
 
@@ -105,7 +105,7 @@ python scripts/ak.py import-sources --source <EXPORT_FOLDER_NAMED_APP_ID> \
 
 The producer and its version come from the `export-manifest.txt` the exporter wrote, the logical-id prefix from the folder's name, and a bare `--zip` writes `<prefix>-export.zip` beside the folder; each has a flag (`--producer-id`, `--producer-version`, `--logical-id-prefix`, `--zip <FILE>`) that wins. This classifies every file by its folder, records each file's SHA-256, writes `import-source-manifest.yaml` and packs the files and that manifest into one zip. Pass `--source-database` here, while the database is at hand: the digest it records is what lets a later run notice an export gone stale. Add `--dry-run` first to see the plan without writing anything. A file in a folder the kit does not recognize stops the command (recognized: `forms reports macros vba modules queries schema ui documents screenshots samples reports-out sql`, plus `export-manifest.txt` at the root); move it, or accept it as unclassified metadata with `--allow-unclassified`. A split application is one export and one zip per `.mdb`, each with its own `--logical-id-prefix`.
 
-Send the zip. It holds the application's object text, so it is as sensitive as the database itself: never commit it or put it in a shared repository.
+Send the zip. It holds the application's object text, and any interview records you added, which can hold personal remarks, so it is as sensitive as the database itself: never commit it or put it in a shared repository.
 
 ### If you receive the package (any operating system)
 
@@ -123,7 +123,7 @@ A split application arrives as two packages. `init` then marks both `role: unkno
 
 If you unpack a package by hand, put it in a folder of its own under `input/`. A manifest at the root of `input/` itself stops `init` with the fix, because the folders you add beside the package would not be declared by it.
 
-A package that carries `documents/`, `screenshots/`, `samples/` or `report-samples/` (outbound samples) delivers them as evidence: `init` copies each into the matching `input/` folder after checking its digest against the manifest, and refuses the package if one differs. Put such files in the export folder before running the manifest command. A package unpacked by hand is not lifted, so add those files under `input/` yourself. Add the rest of the evidence beside the package (hand the files to the agent and it sorts them): documents under `input/documents/`, screen captures under `input/screenshots/`, and so on (`input/README.md` lists them). Adding files inside the unpacked package folder makes acquisition fail on purpose; keep your own files outside it.
+A package that carries `documents/`, `screenshots/`, `samples/`, `report-samples/` (outbound samples) or `interviews/` (recorded answers) delivers them as evidence: `init` copies each into the matching `input/` folder after checking its digest against the manifest, and refuses the package if one differs. Put such files in the export folder before running the manifest command. A package unpacked by hand is not lifted, so add those files under `input/` yourself. Add the rest of the evidence beside the package (hand the files to the agent and it sorts them): documents under `input/documents/`, screen captures under `input/screenshots/`, and so on (`input/README.md` lists them). Adding files inside the unpacked package folder makes acquisition fail on purpose; keep your own files outside it.
 
 ### What an export package does not carry, compared with a live extraction
 

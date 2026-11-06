@@ -152,6 +152,13 @@ def test_report_samples_is_a_package_container_and_reports_out_keeps_its_meaning
     assert bim.classify(Path("reports-out/x.txt"))[0] == "report_output"
 
 
+def test_interviews_is_a_package_container_declared_as_a_document() -> None:
+    # The schema and adapter know no `interview` kind; the evidence class comes from the
+    # folder `init --source` lifts the file into, so `document` is the honest kind.
+    assert bim.classify(Path("interviews/Order Support 2026-01-05.md")) == ("document", "documentation")
+    assert bim.classify(Path("interviews/受注確認.md")) == ("document", "documentation")
+
+
 def _bare_args(**overrides) -> argparse.Namespace:
     defaults = {"producer_id": None, "producer_version": None, "logical_id_prefix": None, "zip": None}
     return argparse.Namespace(**{**defaults, **overrides})

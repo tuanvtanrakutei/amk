@@ -50,8 +50,8 @@ containers:
     kind: document
     role: documentation
     description: Business documents. No runtime route exists; a person supplies these.
-      `init --source` lifts documents/, screenshots/, samples/ and report-samples/ out of a
-      verified package into input/, so they count as evidence there.
+      `init --source` lifts documents/, screenshots/, samples/, report-samples/ and
+      interviews/ out of a verified package into input/, so they count as evidence there.
   screenshots:
     kind: screenshot
     role: interface
@@ -68,6 +68,18 @@ containers:
     role: interface
     description: Real outputs the application produced - printed reports, exports. Settles
       an outbound contract. Lifted into input/report-samples/ when a package is received.
+  interviews:
+    # Declared as `document` (role documentation): the manifest schema and the adapter
+    # know no `interview` kind, and a recorded answer is a written record a person
+    # supplies, as a business document is. A new kind would have to be added to the
+    # schema, the adapter's routing and the bundle shape for no gain, because the
+    # evidence class comes from the folder `init --source` lifts it into
+    # (input/interviews/ is INTERVIEW evidence), not from the manifest kind.
+    # May hold personal remarks: a package carrying it is handled like the database.
+    kind: document
+    role: documentation
+    description: Recorded answers from a named person on a named date. Lifted into
+      input/interviews/ when a package is received, where it counts as INTERVIEW evidence.
   reports-out:
     # The exporter's own report-output capture, routed into databases.objects. Not
     # evidence: put real outputs a person supplies in report-samples/ instead.

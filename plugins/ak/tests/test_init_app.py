@@ -305,7 +305,7 @@ def test_a_zip_made_on_windows_initializes_the_same_on_any_platform(tmp_path: Pa
 # are read from input/<folder>, and a package unpacks into a folder of its own, so these
 # members used to count as nothing and Phase 4 stayed blocked for an owner holding only
 # the package.
-def _evidence_package(tmp_path: Path, with_evidence: bool = True) -> Path:
+def _evidence_package(tmp_path: Path, with_evidence: bool = True, with_interviews: bool = False) -> Path:
     import argparse
     import build_import_manifest as bim
 
@@ -317,6 +317,10 @@ def _evidence_package(tmp_path: Path, with_evidence: bool = True) -> Path:
                              ("documents", "spec.pdf"), ("report-samples", "invoice.pdf")):
             (source / folder).mkdir()
             (source / folder / name).write_bytes(b"synthetic " + name.encode("utf-8"))
+    if with_interviews:
+        (source / "interviews").mkdir()
+        (source / "interviews" / "Order Support 2026-01-05.md").write_bytes(b"Q1: Is the form used? A: yes (synthetic)")
+        (source / "interviews" / "受注確認.md").write_bytes("合成の回答".encode("utf-8"))
     args = argparse.Namespace(
         producer_id="ExportAccessObjects.bas", producer_version="test", logical_id_prefix="APP",
         output=None, allow_unclassified=False, dry_run=False, source_database=None)
@@ -344,6 +348,56 @@ def test_a_package_carries_samples_screenshots_and_documents_as_evidence(tmp_pat
     assert ("SAMPLE_DATA", "受注サンプル.csv") in inventory
     # The package itself stays whole, so the adapter still verifies every member.
     assert (app_root / "input" / "pkg" / "samples" / "受注サンプル.csv").is_file()
+
+
+def test_a_package_carries_interview_records_as_interview_evidence(tmp_path: Path) -> None:
+    import evidence_classes
+
+    archive = _evidence_package(tmp_path, with_evidence=False, with_interviews=True)
+    app_root = tmp_path / "A99"
+    run_init(app_root, "A99", "--source", str(archive))
+
+    assert (app_root / "input" / "interviews" / "Order Support 2026-01-05.md").is_file()
+    assert (app_root / "input" / "interviews" / "受注確認.md").is_file()
+    assert "INTERVIEW" in evidence_classes.observe(set(), app_root)
+    # The package stays whole, so the adapter still verifies every member.
+    assert (app_root / "input" / "pkg" / "interviews" / "受注確認.md").is_file()
+
+
+def test_a_tampered_carried_interview_is_refused(tmp_path: Path) -> None:
+    import zipfile
+
+    good = _evidence_package(tmp_path, with_evidence=False, with_interviews=True)
+    tampered = tmp_path / "tampered.zip"
+    with zipfile.ZipFile(good) as source, zipfile.ZipFile(tampered, "w") as target:
+        for info in source.infolist():
+            data = source.read(info.filename)
+            if info.filename.startswith("interviews/"):
+                data += b" edited"
+            target.writestr(info.filename, data)
+
+    app_root = tmp_path / "A98"
+    result = subprocess.run(
+        [sys.executable, str(PACKAGE / "scripts" / "init_app.py"), "--app-root", str(app_root),
+         "--app-id", "A98", "--name-en", "Test App", "--source", str(tampered)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    assert result.returncode != 0
+    assert "digest" in result.stderr
+    assert not (app_root / "input" / "interviews").exists() or not any((app_root / "input" / "interviews").iterdir())
+
+
+def test_a_different_interview_already_in_input_stops_init_before_anything_is_copied(tmp_path: Path) -> None:
+    archive = _evidence_package(tmp_path, with_evidence=False, with_interviews=True)
+    app_root = tmp_path / "A97"
+    (app_root / "input" / "interviews").mkdir(parents=True)
+    (app_root / "input" / "interviews" / "Order Support 2026-01-05.md").write_bytes(b"someone else's record")
+    result = subprocess.run(
+        [sys.executable, str(PACKAGE / "scripts" / "init_app.py"), "--app-root", str(app_root),
+         "--app-id", "A97", "--name-en", "Test App", "--adopt-existing", "--source", str(archive)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    assert result.returncode != 0
+    assert "already exists" in result.stderr
+    assert not (app_root / "input" / "interviews" / "受注確認.md").exists()
 
 
 def test_a_tampered_carried_sample_is_refused(tmp_path: Path) -> None:
