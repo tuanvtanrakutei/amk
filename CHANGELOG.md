@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.33.0] - 2026-11-06
 
 The owner works through skill commands and the agent runs the scripts. Five command-line steps an owner used to type or work around are now inferred or enforced, one command turns an Access database into the hand-over zip, the hand-over to the modernize repository after Phase 5 no longer needs a manual sync, and the owner review page states each fact once.
 
