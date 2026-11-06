@@ -268,3 +268,34 @@ def test_init_writes_the_interview_guide_without_claiming_interview_evidence(
     assert "EC-01" in text, "and why the class carries the weight it does"
 
     assert "INTERVIEW" not in evidence_classes.observe(set(), app_root)
+
+
+# An owner on macOS or Linux receives the export as a .zip made on a Windows host. Windows
+# archivers write member names with a backslash, which a Unix extractor takes for part of a
+# file name; the package must still land in forms/, queries/ and schema/ and be classified
+# from there, exactly as it is on the machine that made it.
+def test_a_zip_made_on_windows_initializes_the_same_on_any_platform(tmp_path: Path) -> None:
+    import zipfile
+
+    SEP = chr(92)  # the separator a Windows archiver writes
+    archive = tmp_path / "export.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr(f"forms{SEP}OrderEntry.txt", "Version =20")
+        bundle.writestr(f"forms{SEP}印刷設定.txt", "Version =20")
+        bundle.writestr(f"queries{SEP}qOrders.sql", "SELECT 1;")
+        bundle.writestr(f"schema{SEP}tables.txt", "{}")
+
+    app_root = tmp_path / "A97"
+    run_init(app_root, "A97", "--source", str(archive))
+
+    inputs = app_root / "input"
+    assert (inputs / "forms" / "OrderEntry.txt").is_file()
+    assert (inputs / "forms" / "印刷設定.txt").is_file()
+    assert (inputs / "queries" / "qOrders.sql").is_file()
+    assert not [p for p in inputs.iterdir() if "\\" in p.name], "a backslash must never end up in a file name"
+
+    _, artifacts = init_app.discover_sources(app_root)
+    by_id = {a["id"]: a for a in artifacts}
+    assert by_id["ORDERENTRY"]["kind"] == "source_export"
+    assert by_id["ORDERENTRY"]["acquisition"] == "imported"
+    assert all(a["acquisition"] == "imported" for a in artifacts), "an export needs no Access runtime"
