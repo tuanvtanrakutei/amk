@@ -1,10 +1,20 @@
 # Changelog
 
-## [Unreleased]
+## [2.33.1] - 2026-11-06
+
+A package carries interview records, and the PDF reader's minimum version now includes three security fixes.
 
 ### Added
 
 - A verified export package can now carry interview records. `interviews/` is a package container (declared as `document`, role `documentation`: the manifest schema and adapter have no `interview` kind, and the evidence class comes from the folder it is lifted into, not from the kind), so `import-sources` accepts it without `--allow-unclassified`. `init --source` lifts it into `input/interviews/` under the same digest check and refusals as the other evidence folders, where it counts as INTERVIEW evidence, and `export-package --extras` adds it to the zip. Interview records can hold personal remarks, so a zip that carries them is as sensitive as the database. A package without `interviews/` is unchanged. Before this, an `interviews/` folder in a package was refused as unclassified.
+
+### Security
+
+- `requirements-documents.txt` raises `pypdf` to `>=6.21.4,<7`. 6.21.4 limits the page attributes copied while flattening, detects the end of file when reading a standard xref table trailer, and fixes loop detection when cloning a dictionary object: a malformed PDF could exhaust time or memory. The reader is optional; an installation that already has an older `pypdf` keeps it until upgraded.
+
+### Changed
+
+- `requirements-dev.txt` raises `pytest` to `>=9.2.0,<10` (development only).
 
 ## [2.33.0] - 2026-11-06
 
