@@ -142,6 +142,6 @@ It is honest only when the sample files no longer exist. `boundary_authority_res
 
 ### If your agent cannot run skills
 
-Each step is a script: `ak.py init --root ~/work --app-id A99 --name-en "Order Support" --source A99-export.zip`,
+Each step is a script: `ak.py init --app-id A99 --source A99-export.zip`,
 `ak.py preflight --app-root ~/work/A99`, `ak.py acquire plan ~/work/A99`, `ak.py acquire run ~/work/A99`,
 all as `python3 <kit>/plugins/ak/scripts/ak.py ...`. `ak.py <command> --help` lists the flags.

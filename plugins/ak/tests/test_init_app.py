@@ -377,3 +377,18 @@ def test_a_package_without_evidence_folders_is_unchanged(tmp_path: Path) -> None
 
     assert evidence_classes.observe(set(), app_root) == {}
     assert not (app_root / "input" / "samples").exists() or not any((app_root / "input" / "samples").iterdir())
+
+
+def test_init_defaults_root_to_cwd_and_name_to_app_id(tmp_path: Path) -> None:
+    result = subprocess.run(
+        [sys.executable, str(PACKAGE / "scripts" / "init_app.py"), "--app-id", "A93"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+        cwd=tmp_path)
+    assert result.returncode == 0, result.stderr or result.stdout
+    manifest = (tmp_path / "A93" / "manifest.yaml").read_text(encoding="utf-8")
+    assert 'name_en: "A93"' in manifest
+    assert "Defaults used: --name-en A93, --root" in result.stdout
+
+
+def test_init_reports_no_defaults_when_everything_is_explicit(tmp_path: Path) -> None:
+    assert "Defaults used" not in run_init(tmp_path / "A92", "A92")

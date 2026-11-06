@@ -200,7 +200,7 @@ Order for one app: `init` → `assess` → `acquire` → `derive` → `documents
 | `$ak references --app-root <PATH>` | Every source read, with its digest. |
 | `$ak citations` / `$ak conformance` | Fail on a citation to a missing evidence id; check a document carries what its phase contract promises. |
 | `$ak backfill-needs --app-root <PATH>` | Give open questions the block the decision queue reads. |
-| `$ak import-sources --source <DIR> --producer-id <ID> --producer-version <V> --logical-id-prefix <APP_ID> [--source-database <MDB>] [--zip <FILE>]` | Write the manifest (every file, its SHA-256 and class) an already-exported source tree needs; `--zip` also packs the folder and manifest into one file for another machine. |
+| `$ak import-sources --source <DIR> [--source-database <MDB>] [--zip [<FILE>]]` | Write the manifest (every file, its SHA-256 and class) an already-exported source tree needs; The producer and its version are read from the export's `export-manifest.txt` (otherwise pass `--producer-id` and `--producer-version`), the logical-id prefix defaults to the folder's name (`--logical-id-prefix`), and `--zip` also packs the folder and manifest into one file for another machine (`<prefix>-export.zip` beside the folder when no file is named). |
 | `ak.py migrate-workspace --workspace <PATH> [--apply]` | Script only. Move a workspace laid out before 2.10.0 into `input/`, `output/` and `.ak/`; without `--apply` it prints the plan. |
 | `$ak clean --app-root <PATH>` | Report what a workspace no longer needs; remove it with `--delete`. |
 | `$ak render <APP_ID> [LANG]` | Final deliverables (EN, JA or VI), after QA passes. |

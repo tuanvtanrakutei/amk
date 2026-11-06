@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-Documentation and skill wording only; no script, schema or contract changed. The owner works through skill commands and the agent runs the scripts.
+The owner works through skill commands and the agent runs the scripts.
+
+Five command-line steps an owner used to type or work around are now inferred or enforced.
 
 ### Documentation
 
@@ -14,6 +16,14 @@ Documentation and skill wording only; no script, schema or contract changed. The
 
 - `investigate` skill: states the three spellings of one request, says to fill in what the user left out (workspace folder, English name, exporter id and version from `export-manifest.txt`, zip name) and ask only for the source database; asks the user once for `role:` of a split application and writes it itself; runs the four refresh commands when files are added; records the Phase 4 waiver only when the user says the files no longer exist; ends the investigation by naming `/ak:owner-review`. The description now matches the owner and Windows-colleague requests. The stale `sources/` path is `input/`.
 - `modernize-screen` skill offers to run `bootstrap-project` when the project has no `PROJECT_CONFIG.md` instead of asking for a path, and its description says an application id belongs to `investigate`. `bootstrap-project` lists `/ak:bootstrap-project` among its examples.
+- `ak.py init` no longer needs `--root` or `--name-en`. The workspace is `<current directory>/<APP_ID>` and the English name is the app id; the command prints the defaults it used. Every earlier invocation behaves as before.
+- `ak.py import-sources` reads the producer and its version from the `exporter_version=` line of the export's `export-manifest.txt`, takes the logical-id prefix from the source folder's name, and a bare `--zip` writes `<prefix>-export.zip` beside the folder. A source with no such line fails naming `--producer-id` or `--producer-version`. Explicit flags win.
+- `phase requirements --waive` records who answers for the waiver: `--by <name>`, default `git config user.name`, then the OS user. The report's `waived` entries gain a `by` field.
+- `preflight` prints the two commands that create a workspace-local virtual environment when the interpreter refuses `pip install` (PEP 668, `EXTERNALLY-MANAGED`); it installs nothing.
+
+### Fixed
+
+- `owner-review` shipped without `agents/openai.yaml`. `validate_structure.py` now requires one for every skill.
 
 ## [2.32.0] - 2026-11-06
 

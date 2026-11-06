@@ -83,12 +83,11 @@ Only the export needs Windows and Microsoft Access. Everything after it runs on 
 **On the Windows machine** (the one that can open the database), after `ExportAccessObjects` has written its folder, ask the agent: "package the export in `<EXPORT_FOLDER>` as `<APP_ID>-export.zip`, the database is `<THE_MDB>`" (`/ak:investigate import-sources ...` in Claude Code, `$ak import-sources ...` in Codex). It fills in everything but the database path from the export itself (the exporter's version is the `exporter_version=` line of `export-manifest.txt`) and runs:
 
 ```bash
-python scripts/ak.py import-sources --source <EXPORT_FOLDER> \
-  --producer-id ExportAccessObjects.bas --producer-version <DATE_OR_VERSION_OF_THE_BAS> \
-  --logical-id-prefix <APP_ID> --source-database <THE_MDB> --zip <APP_ID>-export.zip
+python scripts/ak.py import-sources --source <EXPORT_FOLDER_NAMED_APP_ID> \
+  --source-database <THE_MDB> --zip
 ```
 
-This classifies every file by its folder, records each file's SHA-256, writes `import-source-manifest.yaml` and packs the files and that manifest into one zip. Pass `--source-database` here, while the database is at hand: the digest it records is what lets a later run notice an export gone stale. Add `--dry-run` first to see the plan without writing anything. A file in a folder the kit does not recognize stops the command (recognized: `forms reports macros vba modules queries schema ui documents screenshots samples reports-out sql`, plus `export-manifest.txt` at the root); move it, or accept it as unclassified metadata with `--allow-unclassified`. A split application is one export and one zip per `.mdb`, each with its own `--logical-id-prefix`.
+The producer and its version come from the `export-manifest.txt` the exporter wrote, the logical-id prefix from the folder's name, and a bare `--zip` writes `<prefix>-export.zip` beside the folder; each has a flag (`--producer-id`, `--producer-version`, `--logical-id-prefix`, `--zip <FILE>`) that wins. This classifies every file by its folder, records each file's SHA-256, writes `import-source-manifest.yaml` and packs the files and that manifest into one zip. Pass `--source-database` here, while the database is at hand: the digest it records is what lets a later run notice an export gone stale. Add `--dry-run` first to see the plan without writing anything. A file in a folder the kit does not recognize stops the command (recognized: `forms reports macros vba modules queries schema ui documents screenshots samples reports-out sql`, plus `export-manifest.txt` at the root); move it, or accept it as unclassified metadata with `--allow-unclassified`. A split application is one export and one zip per `.mdb`, each with its own `--logical-id-prefix`.
 
 Send the zip. It holds the application's object text, so it is as sensitive as the database itself: never commit it or put it in a shared repository.
 
@@ -98,7 +97,7 @@ Say `init <APP_ID> --source <APP_ID>-export.zip`, then `next <APP_ID>` (`/ak:inv
 
 ```bash
 pip install "PyYAML>=6.0.3,<7" "jsonschema>=4.26.0,<5"
-python scripts/ak.py init --root <WORKSPACE_PARENT> --app-id <APP_ID> --name-en "<APP NAME>" --source <APP_ID>-export.zip
+python scripts/ak.py init --app-id <APP_ID> --source <APP_ID>-export.zip
 python scripts/ak.py preflight --app-root <WORKSPACE_PARENT>/<APP_ID>
 ```
 

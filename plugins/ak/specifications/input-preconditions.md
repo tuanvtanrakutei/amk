@@ -84,8 +84,8 @@ appeared or vanished, what each file is, and what produced the export. Ask the a
 
 ```
 python scripts/ak.py import-sources --source <PACKAGE_DIR> \
-  --producer-id <WHAT_EXPORTED_IT> --producer-version <ITS_VERSION> \
-  --logical-id-prefix <ARTIFACT_ID> [--source-database <THE_MDB>]
+  [--producer-id <WHAT_EXPORTED_IT> --producer-version <ITS_VERSION>] \
+  [--logical-id-prefix <ARTIFACT_ID>] [--source-database <THE_MDB>]
 ```
 
 Pass `--source-database` whenever the database is available. It records that
@@ -124,7 +124,7 @@ python scripts/ak.py phase requirements --app-root <APP_ROOT> --phase 4 \
 ```
 
 `phase requirements` names which of the three parts (sample input, sample output, matrix row) is still missing, lists only the routes that close it, and ends with the command that checks again. A waiver is honest when the files no longer exist (the report is retired, the sender is gone); it is not a
-substitute for asking for them. The waiver and its reason are recorded in the receipt.
+substitute for asking for them. The waiver, its reason and who answers for it (`--by`, default the git user name) are recorded in the receipt.
 
 When VBA or SQL is absent, the affected phases still run but must mark the
 missing coverage as an assumption or open question rather than guessing.
