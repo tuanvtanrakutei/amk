@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+An owner on macOS or Linux can work the whole pipeline except reading a live Access database.
+
+### Fixed
+
+- The hooks started `python`, which a macOS or Linux machine often does not have, so the session summary and the Stop check silently never ran. They start `python3` when it works and `python` otherwise.
+- `preflight.py` on a machine that is not Windows reports `runtime_status: NOT_APPLICABLE` and tells the owner to use an export from a Windows host, instead of asking for a smoke test that cannot pass there.
+
+### Changed
+
+- CI runs the suite on macOS as well as Windows and Linux. The README and CONTRIBUTING say which steps need Windows and give the macOS/Linux setup.
+
 ## [2.31.2] - 2026-11-05
 
 Backlog entry A144: **migrations are committed by default.** `MIGRATIONS_POLICY` gains `per-environment` for a project whose migration files are git-ignored and generated on each environment; `owned` is the default and means the migration is committed with the model change.

@@ -406,7 +406,12 @@ def input_preconditions(manifest: Path | None, needs: dict[str, bool], access: d
         runtime_status = access.get("runtime_status")
         block["runtime_status"] = runtime_status
         block["selected_host"] = access.get("selected_host")
-        if runtime_status != "READY":
+        if access.get("windows") is False:
+            # Not a defect of this machine: Access automation exists only on Windows. The
+            # owner's later phases need exports, not a live host.
+            block["runtime_status"] = "NOT_APPLICABLE"
+            warnings.append("Access database present, and this host is not Windows, so live extraction cannot run here. Export the VBA/SQL on a Windows host and use import mode; the later phases run on any platform.")
+        elif runtime_status != "READY":
             warnings.append("Access database present but no READY runtime host; run scripts/access_runtime.py --smoke-test, or export VBA/SQL on a compatible host and use export mode.")
     return block, warnings
 

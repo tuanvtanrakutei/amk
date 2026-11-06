@@ -18,6 +18,17 @@ py -3.11 -m venv .venv
 python -m pip install -r plugins/ak/requirements-dev.txt
 ```
 
+On macOS or Linux:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r plugins/ak/requirements-dev.txt
+```
+
+Only live Access extraction (`extract_access.ps1` and the `capture_*` PowerShell scripts) needs
+Windows. CI runs the suite on Windows, Linux and macOS.
+
 ## Validation
 
 The full suite, run by CI on every pull request and by `check_release.py` before a release:
