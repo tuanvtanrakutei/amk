@@ -66,12 +66,15 @@ schema/tables.json                 tables, fields, indexes, linked tables
 schema/relations.json              optional: declared relationships
 ui/controls.json                   control inventory (visible, attached label)
 export-manifest.txt                counts and skipped objects
+documents/  screenshots/           optional: business documents, screen captures
+samples/  report-samples/          optional: sample input files, sample output files (PDF, Excel, CSV)
 ```
 
-The zip carries the extracted objects only. Documents, screenshots and sample input/output files
-(PDF, Excel, CSV) do **not** count as evidence from inside a package: the kit counts them only from
-`input/documents/`, `input/screenshots/`, `input/samples/` and `input/report-samples/`. A Windows
-colleague sends them separately and you put them there, beside the package.
+The Windows colleague can put documents, screenshots and sample files in the zip. `init` checks each
+against the manifest (an undeclared file, a hash mismatch, or a destination already holding different
+content stops it before anything is copied) and copies them into `input/documents/`, `input/screenshots/`,
+`input/samples/` and `input/report-samples/`, where they count as evidence. You can add your own files
+there too. A package you unzip by hand into `input/` is not lifted: use `init --source`.
 
 A file in any other folder stops `import-sources`; move it, or accept it with `--allow-unclassified`.
 
@@ -86,8 +89,8 @@ python3 plugins/ak/scripts/ak.py acquire run ~/work/A99
 
 `init` unpacks the zip into `~/work/A99/input/A99-export/` and declares it as one package. `acquire`
 checks every file against the manifest: an edited file fails with `HASH_MISMATCH`, an extra one with
-`UNDECLARED_PACKAGE_MEMBER`, a missing one is reported. Put your own files beside the package
-(`input/documents/`, `input/screenshots/`), never inside it. `preflight` reports the live Access
+`UNDECLARED_PACKAGE_MEMBER`, a missing one is reported. Put your own files in
+`input/documents/`, `input/screenshots/` and so on, never inside the package folder. `preflight` reports the live Access
 checks as `NOT_APPLICABLE` on this machine; that is expected.
 `acquire plan` says which phases the evidence reaches before anything runs. Then `$ak next A99`.
 
@@ -111,7 +114,7 @@ notices a missing or edited file. To get that protection, put the export and its
 and edit the manifest by hand to add files.
 
 **Phase 4 needs samples.** Without at least one sample input file and one sample output file (PDF,
-Excel, CSV) in `input/samples/` and `input/report-samples/`, plus a traceability row linking them, Phase 4
+Excel, CSV) in `input/samples/` and `input/report-samples/`, plus a traceability-matrix row naming a data target and an output (samples alone do not open it), Phase 4
 is BLOCKED and `$ak run` stops there: workflows cannot be traced from code alone. Supply the samples, or
 ask the person who decides to record a waiver (`ak.py phase requirements --phase 4 --waive
 trigger_effect_output_trace --reason "..."`), which is honest only when the files no longer exist.
