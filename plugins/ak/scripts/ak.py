@@ -466,6 +466,9 @@ def parse_args() -> argparse.Namespace:
         help="Proceed without a capability. Requires --reason and is recorded in the receipt.",
     )
     phase_req.add_argument("--reason", help="Why the waived evidence cannot be supplied.")
+    phase_req.add_argument(
+        "--by", help="Who answers for the waiver (default: git config user.name, then the OS user).",
+    )
     configure_acquire_parser(commands)
     configure_collaboration_parser(commands)
     return parser.parse_args()
@@ -1045,7 +1048,7 @@ def main() -> int:
             return 2
         report = phase_report(
             Path(args.app_root).expanduser().resolve(), args.phase,
-            tuple(args.waive), args.reason,
+            tuple(args.waive), args.reason, args.by,
         )
         print_json(report)
         return 0 if report["status"] != "BLOCKED" else 2

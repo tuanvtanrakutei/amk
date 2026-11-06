@@ -130,9 +130,10 @@ def test_an_older_bundle_falls_back_to_its_readiness_verdict(tmp_path: Path) -> 
 
 def test_a_waiver_is_reported_alongside_the_phase_it_unblocked(tmp_path: Path) -> None:
     app = _workspace(tmp_path, {})
-    report = phase_evidence.phase_report(app, 4, ("trigger_effect_output_trace",), "no sample files exist")
+    report = phase_evidence.phase_report(
+        app, 4, ("trigger_effect_output_trace",), "no sample files exist", "Alex Reviewer")
     assert report["waived"] == [
-        {"capability": "trigger_effect_output_trace", "reason": "no sample files exist"}
+        {"capability": "trigger_effect_output_trace", "reason": "no sample files exist", "by": "Alex Reviewer"}
     ]
     # A waiver clears the capability it names. It does not clear the evidence classes
     # Phase 4 needs, and an empty workspace has none of them - so the phase stays
@@ -341,3 +342,16 @@ def test_trace_gaps_lists_the_missing_parts_in_a_fixed_order(tmp_path) -> None:
         "sample_data", "output_sample", "matrix_rows"]
     complete = _trace_workspace(tmp_path / "y", matrix_rows=(ROW,))
     assert evidence_classes.trace_gaps(complete, evidence_classes.supplied_inventory(complete)) == []
+
+
+def test_a_waiver_without_a_name_falls_back_to_git_then_the_os_user(tmp_path: Path, monkeypatch) -> None:
+    app = _workspace(tmp_path, {})
+    monkeypatch.setattr(phase_evidence, "default_waiver_owner", lambda: "Sam Default")
+    report = phase_evidence.phase_report(app, 4, ("trigger_effect_output_trace",), "gone")
+    assert report["waived"][0]["by"] == "Sam Default"
+    # Nothing waived, nobody to name.
+    assert phase_evidence.phase_report(app, 4)["waived"] == []
+
+
+def test_default_waiver_owner_is_never_empty() -> None:
+    assert phase_evidence.default_waiver_owner().strip()
