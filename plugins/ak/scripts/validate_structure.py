@@ -223,6 +223,13 @@ def main() -> int:
 
     validate_json_schemas(root, errors)
 
+    # Every skill ships the agent-interface file the other runtimes read; a new skill
+    # without one is silently missing from them, and nothing else would say so.
+    for skill_dir in sorted((root / "skills").glob("*/SKILL.md")):
+        interface = skill_dir.parent / "agents" / "openai.yaml"
+        if not interface.is_file() or interface.stat().st_size == 0:
+            errors.append(f"Missing or empty agent interface: skills/{skill_dir.parent.name}/agents/openai.yaml")
+
     skill_path = root / "skills/investigate/SKILL.md"
     if skill_path.is_file():
         skill = skill_path.read_text(encoding="utf-8")

@@ -815,3 +815,18 @@ def test_a_japanese_image_name_does_not_reach_tesseract_as_a_path(tmp_path):
     pixmap.save(other)
     assert nd._prepared_for_ocr(other, tmp_path)[0] != prepared
     assert nd._prepared_for_ocr(source, tmp_path)[0] == prepared
+
+
+def test_a_skill_without_an_agent_interface_fails_the_structure_check(tmp_path: Path) -> None:
+    import shutil
+
+    copy = tmp_path / "ak"
+    shutil.copytree(PACKAGE, copy, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+    (copy / "skills" / "owner-review" / "agents" / "openai.yaml").unlink()
+    result = subprocess.run(
+        [sys.executable, str(copy / "scripts" / "validate_structure.py"),
+         "--package", str(copy), "--repository-root", str(REPOSITORY)],
+        check=False, capture_output=True, text=True, encoding="utf-8",
+    )
+    assert result.returncode != 0
+    assert "skills/owner-review/agents/openai.yaml" in result.stdout + result.stderr
