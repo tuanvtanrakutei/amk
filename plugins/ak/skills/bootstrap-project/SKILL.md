@@ -1,6 +1,6 @@
 ---
 name: bootstrap-project
-description: "Set up a brand-new modernization project - copy the template documents into a target repo's docs directory, and seed Screens_Registry.md from a five-phase run's Phase 2 inventory when one exists. Trigger when the user wants to start a new Access-family modernization project, bootstrap a project, or set up the docs folder for a new subsystem before running the pipeline for the first time. Examples: \"bootstrap a new project for A99\", \"set up the modernize docs for this repo\", \"seed the screens registry from the five-phase run\"."
+description: "Set up a brand-new modernization project - copy the template documents into a target repo's docs directory, and seed Screens_Registry.md from a five-phase run's Phase 2 inventory when one exists. Trigger when the user wants to start a new Access-family modernization project, bootstrap a project, or set up the docs folder for a new subsystem before running the pipeline for the first time. Examples: \"/ak:bootstrap-project\", \"bootstrap a new project for A99\", \"set up the modernize docs for this repo\", \"seed the screens registry from the five-phase run\"."
 ---
 
 # Bootstrap A New Modernization Project
