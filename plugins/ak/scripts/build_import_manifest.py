@@ -82,12 +82,48 @@ TEXT_KINDS = {"vba", "access_sql", "sql_server", "form", "report", "macro", "met
 ENCODINGS = ("utf-8-sig", "utf-8", "cp932")
 
 
+AUTO_ZIP = "@auto"
+EXPORTER_ID = "ExportAccessObjects.bas"
+EXPORT_SUMMARY = "export-manifest.txt"
+
+
+def exporter_version(source: Path) -> str | None:
+    """The ``exporter_version=`` value this kit's exporter writes into its summary, if present."""
+    summary = source / EXPORT_SUMMARY
+    if not summary.is_file():
+        return None
+    for line in summary.read_text(encoding="utf-8", errors="replace").splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() == "exporter_version" and value.strip():
+            return value.strip()
+    return None
+
+
+def fill_defaults(args: argparse.Namespace, source: Path) -> None:
+    """Fill what the source itself states; fail naming the one flag that cannot be inferred."""
+    version = exporter_version(source)
+    if not args.producer_id and version:
+        args.producer_id = EXPORTER_ID
+    if not args.producer_version and version and args.producer_id == EXPORTER_ID:
+        args.producer_version = version
+    if not args.logical_id_prefix:
+        args.logical_id_prefix = source.name
+    for flag, value in (("--producer-id", args.producer_id), ("--producer-version", args.producer_version)):
+        if not value:
+            raise SystemExit(
+                f"{flag} is required: {source} has no {EXPORT_SUMMARY} with an exporter_version line to read it from."
+            )
+    if args.zip == AUTO_ZIP:
+        args.zip = str(source.parent / f"{args.logical_id_prefix}-export.zip")
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, help="Export directory that becomes the import package")
-    parser.add_argument("--producer-id", required=True, help="What produced the export, for example ExportAccessObjects.bas")
-    parser.add_argument("--producer-version", required=True, help="Version of that producer")
-    parser.add_argument("--logical-id-prefix", required=True, help="Prefix for each file's logical id, normally the artifact id")
+    parser.add_argument("--producer-id", help="What produced the export, for example ExportAccessObjects.bas "
+                        "(default: read from export-manifest.txt when the source holds one)")
+    parser.add_argument("--producer-version", help="Version of that producer (default: the exporter_version line of export-manifest.txt)")
+    parser.add_argument("--logical-id-prefix", help="Prefix for each file's logical id, normally the artifact id (default: the source folder's name)")
     parser.add_argument("--output", help=f"Manifest path (default: <source>/{MANIFEST_NAME})")
     parser.add_argument(
         "--source-database",
@@ -100,9 +136,10 @@ def parse_args() -> argparse.Namespace:
         help="Declare files in unrecognized directories as metadata instead of failing. Off by default: a mislabelled file is worse than a refused import.",
     )
     parser.add_argument(
-        "--zip",
+        "--zip", nargs="?", const=AUTO_ZIP,
         help="Also write the export and its manifest as one .zip, the single file to hand to an owner "
-             "on another machine. Must lie outside --source.",
+             "on another machine. Must lie outside --source. Without a value: <prefix>-export.zip "
+             "next to the source folder.",
     )
     parser.add_argument("--dry-run", action="store_true", help="Report the plan without writing the manifest")
     return parser.parse_args()
@@ -215,6 +252,7 @@ def main() -> int:
     source = Path(args.source).expanduser().resolve()
     if not source.is_dir():
         raise SystemExit(f"Source is not a directory: {source}")
+    fill_defaults(args, source)
     manifest, unclassified = build_manifest(source, args)
     if not manifest["files"]:
         raise SystemExit(f"No classifiable files under {source}")

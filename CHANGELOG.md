@@ -2,8 +2,36 @@
 
 ## [Unreleased]
 
+The owner works through skill commands and the agent runs the scripts. Five command-line steps an owner used to type or work around are now inferred or enforced, one command turns an Access database into the hand-over zip, the hand-over to the modernize repository after Phase 5 no longer needs a manual sync, and the owner review page states each fact once.
+
+### Documentation
+
+- `docs/OWNER_GUIDE.md` is rewritten around what the owner says: one table of steps with the Claude Code form (`/ak:investigate ...`, `/ak:<skill>`), the Codex form (`$ak ...`) and the plain sentence, a table of what each stop asks and how to answer it, a one-time setup box, and a section for the Windows colleague. Shell lines, the zip layout and the manifest details moved to a reference section at the end. The README quick start shows the same two forms and `/ak:owner-review` before the bootstrap.
+- `agent-compatibility.md` says how each agent names a skill, counts thirteen skills, and notes that `owner-review` has no `agents/openai.yaml`. `$ak <word>` is matched from the `investigate` description, not a registered name.
+- `access-extraction-guide.md`: the stale-links table is whole again (a row had slipped below a paragraph) and no longer quotes one application's counts; the package sections lead with the skill request. `input-preconditions.md`: the waiver command had a literal `\n` in it, the split-application roles are set by the agent, and `phase requirements` is described as naming the missing part. `modernize/README.md` stops telling the reader that `PROJECT_CONFIG.md` is authored by hand and points at `next`, not `run`.
+
+### Changed
+
+- `investigate` skill: states the three spellings of one request, says to fill in what the user left out (workspace folder, English name, exporter id and version from `export-manifest.txt`, zip name) and ask only for the source database; asks the user once for `role:` of a split application and writes it itself; runs the four refresh commands when files are added; records the Phase 4 waiver only when the user says the files no longer exist; ends the investigation by naming `/ak:owner-review`. The description now matches the owner and Windows-colleague requests. The stale `sources/` path is `input/`.
+- `modernize-screen` skill offers to run `bootstrap-project` when the project has no `PROJECT_CONFIG.md` instead of asking for a path, and its description says an application id belongs to `investigate`. `bootstrap-project` lists `/ak:bootstrap-project` among its examples.
+- `ak.py init` no longer needs `--root` or `--name-en`. The workspace is `<current directory>/<APP_ID>` and the English name is the app id; the command prints the defaults it used. Every earlier invocation behaves as before.
+- `ak.py import-sources` reads the producer and its version from the `exporter_version=` line of the export's `export-manifest.txt`, takes the logical-id prefix from the source folder's name, and a bare `--zip` writes `<prefix>-export.zip` beside the folder. A source with no such line fails naming `--producer-id` or `--producer-version`. Explicit flags win.
+- `phase requirements --waive` records who answers for the waiver: `--by <name>`, default `git config user.name`, then the OS user. The report's `waived` entries gain a `by` field.
+- `preflight` prints the two commands that create a workspace-local virtual environment when the interpreter refuses `pip install` (PEP 668, `EXTERNALLY-MANAGED`); it installs nothing.
+
+### Fixed
+
+- `owner-review` shipped without `agents/openai.yaml`. `validate_structure.py` now requires one for every skill.
+- The owner review page printed its Facts section (section 5) a second time after the answer block, because `screen_record.py --only accept --write` added its own copy; it now skips a page that already has section 5. Section 5 no longer repeats the "Decisions you accept with the screen" table, and section 4 says it lists the `difference` rows of section 2.
+- The UI sheet's footer asked the owner to reply `accepted`; it now points to the `FINAL` line of the owner review page (`accept` or `changes: <list>`).
+- The decisions page cut 33 of 60 decision cells on a real project; the limits for the "About", "What the replacement does" and note cells are raised so a decision is readable without opening its evidence.
+- The error for a missing or duplicated decision queue names the folder, not an absolute path.
+- `validate_phase_conformance.py` prints how many apparatus checks failed next to PASS, so a stale errata page no longer passes silently.
+
 ### Added
 
+- `ak export-package --database <mdb> --app-id <id> --authorize access_snapshot_extract` (Windows) turns a database into the verified hand-over `.zip` in one step. It runs the existing extraction against a hash-verified disposable copy, packs the standard layout with the producer manifest and `source_database` recorded, and removes everything but the zip. It refuses without the authorization and off Windows, and reports which Access tier ran and what the zip lacks (no `ui/controls.json`, documents, screenshots or samples). Verified for real against a synthetic `.mdb` on Access 2003 (DAO and host tier), then `init --source` and `acquire run` gave a VALID bundle. The `investigate` skill gains the `export-package` word.
+- `modernize/scripts/handover.py`: the hand-over after Phase 5 without typing. It finds the modernize project beside the workspace (a `PROJECT_CONFIG.md` whose `SUBSYSTEM_CODE` is the app id, or `--repo` once, remembered in `.ak/modernize-project.json`), checks the `KIT_VERSION` floor, and runs `sync_extraction.py` into `AK_RUN_DIR`. Dry run unless `--apply`; never commits or edits the project's documents; refuses on two candidate projects, an older install, or a copied file a person edited; no project is a quiet no-op. The `investigate` skill's hand-over step calls it.
 - `$ak changes` writes `{APP}_Changes.md`, the change digest: one row per phase-document claim that was added, changed or removed since a person last accepted the documents (`--accept` records the current state), with the item codes and evidence ids it rests on. People review that page instead of rereading 500 to 850 lines.
 - `translation_parity` (conformance, WARN): a VI or JA phase document is compared with the EN one beside it for headings, table rows, ids and the `Audience:` line.
 - The three catalogues and the references page declare `Audience: record`.
@@ -11,14 +39,6 @@
 - A catalogue with open cells says at the top how many still read `_needs DOCUMENT_` or `_needs INTERVIEW_`, and points to `$ak meanings`.
 - Conformance warns (`filler_words`, `dash_joins`) on the words the writing guide's rule 8 bans and on a dash that joins two ideas (rule 12).
 - An owner answers every line of the owner review page with `accept` or `change: <text>` (an erratum may be `reject`); `ok`, `agree`, `disagree` and `changes:` still read.
-
-### Fixed
-
-- The owner review page printed its Facts section (section 5) a second time after the answer block, because `screen_record.py --only accept --write` added its own copy; it now skips a page that already has section 5. Section 5 no longer repeats the "Decisions you accept with the screen" table, and section 4 says it lists the `difference` rows of section 2.
-- The UI sheet's footer asked the owner to reply `accepted`; it now points to the `FINAL` line of the owner review page (`accept` or `changes: <list>`).
-- The decisions page cut 33 of 60 decision cells on a real project; the limits for the "About", "What the replacement does" and note cells are raised so a decision is readable without opening its evidence.
-- The error for a missing or duplicated decision queue names the folder, not an absolute path.
-- `validate_phase_conformance.py` prints how many apparatus checks failed next to PASS, so a stale errata page no longer passes silently.
 
 ## [2.32.0] - 2026-11-06
 

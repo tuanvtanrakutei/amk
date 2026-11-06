@@ -2,13 +2,12 @@
 
 The root `SKILL.md` and bundled contracts are canonical. Agent-specific metadata must remain thin and must not duplicate the five-phase instruction.
 
-Since the 2.8.0 merge, `plugins/ak/skills/` holds ten skills, not one: the five-phase
-investigation (`investigate/`), four whole-project/whole-screen modernization skills
-(`bootstrap-project/`, `modernize-screen/`, `validate-docs/`, `triage-suite/`), and five
-single-stage modernization skills (`plan-screen/`, `code-screen/`, `test-screen/`,
-`review-screen/`, `screen-status/`). Each has its own `agents/{skill}/SKILL.md` and its own
-`agents/openai.yaml` — the metadata file is per skill, not one file describing the whole
-package.
+`plugins/ak/skills/` holds thirteen skills: the five-phase investigation (`investigate/`), four
+whole-project/whole-screen modernization skills (`bootstrap-project/`, `modernize-screen/`,
+`validate-docs/`, `triage-suite/`), five single-stage ones (`plan-screen/`, `code-screen/`,
+`test-screen/`, `review-screen/`, `screen-status/`) and three support skills (`review-queue/`,
+`dev-stack/`, `owner-review/`). Each has its own `SKILL.md`; all but `owner-review` also carry
+`agents/openai.yaml` — the metadata file is per skill, not one file describing the whole package.
 
 The five-phase skill's directory was renamed from `ak/` to `investigate/` (user feedback: the
 plugin is named `ak`, so the old `/ak:ak` slash form in Claude Code's picker was two copies
@@ -30,8 +29,20 @@ were converted to the same skill shape already proven reliable for the other fiv
 carries its own `agents/openai.yaml`, which also resolves a second, previously-open gap: the
 auto-generated `Ak: Source Command <Name>` labels Codex fell back to for commands (entry G9)
 no longer apply, since there is no longer a `commands` field at all. This conversion is
-expected to make all ten skills equally reliable on Codex, using one mechanism instead of two,
+expected to make every skill equally reliable on Codex, using one mechanism instead of two,
 but has not yet been re-verified against a real Codex cache (entry G11).
+
+**How a user names a skill.** Both plugin manifests set `"skills": "./skills/"`, so each folder's
+`SKILL.md` front matter `name:` is the skill's name and `ak` is the plugin's.
+
+| | Claude Code | Codex | Both |
+|---|---|---|---|
+| Five-phase investigation | `/ak:investigate <word> ...` (the arguments after the name are the command) | `$ak <word> ...`, the form the plugin's `defaultPrompt` uses | plain language: "continue A99" |
+| Any other skill | `/ak:<skill> ...`, for example `/ak:modernize-screen OrderEntry` | the plain sentence in the skill's description | the same sentence |
+
+`$ak <word>` is not a registered name: the `investigate` skill matches it from its `description:`
+examples and reads it as the command `<word>`. The Codex column is the manifests' own default prompts, not a run
+against a live Codex.
 
 **On Codex and Claude Code, the marketplace installer does this automatically** —
 `codex plugin add ak@access-modernization-kit` / `/plugin install ak@access-modernization-kit`
@@ -44,7 +55,7 @@ Nothing below is a step to perform on those two runtimes; it is the fallback for
 |---|---|---|
 | Codex | `~/.codex/plugins/cache/access-modernization-kit/ak/{version}/` | Not needed — `codex plugin add` does this |
 | Claude Code | Wherever the active Claude runtime resolves an installed plugin | Not needed — `/plugin install` does this |
-| Generic agent, no marketplace support | Any readable tools/skills directory, using `investigate` as the five-phase skill's directory (see `adapters/adapter-map.json` for the other nine) | Copy or link the complete package; each skill's `agents/openai.yaml` supplies UI metadata where the runtime reads one |
+| Generic agent, no marketplace support | Any readable tools/skills directory, using `investigate` as the five-phase skill's directory (see `adapters/adapter-map.json` for the others) | Copy or link the complete package; each skill's `agents/openai.yaml` supplies UI metadata where the runtime reads one |
 
 Do not maintain separate copies of the canonical instruction. For a generic agent, prefer a
 directory link over a copy when the runtime supports it, and record the source version either

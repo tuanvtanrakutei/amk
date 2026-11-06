@@ -39,7 +39,23 @@ python scripts/access_runtime.py [--smoke-test] [--powershell <PATH>] [--allow-r
 
 `extract_access.py` runs this discovery automatically, records it in the extraction `runtime` block, and drives the adapter with the matched host. An authorized `--execute` run is refused with `BLOCKED` status **before any snapshot is copied** when the runtime cannot be activated (for example a `RunAsAdmin` executable that requires elevation). If the registered executable carries a `RunAsAdmin` flag, run the command from an elevated (Administrator) terminal, or pass `--allow-run-as-invoker` to activate it without an elevation prompt. Use `--skip-runtime-check` only to restore the pre-2.3 behavior of calling the default `powershell` host directly.
 
-## Manual export from inside Access (recommended default)
+## One command to the hand-over zip (Windows)
+
+```powershell
+python scripts/ak.py export-package --database <THE_MDB> --app-id <APP_ID> --authorize access_snapshot_extract
+```
+
+This runs the extraction above against a verified disposable copy (never the original), copies the
+`forms/ reports/ macros/ vba/ queries/ schema/` files into a temporary folder, writes the producer
+manifest with `--source-database` recorded, and packs `<APP_ID>-export.zip`. Nothing else is left
+behind; the snapshot is removed. The extractor redacts connect strings and `--password-env` keeps the
+password off the command line. It refuses without `--authorize access_snapshot_extract` and on a host
+that is not Windows. The zip carries no `ui/controls.json` (the VBA exporter writes it; controls are
+still read from the form definitions), and no business documents, screenshots or samples: add those to
+the manual route. If the Access host cannot start, it falls back to the DAO tier (schema and queries
+only) and says so.
+
+## Manual export from inside Access
 
 When the runtime extractor cannot run — no Access on the host, activation blocked by elevation (`RunAsAdmin`), a split database whose startup code fails, or a non-Windows environment holding only a source dump — export from **inside** Access with `tools/ExportAccessObjects.bas`. This needs no external COM automation and no administrator elevation, because Access itself performs the export.
 
@@ -80,33 +96,34 @@ The result is export-mode input. Run `scripts/preflight.py` afterward to confirm
 
 Only the export needs Windows and Microsoft Access. Everything after it runs on macOS and Linux, so the export is made once and handed over as a single `.zip`.
 
-**On the Windows machine** (the one that can open the database), after `ExportAccessObjects` has written its folder:
+**On the Windows machine** (the one that can open the database), after `ExportAccessObjects` has written its folder, ask the agent: "package the export in `<EXPORT_FOLDER>` as `<APP_ID>-export.zip`, the database is `<THE_MDB>`" (`/ak:investigate import-sources ...` in Claude Code, `$ak import-sources ...` in Codex). It fills in everything but the database path from the export itself (the exporter's version is the `exporter_version=` line of `export-manifest.txt`) and runs:
 
 ```bash
-python scripts/ak.py import-sources --source <EXPORT_FOLDER> \
-  --producer-id ExportAccessObjects.bas --producer-version <DATE_OR_VERSION_OF_THE_BAS> \
-  --logical-id-prefix <APP_ID> --source-database <THE_MDB> --zip <APP_ID>-export.zip
+python scripts/ak.py import-sources --source <EXPORT_FOLDER_NAMED_APP_ID> \
+  --source-database <THE_MDB> --zip
 ```
 
-This classifies every file by its folder, records each file's SHA-256, writes `import-source-manifest.yaml` and packs the files and that manifest into one zip. Pass `--source-database` here, while the database is at hand: the digest it records is what lets a later run notice an export gone stale. Add `--dry-run` first to see the plan without writing anything. A file in a folder the kit does not recognize stops the command (recognized: `forms reports macros vba modules queries schema ui documents screenshots samples reports-out sql`, plus `export-manifest.txt` at the root); move it, or accept it as unclassified metadata with `--allow-unclassified`. A split application is one export and one zip per `.mdb`, each with its own `--logical-id-prefix`.
+The producer and its version come from the `export-manifest.txt` the exporter wrote, the logical-id prefix from the folder's name, and a bare `--zip` writes `<prefix>-export.zip` beside the folder; each has a flag (`--producer-id`, `--producer-version`, `--logical-id-prefix`, `--zip <FILE>`) that wins. This classifies every file by its folder, records each file's SHA-256, writes `import-source-manifest.yaml` and packs the files and that manifest into one zip. Pass `--source-database` here, while the database is at hand: the digest it records is what lets a later run notice an export gone stale. Add `--dry-run` first to see the plan without writing anything. A file in a folder the kit does not recognize stops the command (recognized: `forms reports macros vba modules queries schema ui documents screenshots samples reports-out sql`, plus `export-manifest.txt` at the root); move it, or accept it as unclassified metadata with `--allow-unclassified`. A split application is one export and one zip per `.mdb`, each with its own `--logical-id-prefix`.
 
 Send the zip. It holds the application's object text, so it is as sensitive as the database itself: never commit it or put it in a shared repository.
 
 ### If you receive the package (any operating system)
 
+Say `init <APP_ID> --source <APP_ID>-export.zip`, then `next <APP_ID>` (`/ak:investigate ...` or `$ak ...`; `docs/OWNER_GUIDE.md` in the repository has the whole path). The agent runs what follows:
+
 ```bash
 pip install "PyYAML>=6.0.3,<7" "jsonschema>=4.26.0,<5"
-python scripts/ak.py init --root <WORKSPACE_PARENT> --app-id <APP_ID> --name-en "<APP NAME>" --source <APP_ID>-export.zip
+python scripts/ak.py init --app-id <APP_ID> --source <APP_ID>-export.zip
 python scripts/ak.py preflight --app-root <WORKSPACE_PARENT>/<APP_ID>
 ```
 
 `init` unpacks the zip into its own folder under `input/` and declares it in `manifest.yaml` as one imported package. Acquisition then verifies every member against the manifest before anything is read: a missing, extra or altered file fails the artifact (`UNDECLARED_PACKAGE_MEMBER`, `HASH_MISMATCH`) instead of being imported as complete. A zip without `import-source-manifest.yaml` is unpacked as loose files and checked by nothing; ask the sender for a package made with the command above. Preflight reports `NOT_APPLICABLE` for the live Access checks on a machine without Access, which is expected.
 
-A split application arrives as two packages. `init` then marks both `role: unknown` and reports the topology as `split_file`; open `manifest.yaml` and set `role: frontend` on the package with the forms and code and `role: backend` (with `backend_kind`) on the one holding the authoritative data. Phase 1 stays blocked until one is declared.
+A split application arrives as two packages. `init` then marks both `role: unknown` and reports the topology as `split_file`; the agent asks which package holds the forms and code and which the authoritative data, then sets `role: frontend` and `role: backend` (with `backend_kind`) in `manifest.yaml`. Phase 1 stays blocked until one is declared.
 
 If you unpack a package by hand, put it in a folder of its own under `input/`. A manifest at the root of `input/` itself stops `init` with the fix, because the folders you add beside the package would not be declared by it.
 
-A package that carries `documents/`, `screenshots/`, `samples/` or `report-samples/` (outbound samples) delivers them as evidence: `init` copies each into the matching `input/` folder after checking its digest against the manifest, and refuses the package if one differs. Put such files in the export folder before running the manifest command. A package unpacked by hand is not lifted, so add those files under `input/` yourself. Add the rest of the evidence beside the package: documents under `input/documents/`, screen captures under `input/screenshots/`, and so on (`input/README.md` lists them). Adding files inside the unpacked package folder makes acquisition fail on purpose; keep your own files outside it.
+A package that carries `documents/`, `screenshots/`, `samples/` or `report-samples/` (outbound samples) delivers them as evidence: `init` copies each into the matching `input/` folder after checking its digest against the manifest, and refuses the package if one differs. Put such files in the export folder before running the manifest command. A package unpacked by hand is not lifted, so add those files under `input/` yourself. Add the rest of the evidence beside the package (hand the files to the agent and it sorts them): documents under `input/documents/`, screen captures under `input/screenshots/`, and so on (`input/README.md` lists them). Adding files inside the unpacked package folder makes acquisition fail on purpose; keep your own files outside it.
 
 ### What an export package does not carry, compared with a live extraction
 
@@ -148,15 +165,14 @@ Each link is classified:
 | `AUTO_NUMBERED_DUPLICATE` | safe to remove; every condition below held |
 | `UNREACHABLE_DISTINCT` | a real table this database can no longer reach — reported, never deleted |
 | `HELD_BACK` | matched the name rule and failed a safety condition |
-
-**Delete the module when you are done.** A51: it was left in one application's frontend under
-Access's default name `Module1`, and the next export reported eight modules where the
-application has seven — with this kit's comments, which name that application's own tables, landing
-in the corpus that describes it. The exporter now recognises its own tools by content
-and excludes them, naming what it excluded in the manifest, so leaving it behind no
-longer corrupts a count. It is still this kit's code sitting in someone's production
-database, and removing it is the tidier default.
 | `LIVE` | resolves now |
+
+**Delete the module when you are done.** Left in a frontend under Access's default name
+(`Module1`), it was once exported as one of the application's own modules, so the count was
+one too high and this kit's comments landed in the corpus that describes the application. The
+exporter now recognises its own tools by content and excludes them, naming what it excluded in
+the manifest, so leaving it behind no longer corrupts a count. It is still this kit's code
+sitting in someone's production database, and removing it is the tidier default.
 
 A link is offered for deletion only when all four hold:
 
@@ -170,16 +186,13 @@ Condition 3 is the one that matters. Deleting `商品マスタ3` while `商品�
 broken removes the last route to the table.
 
 Two things the tool deliberately will not do. It will not treat an unequal source name
-as a duplicate — SQL Server answers `dbo.商品マスタ` for a link named `商品マスタ`, and on
-one frontend that comparison would have removed three tables carrying 16, 43 and 68 fields. And
-it will not judge by the suffix: `商品情報20121115` is a real table named for a date, and
+as a duplicate — SQL Server answers `dbo.商品マスタ` for a link named `商品マスタ`, and that
+comparison would have removed real tables. And it will not judge by the suffix: `商品情報20121115` is a real table named for a date, and
 it is reported as `UNREACHABLE_DISTINCT`, never as a duplicate.
 
 Forms, reports and modules are **not** searched — a macro cannot read their definitions
-without exporting them. Run `ExportAccessObjects` first and search the export package;
-on one frontend that covered 87 definitions and found none of the 153 candidates referenced.
+without exporting them. Run `ExportAccessObjects` first and search the export package.
 
 To delete, set `DELETE_CONFIRMED = True` in the module, save, and run
 `DeleteStaleLinks`. **Back the file up first** — Access has no undo for a deleted
-object. On that frontend the classification is 153 duplicates, 26 live, 1 unreachable-distinct,
-0 held back.
+object.

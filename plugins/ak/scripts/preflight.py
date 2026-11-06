@@ -9,6 +9,7 @@ import json
 import re
 import shutil
 import sys
+import sysconfig
 import platform
 from pathlib import Path
 
@@ -416,6 +417,30 @@ def input_preconditions(manifest: Path | None, needs: dict[str, bool], access: d
     return block, warnings
 
 
+def python_is_externally_managed() -> bool:
+    """True when pip refuses this interpreter (PEP 668: Homebrew, Debian, recent Fedora)."""
+    stdlib = sysconfig.get_path("stdlib")
+    return bool(stdlib) and (Path(stdlib) / "EXTERNALLY-MANAGED").is_file() and sys.prefix == sys.base_prefix
+
+
+def install_requirements_hint() -> str:
+    """The exact command(s) that install the runtime packages on this machine.
+
+    Never installs anything itself. Where pip refuses the system Python, the two commands
+    create a workspace-local virtual environment and use its interpreter for every later
+    ``ak.py`` call, so nothing is installed system-wide.
+    """
+    if not python_is_externally_managed():
+        return "Run `pip install -r plugins/ak/requirements.txt`."
+    venv_python = ".venv" + chr(92) + "Scripts" + chr(92) + "python.exe" if sys.platform == "win32" else ".venv/bin/python"
+    return (
+        "This Python refuses `pip install` (externally managed, PEP 668). Run these two commands, "
+        "then run every later ak.py command with the venv's interpreter: "
+        f"`{Path(sys.executable).name} -m venv .venv` and "
+        f"`{venv_python} -m pip install -r plugins/ak/requirements.txt`."
+    )
+
+
 def main() -> int:
     args = parse_args()
     package = Path(args.package).expanduser().resolve()
@@ -450,8 +475,8 @@ def main() -> int:
         ]
         recommendations.append(
             f"Required Python package(s) not installed: {', '.join(missing)}. "
-            "Installing this package as a plugin does not install them. Run "
-            "`pip install -r plugins/ak/requirements.txt`. Until then `init` still works, "
+            "Installing this package as a plugin does not install them. "
+            f"{install_requirements_hint()} Until then `init` still works, "
             "but `acquire` and everything after it cannot run."
         )
     if manifest and not needs["yaml_parsed"]:

@@ -9,12 +9,19 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch makes the older run pointless; stop it to save runner minutes.
+concurrency:
+  group: validate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS minutes cost ten times a Linux minute, so a pull request runs on Linux and Windows
+        # and macOS runs when main moves or when someone starts the workflow by hand (workflow_dispatch).
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
         python-version: ["3.11"]
     runs-on: ${{ matrix.os }}
 

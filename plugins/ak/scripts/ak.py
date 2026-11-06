@@ -387,11 +387,11 @@ def parse_args() -> argparse.Namespace:
     install.add_argument("--force", action="store_true", help="Recreate links even if destination already exists or targets a different path.")
 
     init = commands.add_parser("init", help="Create or safely adopt one legacy app workspace.")
-    init_location = init.add_mutually_exclusive_group(required=True)
-    init_location.add_argument("--root", help="Parent directory for a new app workspace.")
+    init_location = init.add_mutually_exclusive_group()
+    init_location.add_argument("--root", help="Parent directory for a new app workspace (default: the current directory).")
     init_location.add_argument("--app-root", help="Existing or new app workspace directory.")
     init.add_argument("--app-id", required=True, help="App identifier, for example A99.")
-    init.add_argument("--name-en", required=True, help="English app name.")
+    init.add_argument("--name-en", help="English app name (default: the app id).")
     init.add_argument("--adopt-existing", action="store_true", help="Safely add kit files to a non-empty --app-root.")
     init.add_argument("--source", help="Path to source directory or ZIP archive to auto-import and scan.")
     init.add_argument("--runtime", default="generic", help="Agent runtime label (default: generic).")
@@ -401,16 +401,34 @@ def parse_args() -> argparse.Namespace:
         help="Write the producer manifest an already-exported source tree needs to be imported.",
     )
     import_sources.add_argument("--source", required=True, help="Export directory that becomes the import package.")
-    import_sources.add_argument("--producer-id", required=True, help="What produced the export.")
-    import_sources.add_argument("--producer-version", required=True, help="Version of that producer.")
-    import_sources.add_argument("--logical-id-prefix", required=True, help="Prefix for each file's logical id, normally the artifact id.")
+    import_sources.add_argument("--producer-id", help="What produced the export (default: read from export-manifest.txt).")
+    import_sources.add_argument("--producer-version", help="Version of that producer (default: its exporter_version line).")
+    import_sources.add_argument("--logical-id-prefix", help="Prefix for each file's logical id (default: the source folder's name).")
     import_sources.add_argument(
         "--source-database",
         help="The .mdb/.accdb this export was produced from. Recorded so a run can detect an export gone stale.",
     )
     import_sources.add_argument("--allow-unclassified", action="store_true", help="Declare files in unrecognized directories as metadata instead of failing.")
-    import_sources.add_argument("--zip", help="Also write the export and its manifest as one .zip to hand to another machine.")
+    import_sources.add_argument(
+        "--zip", nargs="?", const="@auto",
+        help="Also write the export and its manifest as one .zip to hand to another machine "
+             "(without a value: <prefix>-export.zip next to the source).",
+    )
     import_sources.add_argument("--dry-run", action="store_true", help="Report the plan without writing the manifest.")
+
+    export_package = commands.add_parser(
+        "export-package",
+        help="Windows only: export an Access database to the verified hand-over .zip in one step.",
+    )
+    export_package.add_argument("--database", required=True, help="The .mdb/.accdb to export; never opened, a verified copy is.")
+    export_package.add_argument("--app-id", required=True, help="Application id; names the default zip.")
+    export_package.add_argument("--zip", help="Output zip (default: <app-id>-export.zip in the current directory).")
+    export_package.add_argument("--authorize", action="append", default=[], help="Required: access_snapshot_extract.")
+    export_package.add_argument("--password-env", help="Environment variable holding the database password.")
+    export_package.add_argument("--timeout", type=int, default=1800, help="Seconds before a hung Access host is stopped.")
+    export_package.add_argument("--skip-object-export", action="store_true", help="DAO tier only: schema and queries, no forms or code.")
+    export_package.add_argument("--extras", help="Folder whose documents/, screenshots/, samples/, report-samples/ are added to the zip.")
+    export_package.add_argument("--overwrite", action="store_true", help="Replace an existing zip.")
 
     preflight = commands.add_parser("preflight", help="Check capabilities and manifest before any analysis.")
     preflight.add_argument("--app-root", required=True, help="Initialized app workspace directory.")
@@ -471,6 +489,9 @@ def parse_args() -> argparse.Namespace:
         help="Proceed without a capability. Requires --reason and is recorded in the receipt.",
     )
     phase_req.add_argument("--reason", help="Why the waived evidence cannot be supplied.")
+    phase_req.add_argument(
+        "--by", help="Who answers for the waiver (default: git config user.name, then the OS user).",
+    )
     configure_acquire_parser(commands)
     configure_collaboration_parser(commands)
     return parser.parse_args()
@@ -979,14 +1000,12 @@ def main() -> int:
     if args.command == "install":
         return install_skill(args)
     if args.command == "init":
-        init_args = [
-            "--app-id", args.app_id,
-            "--name-en", args.name_en,
-            "--runtime", args.runtime,
-        ]
+        init_args = ["--app-id", args.app_id, "--runtime", args.runtime]
+        if args.name_en:
+            init_args.extend(["--name-en", args.name_en])
         if args.root:
             init_args.extend(["--root", args.root])
-        else:
+        elif args.app_root:
             init_args.extend(["--app-root", args.app_root])
         if args.adopt_existing:
             init_args.append("--adopt-existing")
@@ -1021,12 +1040,14 @@ def main() -> int:
             print_json(classification_result(manifest_data.classification, manifest_data.profile))
         return 0
     if args.command == "import-sources":
-        import_args = [
-            "--source", args.source,
-            "--producer-id", args.producer_id,
-            "--producer-version", args.producer_version,
-            "--logical-id-prefix", args.logical_id_prefix,
-        ]
+        import_args = ["--source", args.source]
+        for flag, value in (
+            ("--producer-id", args.producer_id),
+            ("--producer-version", args.producer_version),
+            ("--logical-id-prefix", args.logical_id_prefix),
+        ):
+            if value:
+                import_args += [flag, value]
         if args.source_database:
             import_args += ["--source-database", args.source_database]
         if args.allow_unclassified:
@@ -1036,6 +1057,17 @@ def main() -> int:
         if args.dry_run:
             import_args.append("--dry-run")
         return run("build_import_manifest.py", *import_args)
+    if args.command == "export-package":
+        export_args = ["--database", args.database, "--app-id", args.app_id, "--timeout", str(args.timeout)]
+        for flag, value in (("--zip", args.zip), ("--password-env", args.password_env), ("--extras", args.extras)):
+            if value:
+                export_args += [flag, value]
+        for granted in args.authorize:
+            export_args += ["--authorize", granted]
+        for flag, wanted in (("--skip-object-export", args.skip_object_export), ("--overwrite", args.overwrite)):
+            if wanted:
+                export_args.append(flag)
+        return run("export_package.py", *export_args)
     if args.command == "manifest":
         from migration import propose_migration
 
@@ -1057,7 +1089,7 @@ def main() -> int:
             return 2
         report = phase_report(
             Path(args.app_root).expanduser().resolve(), args.phase,
-            tuple(args.waive), args.reason,
+            tuple(args.waive), args.reason, args.by,
         )
         print_json(report)
         return 0 if report["status"] != "BLOCKED" else 2

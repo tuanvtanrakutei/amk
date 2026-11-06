@@ -10,7 +10,8 @@ tell you what it is *for*. So an empty folder is not an oversight to apologise f
 it is a statement about what the analysis cannot establish, and the documents say so
 in those terms.
 
-After adding anything, from the workspace root:
+After adding anything, tell the agent ("I added files to `input/`", or hand it the files and it
+sorts them). It runs these four from the workspace root; you do not:
 
 ```
 $ak documents  --app-root .     # read the new files into the corpus

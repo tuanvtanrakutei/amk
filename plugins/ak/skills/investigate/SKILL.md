@@ -1,6 +1,6 @@
 ---
 name: investigate
-description: "Analyze Microsoft Access VBA applications and MDB/ACCDB/ADP projects connected to SQL Server through a mandatory five-phase, evidence-backed legacy-system investigation with Access extraction, deterministic module planning, and provider-neutral multi-agent orchestration. Use when an agent must package, initialize, analyze, review, or continue investigation of an Access-family satellite app and produce Phase documents, E2E traces, boundary maps, question lists, errata, or QA. Examples: \"$ak help\", \"$ak init A99\", \"$ak assess A99\", \"$ak run A99\", \"$ak next A99\", \"continue A99\", \"initialize a workspace for A99\"."
+description: "Analyze Microsoft Access VBA applications and MDB/ACCDB/ADP projects connected to SQL Server through a mandatory five-phase, evidence-backed legacy-system investigation with Access extraction, deterministic module planning, and provider-neutral multi-agent orchestration. Use when an agent must package, initialize, analyze, review, or continue investigation of an Access-family satellite app and produce Phase documents, E2E traces, boundary maps, question lists, errata, or QA. Also use for an owner without Access who received an export zip, and for the Windows colleague who packages that export. Examples: \"$ak help\", \"/ak:investigate next A99\", \"$ak init A99 --source A99-export.zip\", \"$ak assess A99\", \"$ak run A99\", \"$ak next A99\", \"continue A99\", \"initialize a workspace for A99\", \"package the export of A99 as a zip\"."
 ---
 
 # Access Modernization Kit V2.32.0
@@ -11,7 +11,11 @@ Treat `scripts/`, `references/`, `specifications/`, `schemas/`, `templates/`, an
 
 ## Interpret the user command guide
 
-Treat these short forms as explicit user requests. They are agent commands, not shell commands.
+Treat these short forms as explicit user requests. They are agent commands, not shell commands: run the underlying `scripts/ak.py` steps yourself and report the result, and never answer with a shell line for the user to run.
+
+One request, three spellings: `/ak:investigate <word> ...` (Claude Code; the arguments after the skill name are the command), `$ak <word> ...` (Codex), and plain language ("continue A99"). Read them the same way.
+
+**Fill in what the user left out; do not ask for it.** `init`: the workspace root is the current directory (`<cwd>/<APP_ID>`; ask only when the current directory is inside the kit's own repository), and the English name is the app id unless the user gave one. `import-sources`: `--producer-id ExportAccessObjects.bas`, `--producer-version` from the `exporter_version=` line of the export's `export-manifest.txt` (the kit's version when the line is absent), `--logical-id-prefix` the app id, `--zip` named `<APP_ID>-export.zip` beside the folder; ask only for `--source-database`, the one value no file holds. Never ask the user to type a path you can find with a directory listing.
 
 **Typical flow for one app, in order:** `init` → `assess` → `acquire` → `derive` →
 `documents` → `phase`/`run` → `citations`/`conformance` → `status` → `render`. Each later step depends on the one before it — `acquire` needs a
@@ -21,10 +25,10 @@ part of this per-app sequence — most users only ever need them once, if at all
 
 | User input | Required action |
 |---|---|
-| `$ak init <APP_ID> [--source <PATH>]` | Scaffold or adopt an app workspace. If `--source` is provided (folder or .zip), automatically copy/extract sources and auto-generate `manifest.yaml`. For non-empty workspaces without `--source`, require `--adopt-existing`. |
+| `$ak init <APP_ID> [--source <PATH>]` | Scaffold or adopt an app workspace in `<cwd>/<APP_ID>`; the English name defaults to the app id (`--root` and `--name-en` override, the command prints the defaults it used) - do not ask the person for them. If `--source` is provided (folder or .zip), automatically copy/extract sources and auto-generate `manifest.yaml`; a zip or folder carrying `import-source-manifest.yaml` is unpacked into its own folder under `input/` and verified (an owner on macOS or Linux receives exactly this). For non-empty workspaces without `--source`, require `--adopt-existing`. When the result marks two packages `role: unknown` (a split application), ask the user once which holds the forms and code and which the authoritative data, then write `role:` (and `backend_kind:` on the backend) into `manifest.yaml` yourself; never send the user to edit it. |
 | `$ak assess <APP_ID>` | Resolve or propose the project classification, inspect authorized artifacts/staging, report bundle and phase readiness, gaps, required approvals, and recommended optional evidence without analyzing a phase. Also reports the two required Python packages (`PyYAML`, `jsonschema`) and fails when either is missing — installing this plugin does not install them. |
 | `$ak acquire <APP_ID>` | Automatically plan and run acquisition to create a canonical bundle for analysis. For imported sources (exported VBA/SQL or zip packages), no Access runtime is required. For managed Access MDB files, requires host Access/ACE runtime and explicit `access_snapshot_extract` authorization. |
-| `$ak next <APP_ID>` | The default when the user only names the app ("continue A99", "what now for A99"). Run `$ak status <APP_ID>`, find the first step of the typical flow above that has not closed, and run it; repeat until a step needs a person — an authorization (`access_snapshot_extract`), a missing source the `phase requirements` report lists, a QA checkpoint, or the decision agenda `$ak decisions` prints. Stop there, and say in one line what was run and the one thing the person has to decide or supply. When `assess` reports `PyYAML` or `jsonschema` missing, offer to run `pip install -r <package root>/requirements.txt` and continue on `ok`. |
+| `$ak next <APP_ID>` | The default when the user only names the app ("continue A99", "what now for A99"). Run `$ak status <APP_ID>`, find the first step of the typical flow above that has not closed, and run it (that includes the host check, `acquire plan` and `acquire run`); repeat until a step needs a person — an authorization (`access_snapshot_extract`), a missing source the `phase requirements` report lists, a QA checkpoint, or the decision agenda `$ak decisions` prints. Stop there, and say in one line what was run and the one thing the person has to decide or supply. When the person hands over files, sort them into `input/` yourself and run the refresh ("When files are added" below). When Phase 4 is BLOCKED because sample files are missing and the person says they no longer exist, record the waiver with `phase requirements --waive trigger_effect_output_trace --reason "<their words>"`; never waive on your own. When Phase 5 has passed conformance, run "Hand the investigation over" below and end with the next skill, `/ak:owner-review`. When `assess` reports `PyYAML` or `jsonschema` missing, offer to run `pip install -r <package root>/requirements.txt` and continue on `ok`. |
 | `$ak phase <1-5> <APP_ID>` | Report what evidence the phase still needs and how to supply it. For V2.2 require an approved bundle, derived facts, and non-blocked phase readiness; for V2.1 warn that migration is pending, then run only the named phase. |
 | `$ak run <APP_ID>` | Run technically permitted phases in order, stopping on `BLOCKED`; this never authorizes live Access, ADP, SQL Server, backup restore, or network access. |
 | `$ak derive --app-root <PATH>` | Derive the relationships the sealed bundle states literally. Run once, after `acquire`, before Phase 1. |
@@ -32,7 +36,8 @@ part of this per-app sequence — most users only ever need them once, if at all
 | `$ak citations --outputs <DIR>` | Fail when a published document cites an evidence id that does not exist. |
 | `$ak conformance --outputs <DIR>` | Check a published phase document carries what the phase contract promises: named terms, diagrams, identifier vocabularies, resolvable citations. It also warns, without failing, where a phase drifts into the record layer (`audience_declared`, `must_not_list_size`, `citation_density`, `no_decision_history`, `evidence_links`) or disagrees with a decision the registers hold (`decisions_agree`). |
 | `$ak clean --app-root <PATH>` | Report what a workspace no longer needs - disposable snapshots, superseded extraction sessions and export packages, kit directories written outside `.ak/` - and remove it with `--delete`. A candidate is offered only when nothing cites it; entries under `input/` also need `--include-input`. Reports by default. |
-| `$ak import-sources --source <DIR> ...` | Write the producer manifest an already-exported source tree needs before it can be imported. Without it an operator holding a perfectly good export has no way in. |
+| `$ak import-sources --source <DIR> ...` | Write the producer manifest an already-exported source tree needs before it can be imported. Without it an operator holding a perfectly good export has no way in. `--zip <FILE>` also packs the folder and the manifest into one file for an owner on another machine. This is the Windows colleague's step; when the user asks how to produce the export itself, give the steps of `references/access-extraction-guide.md` with the absolute path of `tools/ExportAccessObjects.bas` and the exact line to type, the folder filled in (that part runs inside Access and cannot be done by an agent). |
+| `$ak export-package --database <MDB> --app-id <ID>` | Windows only. One command from a database to `<ID>-export.zip`: asks the user for `--authorize access_snapshot_extract` (never implied by `run` or `next`), then snapshots, extracts, packs. Prints the Access tier that ran and what the zip lacks; if it lacks forms, say so. Not for macOS or Linux. |
 | `$ak catalogues --app-root <PATH>` | Generate the exhaustive per-entity catalogues from the bundle - every table, column, index, form, report, query. What a narrative cannot carry (A14). |
 | `$ak glossary --app-root <PATH>` | Propose an English name for every production name, for a person to accept. Nobody starts either register from a blank page. |
 | `$ak bilingual --app-root <PATH>` | Print the English name beside every production name in the narratives. |
@@ -59,11 +64,15 @@ part of this per-app sequence — most users only ever need them once, if at all
 | `$ak install claude <PROJECT_PATH>` | One-time, and only for pinning this package into one specific project **without** going through `/plugin install` — runs `scripts/ak.py install --runtime claude --project <PROJECT_PATH>`, reports the discovery path and restart requirement. Skip this if you installed from the marketplace. |
 
 This table covers five-phase investigation only — `$ak help` does not describe or run the
-separate modernization pipeline this package also ships (`bootstrap-project`,
-`modernize-screen`, `validate-docs`, `triage-suite`, `plan-screen`, `code-screen`,
-`test-screen`, `review-screen`, `screen-status` skills). Invoke those directly by name or
-natural-language request; see the repository root README's modernization Command Guide for
-the full list.
+separate modernization pipeline this package also ships (`owner-review`, `bootstrap-project`,
+`modernize-screen`, `plan-screen`, `code-screen`, `test-screen`, `review-screen`,
+`screen-status`, `review-queue`, `dev-stack`, `validate-docs`, `triage-suite` skills). Invoke
+those directly by name (`/ak:<skill>` in Claude Code) or natural-language request; see the
+repository root README's skill table for the full list.
+
+**When files are added.** After the person adds files under `input/` (or hands you some), run
+`$ak documents`, `$ak catalogues`, `$ak references` and `$ak bilingual` with `--app-root <PATH>`
+yourself; nobody should be told to run the four.
 
 Accept the equivalent Vietnamese or plain-language request. If an app ID is omitted, ask for it before any app-specific action. Never interpret `run` as approval for live Access/ADP or SQL Server access; require that approval separately.
 
@@ -102,7 +111,7 @@ For multi-agent work, also read `references/orchestration-guide.md`, `orchestrat
 ## Prepare source context safely
 
 - When the operator hands over one folder of mixed files, read each file and sort it into `input/` yourself - `access/`, `documents/`, `shared-docs/`, `samples/` (files the application reads), `report-samples/` (files it writes, such as an export template), `interviews/` (Q&A pages) - and show the operator the sorting with the reason for each file. They should not have to know the layout.
-- Confirm input preconditions in `specifications/input-preconditions.md`. Export mode (pre-exported VBA/SQL in `sources/`) needs no Access runtime; extract mode (an MDB/ACCDB/ADP) requires a `READY` host. Missing inputs are warnings recorded as assumptions, never a silent gap.
+- Confirm input preconditions in `specifications/input-preconditions.md`. Export mode (pre-exported VBA/SQL under `input/`, or a verified export package) needs no Access runtime; extract mode (an MDB/ACCDB/ADP) requires a `READY` host. Missing inputs are warnings recorded as assumptions, never a silent gap.
 - Run `scripts/preflight.py` before extraction. It reports capabilities, detects the input mode, flags missing sources, and never installs dependencies.
 - For every MDB/ACCDB/ADP, run `scripts/extract_access.py --dry-run` first. Execute COM/DAO extraction only when authorized and a compatible Access runtime exists.
 - Never open the original Access binary. Executable extraction creates and hash-verifies a disposable snapshot.
@@ -247,9 +256,10 @@ location, a class).
   a mode to choose: declare every source that exists and let the report say what is
   still missing.
 - Proceeding without a capability requires `--waive <capability> --reason "<why>"`. The
-  waiver is recorded in the report so the phase document can state what was not proven.
+  waiver is recorded in the report with who answers for it (`--by <name>`, default `git config user.name`) so the phase document can state what was not proven.
   `boundary_authority_resolved` is deliberately not waivable: an unresolved boundary
   makes every later finding provisional.
+- Phase 4 (`trigger_effect_output_trace`) is BLOCKED without a sample input file, a sample output file and a traceability-matrix row naming a data target and an output; samples alone do not open it. The report lists only the routes that close what is missing (`parts_missing` says which), prints where to copy files, and ends with the command that checks again: show that, run the check yourself once the person says the files are in place, and offer the waiver only when they say the files no longer exist.
 
 ## Apply phase gates and generate outputs
 
@@ -268,7 +278,7 @@ Every output belongs to one of two layers, and says which (`output_layers` in th
 When Phase 5 passes conformance, three steps close the investigation, in this order:
 
 1. `$ak clean --app-root <PATH>`: report what the workspace no longer needs (disposable snapshots, superseded sessions) and remove it with `--delete` once the user agrees.
-2. When the modernize repository exists and not every developer has this workspace, copy into it only what the pipeline reads: `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/sync_extraction.py" --workspace <PATH> --repo <REPO>`, and point `AK_RUN_DIR` at the folder it writes. Never copy the whole `output/` into the repository: nobody keeps a whole copy current, and the narratives in it are read by nobody downstream.
+2. Hand the copy to the modernize repository: `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/handover.py" --workspace <PATH> --apply`. `$ak next` runs it itself when Phase 5 passes. It finds the project beside the workspace (or takes `--repo <REPO>` once and remembers it), copies only what the pipeline reads through `sync_extraction.py`, never commits, and does nothing when no project is configured. It refuses, with the one thing to fix, on two candidate projects, a `KIT_VERSION` floor above the install, or a copied file a person edited; without `--apply` it only prints what it would copy. Never copy the whole `output/` into the repository: nobody keeps a whole copy current, and the narratives in it are read by nobody downstream.
 3. `/ak:owner-review`: the decisions the investigation left open, architecture ones as ADRs, on one page the owner answers. The owner reads that page, not the phase documents.
 
 ## Validate without running an app

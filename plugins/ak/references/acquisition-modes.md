@@ -108,7 +108,7 @@ directory to match the layout `tools/ExportAccessObjects.bas` and
 ## The workflow
 
 ```
-ak.py init --root <parent> --app-id <ID> --name-en "<name>" --source <staging>
+ak.py init --app-id <ID> --source <staging>
 # resolve role: unknown, and decide skip_object_export per database
 
 ak.py acquire plan --manifest <path> --require-phases 1,2,3
