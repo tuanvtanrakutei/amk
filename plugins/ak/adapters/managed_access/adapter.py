@@ -149,6 +149,13 @@ class ManagedAccessAdapter:
                         "controls": definition_controls.controls(component["text"]),
                     })
             _route_table_detail(sections, extraction["database_id"], extraction.get("tables", []))
+            # Startup form, AutoExec presence and VBA references, the same record the
+            # export route routes from schema/project-context.json. The extractor always
+            # wrote it and the adapter dropped it, so the catalogues could not list
+            # entry points or references for a live extraction.
+            if extraction.get("project_context"):
+                sections["databases"]["project_context"].append(
+                    {"database_id": extraction["database_id"], **extraction["project_context"]})
             # The relationships the database declares. `extract_access.ps1` wrote them to
             # schema/relations.json and nothing read that file, so a managed bundle always
             # said "zero relationships are declared". Absent means the DAO tier never

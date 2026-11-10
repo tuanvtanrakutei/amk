@@ -405,3 +405,18 @@ def test_the_extraction_schema_declares_relations_and_the_extractor_gates_them()
     data["relations"] = [{"name": "R1", "table": "A", "foreign_table": "B", "attributes": 0,
                           "fields": [{"name": "Id", "foreign_name": "AId"}]}]
     jsonschema.validate(data, schema)
+
+
+def test_the_project_context_reaches_the_bundle_on_the_managed_route() -> None:
+    """The extractor always wrote `project_context` (startup form, AutoExec, references)
+    and the adapter dropped it, so no catalogue could list a live extraction's entry
+    points or references."""
+    result = _with_relations(None)
+    result.records[0]["project_context"] = {
+        "startup_form": "frmMenu", "autoexec_present": True,
+        "references": [{"name": "DAO", "broken": False}]}
+    contribution = ManagedAccessAdapter().normalize(result)
+    assert contribution["databases"]["project_context"] == [{
+        "database_id": "BACKEND", "startup_form": "frmMenu", "autoexec_present": True,
+        "references": [{"name": "DAO", "broken": False}]}]
+    assert ManagedAccessAdapter().normalize(_with_relations(None))["databases"]["project_context"] == []

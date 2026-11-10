@@ -469,8 +469,14 @@ def walk_actions(node: Any):
             yield from walk_actions(value)
 
 
-def navigation(screens: dict[str, dict[str, str]], to_be: dict[str, dict[str, Any]]) -> list[str] | None:
-    """The mermaid map from the entry point, or None when no action opens anything."""
+def navigation(screens: dict[str, dict[str, str]], to_be: dict[str, dict[str, Any]],
+               startup: list[str] | None = None) -> list[str] | None:
+    """The mermaid map from the entry point, or None when no action opens anything.
+
+    `startup` names the forms the databases declare as their startup form. One that is a
+    screen of the model with an action of its own is the entry point, because that is
+    what Access opens; otherwise the entry point is guessed from the menus.
+    """
     by_name: dict[str, str] = {}
     for ident, s in screens.items():
         for name in (s.get("name"), s.get("caption")):
@@ -495,7 +501,9 @@ def navigation(screens: dict[str, dict[str, str]], to_be: dict[str, dict[str, An
     opened = {d for (_s, d) in edges}
     menus = [i for i in sorted(screens, key=natural) if to_be.get(i, {}).get("pattern") == "menu" and i not in opened]
     roots = [i for i in sorted(screens, key=natural) if i not in opened and any(s == i for (s, _d) in edges)]
-    entry = (menus or roots or sorted({s for (s, _d) in edges}, key=natural))[0]
+    sources = {s for (s, _d) in edges}
+    declared = [by_name[one_line(n)] for n in startup or [] if by_name.get(one_line(n)) in sources]
+    entry = (declared or menus or roots or sorted(sources, key=natural))[0]
     reach, queue = {entry}, [entry]
     while queue:
         current = queue.pop(0)
@@ -513,7 +521,8 @@ def navigation(screens: dict[str, dict[str, str]], to_be: dict[str, dict[str, An
             lines.append(f"  {ids[s]} -->|{mermaid_label(', '.join(labels), 40)}| {ids[d]}")
     lines.append(f"  style {ids[entry]} stroke-width:3px")
     unreachable = sorted((i for i in screens if i not in reach), key=natural)
-    return [f"Entry point: {entry} {screens[entry].get('name') or ''}".rstrip(), "", *fenced(lines), "",
+    why = " (the database's startup form)" if declared else ""
+    return [f"Entry point: {entry} {screens[entry].get('name') or ''}".rstrip() + why, "", *fenced(lines), "",
             ("Not reached from the entry point: " + ", ".join(unreachable) + ".") if unreachable
             else "Every screen of the model is reached from the entry point."]
 
@@ -533,13 +542,46 @@ def block_screens(f: Facts, phase: int, anchors: set[str]) -> list[str]:
         body.append([i, m.get("name") or t.get("screen") or t.get("title"), screen_roles(m),
                      t.get("pattern"), mapping_summary(t)])
     out = header(inputs) + table(["Screen", "Name", "Control roles", "Pattern", "To-be decision"], body) + [""]
-    nav = navigation({i: {"name": (model.get(i) or {}).get("name") or (to_be.get(i) or {}).get("screen") or "",
-                          "caption": (model.get(i) or {}).get("caption") or (to_be.get(i) or {}).get("title") or ""}
-                      for i in ids}, to_be)
+    names = {i: {"name": (model.get(i) or {}).get("name") or (to_be.get(i) or {}).get("screen") or "",
+                 "caption": (model.get(i) or {}).get("caption") or (to_be.get(i) or {}).get("title") or ""}
+             for i in ids}
+    contexts = startup_contexts(f)
+    nav = navigation(names, to_be, [str(c.get("startup_form")) for c in contexts if c.get("startup_form")])
     if nav is None:
         out.append("The screen model holds no navigation: no action opens another screen, so no map is drawn.")
     else:
         out += nav
+    out += startup_lines(contexts, names)
+    return out
+
+
+def startup_contexts(f: Facts) -> list[dict[str, Any]]:
+    """`databases/project-context.json` of the newest bundle, or [] when there is none."""
+    bundle = bundle_dir(f)
+    path = bundle / "databases" / "project-context.json" if bundle is not None else None
+    if path is None or not path.is_file():
+        return []
+    return sorted(rows_of(read_json(path)),
+                  key=lambda row: str(row.get("database_id", "")))
+
+
+def startup_lines(contexts: list[dict[str, Any]], names: dict[str, dict[str, str]]) -> list[str]:
+    """What each database opens on its own: its startup form and whether an AutoExec macro runs.
+
+    Nothing when the bundle carries no project context, so a block generated from an older
+    bundle does not change.
+    """
+    if not contexts:
+        return []
+    by_name = {one_line(n["name"]): i for i, n in names.items() if n.get("name")}
+    out = ["", "Opened by the database itself, not by any action (the bundle's project context):"]
+    for context in contexts:
+        form = one_line(context.get("startup_form"))
+        screen = by_name.get(form)
+        where = (f"startup form `{form}`" + (f" = {screen}" if screen else ", not a screen of the model")
+                 if form else "no startup form declared")
+        autoexec = "an AutoExec macro runs at open" if context.get("autoexec_present") else "no AutoExec macro"
+        out.append(f"- {one_line(context.get('database_id'))}: {where}; {autoexec}.")
     return out
 
 

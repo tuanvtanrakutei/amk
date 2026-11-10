@@ -508,6 +508,122 @@ def referenced_side(table: str, column: str, relationships: list,
     return " or ".join(sorted(reasons)) or None
 
 
+def row_count_cells(bundle: Path) -> tuple[dict[tuple[str, str], str], set[str]]:
+    """The `Rows at export` cell per (database, table), and the databases that were counted.
+
+    Read from `databases/row-counts.json`, which only the export route writes. A count is
+    DATA_STATE: what the table held when the export ran. It corroborates usage and never
+    establishes a meaning, so the cell carries a number or a marker and nothing more.
+    """
+    cells: dict[tuple[str, str], str] = {}
+    databases: set[str] = set()
+    for row in rows_of(read_json(bundle / "databases" / "row-counts.json")):
+        database = str(row.get("database_id", ""))
+        databases.add(database)
+        key = (database, str(row.get("table", "")))
+        rows = row.get("rows")
+        if row.get("counted") and isinstance(rows, int) and not isinstance(rows, bool):
+            cells[key] = "**empty**" if rows == 0 else f"{rows:,}"
+        else:
+            cells[key] = "_not counted_"
+    return cells, databases
+
+
+def row_count_cell(cells: dict[tuple[str, str], str], counted: set[str],
+                   key: tuple[str, str]) -> str:
+    if key in cells:
+        return cells[key]
+    # A database that was counted but has no row for this table: the exporter lists every
+    # table it saw, so this one was not counted. A database never counted: not collected.
+    return "_not counted_" if key[0] in counted else "_not collected_"
+
+
+def project_contexts(bundle: Path) -> list[dict[str, Any]]:
+    """One record per database: startup options, AutoExec presence, VBA references.
+
+    `databases/project-context.json`, written from the export's schema/project-context.json
+    or from the live extraction's `project_context`. Absent from a bundle made before 2.34.
+    """
+    return sorted(rows_of(read_json(bundle / "databases" / "project-context.json")),
+                  key=lambda row: str(row.get("database_id", "")))
+
+
+def entry_points(bundle: Path) -> list[str]:
+    """The screen catalogue's entry-point section: what Access opens before any code runs."""
+    contexts = project_contexts(bundle)
+    out = ["## Entry points", ""]
+    if not contexts:
+        return out + [
+            "_not collected_: this bundle carries no `databases/project-context.json` (an "
+            "export made before exporter 2.34, or an acquisition before kit 2.34), so the "
+            "startup form and AutoExec presence are unknown, not absent.", ""]
+    out += [
+        "What Access opens on its own when the database starts: the form named by the "
+        "database's `StartupForm` property, and a macro named `AutoExec`. Neither appears in "
+        "any definition, which is why a startup form can sit in the unreferenced list below "
+        "and still be the first screen every operator sees.",
+        "",
+        "| Database | Startup form | AutoExec macro | Database window shown |",
+        "|---|---|---|---|",
+    ]
+    for context in contexts:
+        startup = str(context.get("startup_form") or "")
+        shown = context.get("startup_show_db_window")
+        shown = "" if shown in (None, "") else str(shown)
+        out.append(
+            f"| {escape(context.get('database_id', ''))} | "
+            f"{('`' + escape(startup) + '`') if startup else '**none declared**'} | "
+            f"{'present' if context.get('autoexec_present') else 'absent'} | "
+            f"{escape(shown) if shown else '—'} |")
+    return out + [""]
+
+
+def startup_forms(bundle: Path) -> set[tuple[str, str]]:
+    return {(str(c.get("database_id", "")), str(c.get("startup_form")))
+            for c in project_contexts(bundle) if c.get("startup_form")}
+
+
+def vba_references(bundle: Path) -> list[str]:
+    """The logic catalogue's dependency section: the libraries the VBA project references."""
+    contexts = project_contexts(bundle)
+    out = ["## VBA references", ""]
+    if not contexts:
+        return out + [
+            "_not collected_: this bundle carries no `databases/project-context.json`, so "
+            "the libraries the VBA project depends on are unknown, not absent.", ""]
+    rows = [(str(c.get("database_id", "")), ref) for c in contexts
+            for ref in (c.get("references") or []) if isinstance(ref, dict)]
+    broken = [ref for _database, ref in rows if ref.get("broken")]
+    out += [
+        "Every library the VBA project references, as the Access host reported it. A "
+        "**broken** reference is one the exporting machine could not resolve: code that "
+        "calls into it does not compile there, and the rebuild has to replace what it "
+        "provided. `Path` is the exporting machine's path, kept as evidence; it says nothing "
+        "about where the library lives on another machine.",
+        "",
+        f"**{len(rows)} reference(s), {len(broken)} broken.**",
+        "",
+    ]
+    if rows:
+        out += ["| Database | Reference | Version | GUID | Broken | Path |",
+                "|---|---|---|---|---|---|"]
+        for database, ref in rows:
+            out.append(
+                f"| {escape(database)} | `{escape(ref.get('name', ''))}` | "
+                f"{escape(ref.get('major', ''))}.{escape(ref.get('minor', ''))} | "
+                f"{escape(ref.get('guid', '')) or '—'} | "
+                f"{'**broken**' if ref.get('broken') else 'no'} | "
+                f"{('`' + escape(ref.get('full_path')) + '`') if ref.get('full_path') else '—'} |")
+        out.append("")
+    without = [str(c.get("database_id", "")) for c in contexts if not c.get("references")]
+    if without:
+        out += [
+            "_not collected_ for " + ", ".join(escape(d) for d in without) + ": only the "
+            "Access host reads references (the live route's second tier, or the VBA "
+            "exporter), and none were recorded for these databases.", ""]
+    return out
+
+
 def data_catalogue(app_id: str, bundle: Path, types: dict[int, dict[str, str]],
                    sql: Any, naming: Any, writes: Any, meaning: Any) -> str:
     tables = rows_of(read_json(bundle / "databases" / "tables.json"))
@@ -516,6 +632,7 @@ def data_catalogue(app_id: str, bundle: Path, types: dict[int, dict[str, str]],
     relationships = rows_of(read_json(bundle / "databases" / "declared-relationships.json"))
     linked = link_contract.collapse(
         rows_of(read_json(bundle / "interfaces" / "linked-tables.json")))
+    counts, counted_databases = row_count_cells(bundle)
 
     by_table: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for field in fields:
@@ -577,6 +694,13 @@ def data_catalogue(app_id: str, bundle: Path, types: dict[int, dict[str, str]],
         "| `Linked` | `yes` or `no` | `yes` means the Access object is a link to another database or an ODBC target. `no` means it is a local table object in the database named by `Database`. |",
         "| `Source table` | Source name, sometimes qualified as `dbo.name`, `—`, or `_not extracted_` | The table name at the other end of a link. `—` means not applicable because the object is local; `_not extracted_` means the object is linked but the target table name was not captured. |",
         "| `Columns` | Non-negative integer | Number of column records extracted for this table object. It is a structural count, not a count of business fields confirmed by an owner. |",
+        "| `Rows at export` | Integer, `**empty**`, `_not counted_` or `_not collected_` | "
+        "The table's `Count(*)` when the export ran (evidence class DATA_STATE). It is the "
+        "state of one copy at one moment: it corroborates whether a table is used and never "
+        "establishes what it means, and `**empty**` is not proof that nothing writes it. "
+        "`_not counted_` means the exporter saw the table and took no count (a linked table, "
+        "by default); `_not collected_` means no count was taken for this database at all "
+        "(the live extraction route takes none). |",
         "| `Primary key` | One or more backticked column names, or `**none**` | Primary-key fields declared by the database. `**none**` means no primary key was declared for that object; it does not prove that users never treat another field as a key. |",
         "| `Written by` | `N writer(s): ` and the kinds of write, or `no writer attributable` | Writes attributable to extracted SQL/code: `INSERT`, `UPDATE`, `DELETE`, `SELECT INTO` (a make-table query, which creates or replaces the table), `RECORDSET` (VBA opening the table, or a `SELECT` on it alone, as a DAO/ADO recordset and calling `.AddNew`, `.Edit` or `.Delete`; attributed to the procedure) and `TRANSFER` (a `DoCmd.Transfer*` call naming the table). `no writer attributable` means no writer was identified in the scanned evidence, not that the table is never written: a recordset opened on a built string is not attributed. |",
         "| `Business role` | Recorded meaning, `_needs DOCUMENT_`, or another evidence marker | Business meaning or usage status. A recorded meaning must have an authoritative source. In Phase 1, `_needs DOCUMENT_` is an intentional open state for meanings to be updated from Phase 2 screen evidence, Phase 3 logic evidence, and Phase 4 workflow evidence; it is not a defect. |",
@@ -644,8 +768,8 @@ def data_catalogue(app_id: str, bundle: Path, types: dict[int, dict[str, str]],
         "source.",
         "",
         "| No. | Table (production name) | English (proposed) | Database | Linked | "
-        "Source table | Columns | Primary key | Written by | Business role |",
-        "|---:|---|---|---|---|---|---:|---|---|---|",
+        "Source table | Columns | Rows at export | Primary key | Written by | Business role |",
+        "|---:|---|---|---|---|---|---:|---:|---|---|---|",
     ]
     for number, table in enumerate(sorted(tables, key=lambda t: (t.get("database_id", ""),
                                                                  t.get("name", ""))), 1):
@@ -658,6 +782,7 @@ def data_catalogue(app_id: str, bundle: Path, types: dict[int, dict[str, str]],
             f"| {number} | `{escape(name)}` | {naming.english(name, 'tables')} | "
             f"{escape(database)} | {'yes' if is_linked else 'no'} | "
             f"{_source_table_cell(table)} | {len(by_table[key])} | "
+            f"{row_count_cell(counts, counted_databases, key)} | "
             f"{'`' + '`, `'.join(escape(p) for p in primary) + '`' if primary else '**none**'} | "
             f"{escape(writes.summary(name))} | {table_meaning(meaning, name)} |"
         )
@@ -1334,6 +1459,7 @@ def screen_catalogue(app_id: str, bundle: Path, facts_dir: Path,
             )
         out.append("")
 
+    out += entry_points(bundle)
     out += _per_object_behaviour(bundle, forms, reports, naming)
     out += _interactive_controls(bundle, forms, reports, naming)
 
@@ -1357,8 +1483,10 @@ def screen_catalogue(app_id: str, bundle: Path, facts_dir: Path,
         "| Object | Database | Kind |",
         "|---|---|---|",
     ]
+    startup = startup_forms(bundle)
     for database, name, kind in sorted(unreached):
-        out.append(f"| `{escape(name)}` | {escape(database)} | {kind} |")
+        marker = " (startup form)" if kind == "form" and (database, name) in startup else ""
+        out.append(f"| `{escape(name)}` | {escape(database)} | {kind}{marker} |")
 
     if macros:
         out += ["", f"## Macros ({len(macros)})", "", "| Macro | Database |", "|---|---|"]
@@ -1609,6 +1737,7 @@ def logic_catalogue(app_id: str, bundle: Path, derived: dict | None,
                    f"{escape(database)} | "
                    f"{referenced.get((database, 'module', name), 0)} |")
 
+    out += [""] + vba_references(bundle)
     out += ["", f"## SQL naming an object that does not exist ({len(sql.dangling)})", ""]
     if not sql.dangling:
         out += ["Every table and query named in a saved query or a screen record "

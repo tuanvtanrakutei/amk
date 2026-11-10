@@ -231,6 +231,36 @@ def test_screens_without_navigation_say_so_in_one_line(tmp_path: Path) -> None:
     assert "```mermaid" not in body
 
 
+def test_a_declared_startup_form_is_the_entry_point_and_is_stated(tmp_path: Path) -> None:
+    """The startup form is what Access opens, so it is the entry point when it has an action.
+
+    Without a project context the block is exactly what it was, so a bundle made before
+    2.34 does not turn a current block stale."""
+    root = make(tmp_path)
+    to_be = json.loads(json.dumps(TO_BE))
+    # Two screens that open each other: no menu pattern, and either could be guessed.
+    to_be["screens"][0]["pattern"] = "form"
+    to_be["screens"][1]["regions"] = [{"kind": "actions", "actions": [
+        {"label": "Back", "opens": ["Main menu"], "disabled": False}]}]
+    put_json(root / "output" / "registers" / "X1_ToBe.json", to_be)
+    bundle = root / ".ak" / "bundles" / "b1"
+    put_json(bundle / "bundle.json", {})
+    put_json(bundle / "databases" / "project-context.json", [
+        {"database_id": "FRONT", "startup_form": "Order list", "autoexec_present": True},
+        {"database_id": "BACK", "startup_form": "", "autoexec_present": False},
+    ])
+    run(root, "--write", phase="2")
+    body = block(doc(root, 2), "screens")
+    assert "Entry point: F-002 Order list (the database's startup form)" in body
+    assert "- FRONT: startup form `Order list` = F-002; an AutoExec macro runs at open." in body
+    assert "- BACK: no startup form declared; no AutoExec macro." in body
+
+    (bundle / "databases" / "project-context.json").unlink()
+    run(root, "--write", phase="2")
+    body = block(doc(root, 2), "screens")
+    assert "startup form" not in body and "Opened by the database itself" not in body
+
+
 def test_entities_draw_declared_relationships_and_never_invent_one(tmp_path: Path) -> None:
     root = make(tmp_path)
     run(root, "--write", phase="1")
