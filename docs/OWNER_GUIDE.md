@@ -71,8 +71,9 @@ The export is the only part that needs Windows and Access. Send them this sectio
    original database is never opened, a verified copy is. It writes `A99-export.zip`, says which Access
    tier ran and what the zip lacks. Put business documents, screenshots, sample files and interview
    records (`interviews/`) in a folder
-   first and add it with `--extras <folder>`. The zip lacks `ui/controls.json`, row counts, startup
-   options and references; if you need those, use the manual route in step 3.
+   first and add it with `--extras <folder>`. The zip lacks `ui/controls.json` and row counts; startup
+   options and references are there only when the Access host tier ran. If you need those, use the
+   manual route in step 3.
 3. **Manual route, only when step 2 cannot run.** Export from inside Access: ask the agent "how do I
    export A99 from Access". It prints the steps with the real path of `ExportAccessObjects.bas` and the
    exact line to type; they are in
@@ -116,6 +117,8 @@ vba/  (or modules/)                standalone modules
 queries/  sql/                     one .sql per saved query
 schema/tables.json                 tables, fields, indexes, linked tables
 schema/relations.json              optional: declared relationships
+schema/project-context.json        optional: startup form, AutoExec, VBA references
+schema/row-counts.json             optional: row count per table (no row data)
 ui/controls.json                   control inventory (visible, attached label)
 export-manifest.txt                counts, exporter version, skipped objects
 documents/  screenshots/           optional: business documents, screen captures
@@ -134,12 +137,15 @@ in a folder `import-sources` does not recognize stops it; move it, or accept it 
 
 ### What an export lacks compared with a live extraction
 
-- **Declared relationships:** `ExportAccessObjects.bas` writes no `schema/relations.json`. Foreign
-  keys are inferred from names and queries, labelled as assumptions.
+- **Relationships, startup options, references, row counts:** `ExportAccessObjects.bas` 2.34 and
+  later writes them (`schema/relations.json`, `project-context.json`, `row-counts.json`). A copy
+  older than that does not, so check `exporter_version=` in `export-manifest.txt`; keys are then
+  inferred from names and queries, labelled as assumptions. Linked tables are counted only when the
+  exporter is run with `True` as its second argument.
 - **A freshness check:** with no `.mdb` to compare, the export is as old as the sender says. Read
   `export-manifest.txt` and ask for a new export after any change.
 - **Skipped objects:** each one listed under `skipped=` is missing evidence.
-- **Live behavior:** no row data, record counts or runtime state, and no `capture_*` evidence.
+- **Live behavior:** no row data and no runtime state, and no `capture_*` evidence.
 
 In exchange the export carries what a live DAO extraction does not: form and report definitions,
 module source and `ui/controls.json`. The table is in

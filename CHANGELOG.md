@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `tools/ExportAccessObjects.bas` (exporter 2.34.0) now captures four things it left out, so an export is no weaker than a live extraction for them. `schema/relations.json` carries the declared relationships in the shape `extract_access.ps1` writes (an empty list when none are declared). `schema/project-context.json` carries the startup form, the show-database-window option, conditional-compilation arguments, whether an `AutoExec` macro exists, and the VBA references (name, GUID, version, full path, built-in and broken flags). `schema/row-counts.json` carries one `Count(*)` per table and never reads row data; linked tables are counted only when the exporter is run with `True` as its second argument, which defaults off, and are otherwise listed as not counted. Each item that fails is recorded under `skipped=` and never stops the run; the manifest also prints `relations=`, `vba_references=`, `row_counts=` and `linked_row_counts=`. Run for real against a synthetic database in Access 2003 (32-bit) through `LoadFromText` and `Application.Run`.
+- The imported-sources adapter routes the three files into the bundle: `databases/declared-relationships.json` (one row per field pair, `from` the referencing column, `to` the referenced one), `databases/project-context.json` and `databases/row-counts.json`. `schema/relations.json` was written by both routes and read by neither, so the data catalogue and the Phase 1 entity diagram saw no declared relationship even when the database declared some. A counted table now reports the `row_count_inventory` capability, which the evidence classes read as `DATA_STATE`.
+- `ak export-package` writes `schema/project-context.json` from the extraction receipt, so the zip carries startup options and (when the Access host tier ran) the references. It still takes no row counts, and says so.
+
+### Changed
+
+- The `ExportAccessObjects` entry point takes an optional second argument, `CountLinkedRows` (default `False`). Existing calls with one argument behave as before and now also write the three files.
+- Not yet consumed: `project-context.json` and `row-counts.json` reach the bundle but no phase fact or catalogue reads them yet, and the managed (live extraction) route does not load `schema/relations.json` into the bundle.
+
 ## [2.33.1] - 2026-11-06
 
 A package carries interview records, and the PDF reader's minimum version now includes three security fixes.

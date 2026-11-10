@@ -80,6 +80,9 @@ Under the folder you pass:
 - `queries/` — one `.sql` per query (`QueryDef.SQL`)
 - `schema/tables.json` — every table with its linked/local flag, fields and indexes
 - `ui/controls.json`, `schema/imex-specs.json` — the control inventory, and the import/export specifications when a link names one
+- `schema/relations.json` — the relationships the database declares (an empty list when it declares none)
+- `schema/project-context.json` — startup form, show-database-window option, conditional-compilation arguments, whether an `AutoExec` macro exists, and the VBA references (name, GUID, version, full path, built-in and broken flags)
+- `schema/row-counts.json` — one `Count(*)` per table, never row data. Local tables only by default; a linked table can reach a server, so it is counted only when you run `ExportAccessObjects "<folder>", True`, and is otherwise listed as not counted
 - `export-manifest.txt` — object counts and the list of any **skipped** objects
 
 Every object is exported independently: a failing object is recorded under `skipped=` and the run continues. Filenames keep the original (Japanese) object names, stripping only characters illegal in Windows filenames, and add a numeric suffix only on a real collision — nothing is lost to overwrite. **All output is written as UTF-8**; `SaveAsText` produces the system codepage (Shift-JIS on Japanese Windows) and the exporter transcodes it so every file is one consistent encoding.
@@ -129,10 +132,10 @@ A package that carries `documents/`, `screenshots/`, `samples/`, `report-samples
 
 An export is the application as it was when the Windows machine ran it. With `schema/tables.json` it does supply the table, field, index and linked-table inventories, and the object definition text and module source that a live extraction at the DAO tier does not. It does not carry:
 
-- **Declared relationships.** The exporter writes no `schema/relations.json`, so the relationship inventory a live extraction produces is absent. Foreign keys are then inferred from names and queries and must be labelled as assumptions.
+- **Anything the package omits by choice.** Since exporter 2.34 the export carries the declared relationships (`schema/relations.json`), the startup options and VBA references (`schema/project-context.json`) and local row counts (`schema/row-counts.json`). A copy of the exporter older than that (see `exporter_version=` in `export-manifest.txt`) writes none of them: foreign keys are then inferred from names and queries and must be labelled as assumptions. Linked tables are not counted unless the exporter was run with its second argument `True`.
 - **A freshness check.** Drift detection (`EXPORT_SOURCE_DRIFT`) compares the digest recorded in the manifest with a database acquired in the same run. An owner holding only the package has no database to compare with, so the package's age is whatever the sender says; read `export-manifest.txt` and ask for a re-export after any change to the application.
 - **Anything the exporter skipped.** An object that failed to export is listed under `skipped=` in `export-manifest.txt`; treat each as missing evidence.
-- **Live behavior.** No row data, record counts or runtime state. Those need the database, on Windows.
+- **Live behavior.** No row data and no runtime state; the only data fact is the per-table count above. `ak export-package` (the live route) takes no row counts at all, and its references are present only when the Access host tier ran.
 
 `scripts/ak.py acquire plan` states which phases the declared package can reach before anything is acquired.
 

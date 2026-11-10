@@ -45,8 +45,9 @@ Consequences, from `contracts/phase_readiness.py`:
   `boundary_inventory` together. `tools/ExportAccessObjects.bas` writes that file, so its
   package supplies all three when the tables have fields, an index and (for the boundary)
   a linked table; an export without the file, or a single exported file, supplies none.
-  An export still lacks the declared relationships and any freshness check against the
-  database.
+  An export made with exporter 2.34 or later also carries the declared relationships, the
+  startup options and VBA references, and local row counts; it still lacks any freshness
+  check against the database.
 - **Only an import reaches Phase 5 fully.** It requires `document_inventory`.
 - Phase 2 and Phase 3 gates open from either, but the gate opening is not the same
   as having the evidence those phases analyse - see below.
