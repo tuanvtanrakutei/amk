@@ -76,9 +76,13 @@ containers:
     # schema, the adapter's routing and the bundle shape for no gain, because the
     # evidence class comes from the folder `init --source` lifts it into
     # (input/interviews/ is INTERVIEW evidence), not from the manifest kind.
+    # Role `interview`, not `documentation`: a recorded answer is INTERVIEW evidence, and
+    # the import does not count it as a business document (document_inventory, DOCUMENT).
+    # A package built before 2.34 declares `documentation`; the import recognises the
+    # folder too, so such a package is read the same way.
     # May hold personal remarks: a package carrying it is handled like the database.
     kind: document
-    role: documentation
+    role: interview
     description: Recorded answers from a named person on a named date. Lifted into
       input/interviews/ when a package is received, where it counts as INTERVIEW evidence.
   target-intent:

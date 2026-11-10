@@ -219,14 +219,21 @@ def test_the_live_route_says_what_it_still_lacks() -> None:
     assert "row-counts.json" in lacking and "takes no row counts" in lacking
 
 
-def test_a_carried_scope_decision_is_not_document_evidence() -> None:
-    """target-intent/ travels as kind `document`, role `decision`: the import must not read
-    it as a business document, or a package holding only decisions would satisfy DOCUMENT."""
+def test_carried_decisions_and_interviews_are_not_document_evidence() -> None:
+    """target-intent/ and interviews/ travel as kind `document`: the import must not read
+    them as business documents, or a package holding only decisions or interview records
+    would satisfy DOCUMENT."""
     from adapters.base import empty_sections
     from adapters.imported_sources.adapter import _content_capabilities
     sections = empty_sections()
     sections["evidence_sources"]["documents"]["inventory"].append(
         {"logical_id": "A99:document:target-intent/TI-001.md", "kind": "document", "role": "decision"})
+    assert "document_inventory" not in _content_capabilities(sections)
+    # An interview record, declared as 2.34 declares it and as a 2.33 package did.
+    sections["evidence_sources"]["documents"]["inventory"] += [
+        {"logical_id": "A99:document:interviews/Order Support.md", "kind": "document", "role": "interview"},
+        {"logical_id": "A99:document:interviews/2026-01-05.md", "kind": "document", "role": "documentation"},
+    ]
     assert "document_inventory" not in _content_capabilities(sections)
     sections["evidence_sources"]["documents"]["inventory"].append(
         {"logical_id": "A99:document:documents/spec.pdf", "kind": "document", "role": "documentation"})

@@ -322,6 +322,17 @@ def _ui_rows_carry_text(sections: dict[str, Any]) -> bool:
     )
 
 
+_NOT_DOCUMENT_ROLES = {"decision", "interview"}
+_NOT_DOCUMENT_FOLDERS = ("interviews/", "target-intent/")
+
+
+def _is_business_document(record: dict[str, Any]) -> bool:
+    if record.get("role") in _NOT_DOCUMENT_ROLES:
+        return False
+    member = str(record.get("logical_id", "")).split(":", 2)[-1].replace("\\", "/").lower()
+    return not member.startswith(_NOT_DOCUMENT_FOLDERS)
+
+
 def _content_capabilities(sections: dict[str, Any], relations_read: bool = False) -> list[str]:
     capabilities: set[str] = set()
     # Read, not found: a schema/relations.json holding [] is a database that declares no
@@ -342,9 +353,11 @@ def _content_capabilities(sections: dict[str, Any], relations_read: bool = False
         capabilities.add("ui_object_inventory")
     if _ui_rows_carry_text(sections):
         capabilities.add("ui_definition_text")
-    # A carried target-intent/ record is a decision about the replacement (role `decision`),
-    # not a document about the legacy system, so it does not stand in for DOCUMENT.
-    if any(record.get("role") != "decision"
+    # A carried interview record is INTERVIEW evidence and a target-intent/ record a
+    # decision about the replacement; neither is a document about the legacy system, so
+    # neither stands in for DOCUMENT. By role, and by folder for a package built before
+    # 2.34, whose interviews/ members were declared `documentation`.
+    if any(_is_business_document(record)
            for record in sections["evidence_sources"]["documents"]["inventory"]):
         capabilities.add("document_inventory")
     if sections["interfaces"]["linked_tables"] or sections["interfaces"]["file_interfaces"]:

@@ -21,6 +21,7 @@
 ### Fixed
 
 - An exported split application reaches Phase 1 without renaming anything. `init` named a package's artifact after its folder (`X-export/` became `X_EXPORT`), while the import records the package's tables under the manifest's logical-id prefix (`X`); the declared backend therefore never counted as read and Phase 1 stayed BLOCKED on `backend_authority_declared`. `init` now takes the artifact id from the prefix when the package's manifest uses exactly one plain prefix that no other artifact already has, and keeps the folder name otherwise. A workspace initialised earlier keeps its ids: rename the artifact in `manifest.yaml` to the prefix, or run `init` again.
+- A package's `interviews/` no longer counts as DOCUMENT evidence. Its members were declared `document`/`documentation`, so the import reported `document_inventory` for a package holding only interview records, and DOCUMENT read as present with no business document anywhere. They are now declared role `interview`, and the import skips `interviews/` and `target-intent/` members when it decides `document_inventory`, by role and by folder, so a package built with 2.33 is read the same way. Interview records still count as INTERVIEW once `init` lifts them.
 
 ## [2.33.1] - 2026-11-06
 
