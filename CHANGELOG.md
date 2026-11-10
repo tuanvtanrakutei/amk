@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- A live extraction keeps each form's whole definition. `extract_access.ps1` scrubs every `SaveAsText` export for credentials, and its `UID` key matched inside the `GUID = Begin` block every form carries; the value then ran to the next `;`, which in a form export is the rest of the file or the first `;` in its code. Every form in `ui/forms/inventory.json` ended at `GUID=<REDACTED>` (sections, controls and `CodeBehindForm` gone) and `ui/controls.json` listed no control. A key now has to start a word, and its value stops at a `;`, a line end or a closing quote (an opening quote is kept, so a VBA string literal is still redacted). `tests/test_extract_redaction.py` runs the shipped function on a synthetic form with a multi-line `GUID = Begin` block. Run for real against a synthetic `.mdb` in Access 2003 (32-bit): the bundle's form text matches `SaveAsText` except for the redacted credentials, and its controls are listed. Bundles acquired earlier keep the truncated text until they are acquired again.
+
 ## [2.34.0] - 2026-11-10
 
 An export is no weaker than a live extraction for declared relationships, startup options, VBA references and row counts; the catalogues and Phase 2 facts use them; scope decisions and interviews travel in the zip; and an exported split application reaches Phase 1 without renaming anything.
