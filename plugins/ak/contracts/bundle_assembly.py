@@ -366,6 +366,7 @@ def _write_layout(
     database_names = {
         "objects": "objects.json", "tables": "tables.json", "fields": "fields.json",
         "indexes": "indexes.json", "declared_relationships": "declared-relationships.json",
+        "project_context": "project-context.json", "row_counts": "row-counts.json",
     }
     for key, name in database_names.items():
         _write_json(bundle_dir / "databases" / name, merged["databases"][key])

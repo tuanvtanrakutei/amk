@@ -16,7 +16,7 @@ Private Const MODULE_NAME As String = "modExportAccess"
 ' with a pre-A44 copy since 2026-09-10, printing `imex_specification_rows=no link
 ' declares DSN=` on a kit where that gate no longer exists. A manifest carrying no
 ' `exporter_version=` line was written by a copy older than 2.12.
-Private Const EXPORTER_VERSION As String = "2.12.0"
+Private Const EXPORTER_VERSION As String = "2.34.0"
 
 ' A module the kit told the operator to import is not application code. The guard
 ' above is a single hard-coded name, which protected this file and nothing else -
@@ -83,6 +83,23 @@ Private Const KIT_TOOL_ENTRY_POINTS As String = "Sub ListStaleLinks(|Sub DeleteS
 '                       tables are excluded; the manifest carries the count, the
 '                       names, and for a shape-based exclusion the three field
 '                       names it was decided on.
+'   schema\relations.json  the relationships the database DECLARES (Database.Relations):
+'                       name, table, foreign_table, attributes and the field pairs. The
+'                       same shape extract_access.ps1 writes; an empty list when none is
+'                       declared, which is a finding and not a missing file.
+'   schema\project-context.json  startup form, "show database window" option,
+'                       conditional-compilation arguments, whether an AutoExec macro
+'                       exists, and the VBA REFERENCES (name, guid, major, minor,
+'                       full_path, built_in, broken) read from Access's own
+'                       References collection. A broken reference is why a module
+'                       will not compile on another machine.
+'   schema\row-counts.json  one row count per table, taken with a Count(*) query. Row
+'                       DATA is never read. LOCAL tables only by default: a linked table
+'                       can reach a server, so it is counted only when the second
+'                       argument is True, and is listed as "not counted" otherwise:
+'
+'          ExportAccessObjects "<folder>", True
+'
 '   export-manifest.txt object counts and the list of skipped objects
 '
 ' Every object is exported independently: a single failing object is recorded
@@ -95,7 +112,7 @@ Private mUsed As Object    ' Scripting.Dictionary of used (lower-cased) file pat
 Private mSkipped As String ' accumulated "kind<TAB>name<TAB>error" lines
 Private mSkipCount As Long
 
-Public Sub ExportAccessObjects(ByVal OutRoot As String)
+Public Sub ExportAccessObjects(ByVal OutRoot As String, Optional ByVal CountLinkedRows As Boolean = False)
     Dim fso As Object
     Set fso = CreateObject("Scripting.FileSystemObject")
     Set mUsed = CreateObject("Scripting.Dictionary")
@@ -159,6 +176,7 @@ Public Sub ExportAccessObjects(ByVal OutRoot As String)
     Dim td As DAO.TableDef, sb As String, nExcluded As Long, excludedNames As String
     Dim nImexRows As Long
     Dim nKeptShape As Long, keptShapeNames As String
+    Dim rowCountsBody As String, nRowCounts As Long
     For Each td In db.TableDefs
         If IsSystemOrJunkTable(td) Then
             nExcluded = nExcluded + 1
@@ -180,6 +198,9 @@ Public Sub ExportAccessObjects(ByVal OutRoot As String)
             If nTable > 0 Then sb = sb & "," & vbCrLf
             sb = sb & TableSchemaJson(td)
             nTable = nTable + 1
+            If nRowCounts > 0 Then rowCountsBody = rowCountsBody & "," & vbCrLf
+            rowCountsBody = rowCountsBody & RowCountJson(db, td, CountLinkedRows)
+            nRowCounts = nRowCounts + 1
         End If
     Next
     WriteUtf8 OutRoot & "\schema\tables.json", "[" & vbCrLf & sb & vbCrLf & "]" & vbCrLf
@@ -202,6 +223,12 @@ Public Sub ExportAccessObjects(ByVal OutRoot As String)
     ' empty table, which is nothing. The cost of the gate was four inbound formats.
     nImexRows = ExportImexSpecifications(OutRoot, db)
 
+    WriteUtf8 OutRoot & "\schema\row-counts.json", "[" & vbCrLf & rowCountsBody & vbCrLf & "]" & vbCrLf
+
+    Dim nRelations As Long, nReferences As Long
+    nRelations = ExportRelations(OutRoot, db)
+    nReferences = ExportProjectContext(OutRoot, db)
+
     ' The control inventory. A separate pass because it opens each object in
     ' design view - slower, and able to fail per object - and because an operator
     ' may want to re-run only this part after a form changes.
@@ -216,6 +243,10 @@ Public Sub ExportAccessObjects(ByVal OutRoot As String)
               "tables=" & nTable & vbCrLf & _
               "excluded_system_or_junk_tables=" & nExcluded & vbCrLf & _
               "imex_specification_rows=" & CStr(nImexRows) & vbCrLf & _
+              "relations=" & nRelations & vbCrLf & _
+              "vba_references=" & nReferences & vbCrLf & _
+              "row_counts=" & nRowCounts & vbCrLf & _
+              "linked_row_counts=" & IIf(CountLinkedRows, "counted", "not counted") & vbCrLf & _
               "excluded_kit_tool_modules=" & nKitTool & vbCrLf & _
               "exporter_version=" & EXPORTER_VERSION & vbCrLf & _
               "skipped=" & mSkipCount & vbCrLf
@@ -235,6 +266,166 @@ Public Sub ExportAccessObjects(ByVal OutRoot As String)
     Debug.Print summary
     Debug.Print "Export complete -> " & OutRoot
 End Sub
+
+' Declared relationships, in the shape extract_access.ps1 writes to the same path:
+' name, table (the primary side), foreign_table, attributes, fields[{name, foreign_name}].
+' Written even when the list is empty, because "this database declares none" is a
+' finding the SQL-join inference needs to know about, and an absent file reads as an
+' older exporter. A relation that cannot be read is recorded and the rest continue.
+Private Function ExportRelations(ByVal OutRoot As String, ByVal db As Object) As Long
+    Dim rel As Object, fld As Object, sb As String, fields As String, n As Long
+    Dim relName As String, one As String, relCount As Long, i As Long
+    On Error Resume Next
+    Err.Clear
+    relCount = db.Relations.Count
+    If Err.Number <> 0 Then
+        AddSkip "relations", "(all)", Err.Description
+        Err.Clear
+        relCount = 0
+    End If
+    For i = 0 To relCount - 1
+        Set rel = db.Relations(i)
+        relName = "?"
+        relName = CStr(rel.Name)
+        Err.Clear
+        fields = ""
+        For Each fld In rel.Fields
+            If Len(fields) > 0 Then fields = fields & ", "
+            fields = fields & "{" & Q & "name" & Q & ": " & Q & JsonEscape(CStr(fld.Name)) & Q & _
+                     ", " & Q & "foreign_name" & Q & ": " & Q & JsonEscape(CStr(fld.ForeignName)) & Q & "}"
+        Next
+        one = "  {" & Q & "name" & Q & ": " & Q & JsonEscape(relName) & Q & _
+              ", " & Q & "table" & Q & ": " & Q & JsonEscape(CStr(rel.Table)) & Q & _
+              ", " & Q & "foreign_table" & Q & ": " & Q & JsonEscape(CStr(rel.ForeignTable)) & Q & _
+              ", " & Q & "attributes" & Q & ": " & CStr(CLng(rel.Attributes)) & _
+              ", " & Q & "fields" & Q & ": [" & fields & "]}"
+        If Err.Number <> 0 Then
+            AddSkip "relation", relName, Err.Description
+            Err.Clear
+        Else
+            If n > 0 Then sb = sb & "," & vbCrLf
+            sb = sb & one
+            n = n + 1
+        End If
+    Next
+    On Error GoTo 0
+    WriteUtf8 OutRoot & "\schema\relations.json", "[" & vbCrLf & sb & vbCrLf & "]" & vbCrLf
+    ExportRelations = n
+End Function
+
+' Startup options and VBA references, in one small file. The field names are the ones
+' extract_access.ps1 puts under project_context, so a consumer reads either route alike;
+' `built_in` is added here because Access states it and the PowerShell host tier does
+' not read it. Returns the number of references.
+Private Function ExportProjectContext(ByVal OutRoot As String, ByVal db As Object) As Long
+    Dim startupForm As String, showDb As String, condArgs As String, autoexec As Boolean
+    startupForm = DbPropertyText(db, "StartupForm")
+    showDb = DbPropertyText(db, "StartupShowDBWindow")
+    condArgs = DbPropertyText(db, "Conditional Compilation Arguments")
+
+    On Error Resume Next
+    Dim ao As Object
+    Err.Clear
+    For Each ao In CurrentProject.AllMacros
+        If StrComp(ao.Name, "AutoExec", vbTextCompare) = 0 Then autoexec = True
+    Next
+    If Err.Number <> 0 Then
+        AddSkip "autoexec", "(macros)", Err.Description
+        Err.Clear
+    End If
+
+    Dim refs As String, n As Long, r As Object, one As String, refName As String
+    Dim refCount As Long, i As Long
+    refCount = Application.References.Count
+    If Err.Number <> 0 Then
+        AddSkip "references", "(all)", Err.Description
+        Err.Clear
+        refCount = 0
+    End If
+    For i = 1 To refCount
+        Set r = Application.References(i)
+        refName = "?"
+        refName = CStr(r.Name)
+        Err.Clear
+        one = "    {" & Q & "name" & Q & ": " & Q & JsonEscape(refName) & Q & _
+              ", " & Q & "guid" & Q & ": " & Q & JsonEscape(CStr(r.Guid)) & Q & _
+              ", " & Q & "major" & Q & ": " & CStr(CLng(r.Major)) & _
+              ", " & Q & "minor" & Q & ": " & CStr(CLng(r.Minor)) & _
+              ", " & Q & "full_path" & Q & ": " & Q & JsonEscape(CStr(r.FullPath)) & Q & _
+              ", " & Q & "built_in" & Q & ": " & LCase$(CStr(CBool(r.BuiltIn))) & _
+              ", " & Q & "broken" & Q & ": " & LCase$(CStr(CBool(r.IsBroken))) & "}"
+        If Err.Number <> 0 Then
+            AddSkip "reference", refName, Err.Description
+            Err.Clear
+        Else
+            If n > 0 Then refs = refs & "," & vbCrLf
+            refs = refs & one
+            n = n + 1
+        End If
+    Next
+    On Error GoTo 0
+
+    Dim s As String
+    s = "{" & vbCrLf & _
+        "  " & Q & "startup_form" & Q & ": " & Q & JsonEscape(startupForm) & Q & "," & vbCrLf & _
+        "  " & Q & "startup_show_db_window" & Q & ": " & Q & JsonEscape(showDb) & Q & "," & vbCrLf & _
+        "  " & Q & "conditional_compilation_constants" & Q & ": " & Q & JsonEscape(condArgs) & Q & "," & vbCrLf & _
+        "  " & Q & "autoexec_present" & Q & ": " & LCase$(CStr(autoexec)) & "," & vbCrLf & _
+        "  " & Q & "references" & Q & ": [" & vbCrLf & refs & vbCrLf & "  ]" & vbCrLf & "}" & vbCrLf
+    WriteUtf8 OutRoot & "\schema\project-context.json", s
+    ExportProjectContext = n
+End Function
+
+' A database property as text, or "" when it is not set. DAO raises 3270 for a property
+' that was never created, which is the normal state of StartupForm.
+Private Function DbPropertyText(ByVal db As Object, ByVal propName As String) As String
+    On Error Resume Next
+    DbPropertyText = ""
+    DbPropertyText = CStr(db.Properties(propName).Value)
+    Err.Clear
+    On Error GoTo 0
+End Function
+
+' One record of schema/row-counts.json. Count(*) only - no row is ever read. A linked
+' table is not counted unless the operator asked for it, because the query runs on
+' whatever server the link points at; it is still listed, with counted=false, so the
+' absence of a number is stated rather than left to be inferred.
+Private Function RowCountJson(ByVal db As Object, ByVal td As Object, ByVal countLinked As Boolean) As String
+    Dim tblName As String, isLinked As Boolean, countText As String, counted As Boolean
+    Dim reason As String, rs As Object
+    tblName = CStr(td.Name)
+    On Error Resume Next
+    isLinked = (Len(CStr(td.Connect)) > 0)
+    Err.Clear
+    On Error GoTo 0
+
+    If isLinked And Not countLinked Then
+        reason = "linked table: not counted unless the exporter is run with CountLinkedRows True"
+    ElseIf InStr(tblName, "]") > 0 Then
+        reason = "table name contains a closing bracket"
+        AddSkip "row-count", tblName, reason
+    Else
+        On Error Resume Next
+        Err.Clear
+        Set rs = db.OpenRecordset("SELECT Count(*) FROM [" & tblName & "]")
+        If Err.Number = 0 Then countText = CStr(CLng(rs.Fields(0).Value))
+        If Err.Number = 0 Then
+            counted = True
+            rs.Close
+        Else
+            reason = Err.Description
+            AddSkip "row-count", tblName, reason
+            Err.Clear
+        End If
+        On Error GoTo 0
+    End If
+
+    RowCountJson = "  {" & Q & "table" & Q & ": " & Q & JsonEscape(tblName) & Q & _
+                   ", " & Q & "linked" & Q & ": " & LCase$(CStr(isLinked)) & _
+                   ", " & Q & "counted" & Q & ": " & LCase$(CStr(counted)) & _
+                   ", " & Q & "rows" & Q & ": " & IIf(counted, countText, "null") & _
+                   ", " & Q & "reason" & Q & ": " & Q & JsonEscape(reason) & Q & "}"
+End Function
 
 Private Function TrySaveAsText(ByVal objType As Integer, ByVal name As String, ByVal path As String, ByVal kind As String) As Boolean
     On Error Resume Next

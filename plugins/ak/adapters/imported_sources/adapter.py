@@ -338,6 +338,10 @@ def _content_capabilities(sections: dict[str, Any]) -> list[str]:
         capabilities.add("document_inventory")
     if sections["interfaces"]["linked_tables"] or sections["interfaces"]["file_interfaces"]:
         capabilities.add("boundary_inventory")
+    # Only a table that was really counted: an export that listed every table as "not
+    # counted" read no data and must not report the class.
+    if any(row.get("counted") for row in sections["databases"]["row_counts"]):
+        capabilities.add("row_count_inventory")
     return sorted(capabilities)
 
 def _declared_kind(artifact: dict[str, Any]) -> str:
@@ -432,6 +436,88 @@ def _route_imex_specs(sections: dict[str, Any], record: dict[str, Any]) -> bool:
 
 
 
+def _load_json(record: dict[str, Any], suffix: str) -> Any:
+    """The parsed text of an imported record whose path ends in `suffix`, else None."""
+    path = str(record.get("path") or record.get("logical_id") or "")
+    if not path.replace("\\", "/").endswith(suffix):
+        return None
+    try:
+        return json.loads(record.get("text") or "null")
+    except (TypeError, ValueError):
+        return None
+
+
+# DAO's Relation.Attributes bit that switches referential integrity OFF
+# (dbRelationDontEnforce). The runtime route reads the same number.
+_DONT_ENFORCE = 2
+
+
+def _route_relations(sections: dict[str, Any], record: dict[str, Any]) -> bool:
+    """Expand an imported schema/relations.json into the declared-relationship rows.
+
+    Both routes write the file (`extract_access.ps1`, and `ExportAccessObjects.bas` since
+    2.34), but nothing read it: it fell through to `databases/objects`, and the data
+    catalogue and the Phase 1 entity diagram, which both read
+    `databases/declared-relationships.json`, always saw an empty list and reported
+    "zero relationships are declared" for a database that declared some.
+
+    One row per field pair, in the shape those two consumers read: `from` is the
+    referencing column (the foreign side) and `to` the referenced one (DAO's `Table`).
+    An empty file is routed too, and means this database declares none.
+    """
+    relations = _load_json(record, "schema/relations.json")
+    if not isinstance(relations, list):
+        return False
+    database_id = str(record.get("logical_id", "")).split(":", 1)[0]
+    for relation in relations:
+        if not isinstance(relation, dict):
+            continue
+        attributes = relation.get("attributes")
+        enforced = not (int(attributes) & _DONT_ENFORCE) if isinstance(attributes, int) else True
+        for pair in relation.get("fields") or []:
+            if not isinstance(pair, dict):
+                continue
+            sections["databases"]["declared_relationships"].append({
+                "database_id": database_id,
+                "relation": relation.get("name", ""),
+                "from": f"{relation.get('foreign_table', '')}.{pair.get('foreign_name', '')}",
+                "to": f"{relation.get('table', '')}.{pair.get('name', '')}",
+                "enforced": enforced,
+                "attributes": attributes,
+            })
+    return True
+
+
+def _route_project_context(sections: dict[str, Any], record: dict[str, Any]) -> bool:
+    """Carry an imported schema/project-context.json into `databases/project-context.json`.
+
+    Startup form, AutoExec presence and the VBA references. One record per database,
+    kept whole: the reader of a bundle decides what a broken reference means.
+    """
+    context = _load_json(record, "schema/project-context.json")
+    if not isinstance(context, dict):
+        return False
+    database_id = str(record.get("logical_id", "")).split(":", 1)[0]
+    sections["databases"]["project_context"].append({"database_id": database_id, **context})
+    return True
+
+
+def _route_row_counts(sections: dict[str, Any], record: dict[str, Any]) -> bool:
+    """Carry an imported schema/row-counts.json into `databases/row-counts.json`.
+
+    One row per table. A table that was not counted (a linked table, by default) is kept
+    with `counted: false` and the reason, so a missing number is stated.
+    """
+    counts = _load_json(record, "schema/row-counts.json")
+    if not isinstance(counts, list):
+        return False
+    database_id = str(record.get("logical_id", "")).split(":", 1)[0]
+    for entry in counts:
+        if isinstance(entry, dict):
+            sections["databases"]["row_counts"].append({"database_id": database_id, **entry})
+    return True
+
+
 def _route_controls(sections: dict[str, Any], record: dict[str, Any]) -> bool:
     """Expand an imported ui/controls.json into the UI section.
 
@@ -470,6 +556,10 @@ def _route_record(sections: dict[str, Any], record: dict[str, Any]) -> None:
     if kind == "metadata" and _route_imex_specs(sections, record):
         return
     if kind == "metadata" and _route_controls(sections, record):
+        return
+    if kind == "metadata" and (_route_relations(sections, record)
+                               or _route_project_context(sections, record)
+                               or _route_row_counts(sections, record)):
         return
     if kind == "vba": sections["code"]["vba"].append(record)
     elif kind == "access_sql": sections["code"]["access_sql"].append(record)

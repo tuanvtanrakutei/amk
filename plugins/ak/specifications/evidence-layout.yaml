@@ -135,6 +135,48 @@ schema_files:
     format: json
     required: false
     supplies: [declared_relationship_inventory]
+    # An empty list is a finding (the database declares none), not a missing file.
+    # The import routes it into databases/declared-relationships.json, one row per
+    # field pair: from = foreign_table.foreign_name, to = table.name.
+    record:
+      name: string
+      table: string          # the referenced (primary) side
+      foreign_table: string  # the referencing side
+      attributes: integer    # DAO Relation.Attributes; bit 2 = integrity not enforced
+      fields: "[{name, foreign_name}]"
+  project_context:
+    path: schema/project-context.json
+    format: json
+    required: false
+    supplies: []
+    description: >-
+      Startup form, show-database-window option, conditional-compilation arguments,
+      whether an AutoExec macro exists, and the VBA references. Written by the VBA
+      exporter, and by `ak export-package` from the extraction receipt (references only
+      when the Access host tier ran). Routed into databases/project-context.json.
+    record:
+      startup_form: string
+      startup_show_db_window: string
+      conditional_compilation_constants: string
+      autoexec_present: boolean
+      references: "[{name, guid, major, minor, full_path, built_in, broken}]  # built_in only from the VBA exporter"
+  row_counts:
+    path: schema/row-counts.json
+    format: json
+    required: false
+    supplies: []
+    description: >-
+      One Count(*) per table, never row data. Written by the VBA exporter: local tables
+      by default, linked tables only when the exporter is run with CountLinkedRows True
+      (a linked table can reach a server); an uncounted table is listed with
+      counted false and the reason. The live extraction route takes none. Routed into
+      databases/row-counts.json.
+    record:
+      table: string
+      linked: boolean
+      counted: boolean
+      rows: "integer | null"
+      reason: string
 
 # Legacy shape. Accepted so an export made before tables.json existed still imports,
 # but it carries no field or index detail, so it cannot supply what Phase 1 needs.

@@ -116,7 +116,13 @@ def producer_version(sources: tuple[str, ...], package: Path | None = None) -> s
 
 def empty_sections() -> dict[str, Any]:
     return {
-        "databases": {"objects": [], "tables": [], "fields": [], "indexes": [], "declared_relationships": []},
+        "databases": {"objects": [], "tables": [], "fields": [], "indexes": [], "declared_relationships": [],
+                      # One record per database: startup options, AutoExec presence and VBA
+                      # references. Only the export route's schema/project-context.json
+                      # carries them today.
+                      "project_context": [],
+                      # One record per table: its row count, or why none was taken.
+                      "row_counts": []},
         "code": {"vba": [], "access_sql": [], "sql_server": []},
         # `controls` is the per-object control inventory the export route produces:
         # name, caption, type, visibility, position and event handler for every control.

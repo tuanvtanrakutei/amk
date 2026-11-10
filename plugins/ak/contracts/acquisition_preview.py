@@ -38,6 +38,7 @@ _MANAGED_CONDITIONAL = {
 _IMPORTED_CONDITIONAL = {
     "ui_object_inventory": "the export package contains form, report or macro definitions",
     "boundary_inventory": "the export declares linked tables or file interfaces",
+    "row_count_inventory": "the export carries schema/row-counts.json with at least one counted table",
 }
 
 
