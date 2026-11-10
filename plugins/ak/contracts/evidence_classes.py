@@ -38,6 +38,8 @@ CLASS_FROM_CAPABILITY: dict[str, str] = {
     "field_inventory": "SCHEMA",
     "key_index_inventory": "SCHEMA",
     "boundary_inventory": "SCHEMA",
+    # The database's own Relations collection was read (an empty one included).
+    "declared_relationship_inventory": "SCHEMA",
     "vba_query_inventory": "CODE",
     "compiled_object_inventory": "CODE",
     # A36. `access_object_inventory` and `ui_object_inventory` both stood for
@@ -52,6 +54,11 @@ CLASS_FROM_CAPABILITY: dict[str, str] = {
     # longer answer for the definitions.
     "ui_definition_text": "UI_DEFINITION",
     "document_inventory": "DOCUMENT",
+    # Row counts taken by the export route (schema/row-counts.json). The class's own first
+    # example is "how many rows a table holds", and a counted table is exactly that. It is
+    # a capability and not a CLASS_LOCATIONS entry because the file sits inside a dated
+    # export folder next to other classes, and CLASS_LOCATIONS names whole directories.
+    "row_count_inventory": "DATA_STATE",
     "backend_authority_declared": "OPERATOR_DECLARATION",
 }
 

@@ -339,3 +339,84 @@ def test_an_extraction_written_before_the_notes_channel_still_reads() -> None:
     data.pop("notes", None)
     failures = adapter.normalize(adapter.result_from_extraction("SYN", data))["failures"]
     assert [entry.get("kind") for entry in failures] == [None]
+
+
+def _with_relations(relations):
+    record = {"database_id": "BACKEND", "status": "EXTRACTED", "components": [],
+              "project_context": {}, "warnings": []}
+    if relations is not None:
+        record["relations"] = relations
+    return AcquisitionResult(
+        app_id="SYN", adapter_id="managed_access", adapter_version="1.0.0", status="VALID",
+        records=(record,), failures=(), source_hashes={"BACKEND": "a" * 64})
+
+
+def test_declared_relationships_reach_the_bundle_on_the_managed_route() -> None:
+    """`extract_access.ps1` wrote schema/relations.json and nothing read it, so a live
+    extraction always reported "zero relationships are declared". The result now carries
+    the list under `relations`, in the shape both routes share."""
+    contribution = ManagedAccessAdapter().normalize(_with_relations([
+        {"name": "CustomerOrder", "table": "Customer", "foreign_table": "OrderHeader",
+         "attributes": 2, "fields": [{"name": "CustomerId", "foreign_name": "CustomerId"}]},
+    ]))
+    assert contribution["databases"]["declared_relationships"] == [{
+        "database_id": "BACKEND", "relation": "CustomerOrder",
+        "from": "OrderHeader.CustomerId", "to": "Customer.CustomerId",
+        "enforced": False, "attributes": 2,
+    }]
+    assert "declared_relationship_inventory" in contribution["provenance"]["capabilities"]
+
+
+def test_an_empty_relations_list_is_read_and_an_absent_one_is_not() -> None:
+    read_none = ManagedAccessAdapter().normalize(_with_relations([]))
+    assert read_none["databases"]["declared_relationships"] == []
+    assert "declared_relationship_inventory" in read_none["provenance"]["capabilities"]
+    never_read = ManagedAccessAdapter().normalize(_with_relations(None))
+    assert "declared_relationship_inventory" not in never_read["provenance"]["capabilities"]
+
+
+def test_both_routes_build_the_same_relationship_rows() -> None:
+    from adapters.imported_sources.adapter import ImportedSourcesAdapter
+    relations = [{"name": "R1", "table": "Customer", "foreign_table": "OrderHeader", "attributes": 0,
+                  "fields": [{"name": "CustomerId", "foreign_name": "CustomerId"}]}]
+    managed = ManagedAccessAdapter().normalize(_with_relations(relations))
+    imported = ImportedSourcesAdapter().normalize(AcquisitionResult(
+        app_id="SYN", adapter_id="imported_sources", adapter_version="1.0.0", status="VALID",
+        records=({"kind": "metadata", "logical_id": "BACKEND:metadata:schema/relations.json",
+                  "path": "schema/relations.json", "text": json.dumps(relations)},),
+        failures=(), source_hashes={}))
+    assert managed["databases"]["declared_relationships"] == imported["databases"]["declared_relationships"]
+    assert "declared_relationship_inventory" in imported["provenance"]["capabilities"]
+
+
+def test_the_extraction_schema_declares_relations_and_the_extractor_gates_them() -> None:
+    import jsonschema
+    package = Path(__file__).resolve().parents[2]
+    schema = json.loads((package / "schemas" / "access-extraction.schema.json").read_text(encoding="utf-8"))
+    assert "relations" in schema["properties"] and "relations" not in schema["required"]
+    script = (package / "scripts" / "extract_access.ps1").read_text(encoding="utf-8")
+    assert "if ($relationsRead) { $result['relations'] = $relations }" in script
+    assert "$script:relationsRead = $true" in script
+    data = {"schema_version": "2.1", "database_id": "BACKEND", "session_id": "s1",
+            "source": {"path": "<ORIGINAL_REDACTED_BY_ADAPTER>", "format": "mdb", "sha256": "a" * 64},
+            "snapshot": {"path": "snapshot.mdb", "sha256": "a" * 64}, "status": "EXTRACTED",
+            "runtime": {}, "project_context": {}, "components": [], "warnings": []}
+    jsonschema.validate(data, schema)  # an extraction without the key still validates
+    data["relations"] = [{"name": "R1", "table": "A", "foreign_table": "B", "attributes": 0,
+                          "fields": [{"name": "Id", "foreign_name": "AId"}]}]
+    jsonschema.validate(data, schema)
+
+
+def test_the_project_context_reaches_the_bundle_on_the_managed_route() -> None:
+    """The extractor always wrote `project_context` (startup form, AutoExec, references)
+    and the adapter dropped it, so no catalogue could list a live extraction's entry
+    points or references."""
+    result = _with_relations(None)
+    result.records[0]["project_context"] = {
+        "startup_form": "frmMenu", "autoexec_present": True,
+        "references": [{"name": "DAO", "broken": False}]}
+    contribution = ManagedAccessAdapter().normalize(result)
+    assert contribution["databases"]["project_context"] == [{
+        "database_id": "BACKEND", "startup_form": "frmMenu", "autoexec_present": True,
+        "references": [{"name": "DAO", "broken": False}]}]
+    assert ManagedAccessAdapter().normalize(_with_relations(None))["databases"]["project_context"] == []

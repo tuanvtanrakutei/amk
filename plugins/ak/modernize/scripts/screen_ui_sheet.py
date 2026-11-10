@@ -216,7 +216,8 @@ def render(screen: str, rev: str, groups: dict[str, list[str]], accepted: dict, 
     out = ['<!doctype html>', '<html lang="en">', '<head>', '<meta charset="utf-8">',
            '<meta name="viewport" content="width=device-width, initial-scale=1">',
            f'<title>{title}</title>', f'<style>{CSS}</style>', '</head>', '<body>',
-           f'<h1>{title}</h1>', f'<p class="sub">accepted baseline: <code>{html.escape(rev)}</code>. States: {html.escape(counts)}.</p>']
+           f'<h1>{title}</h1>', '<p class="sub">Audience: person. The owner answers it once: accepted, or a numbered list of changes.</p>',
+           f'<p class="sub">accepted baseline: <code>{html.escape(rev)}</code>. States: {html.escape(counts)}.</p>']
     if refs:
         out += ['<h2>References</h2>', '<ul class="refs">' + "".join(ref_html(l, p) for l, p in refs) + '</ul>']
     for status in ("changed", "new", "removed"):

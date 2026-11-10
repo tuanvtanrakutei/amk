@@ -945,3 +945,81 @@ def test_the_referencing_side_of_a_join_is_not_asked_for_a_key(workspace: Path) 
     assert "a key is expected" not in rows["| `OrderLines`"]
     assert "a key is expected" not in rows["| `ReturnLines`"]
     assert "referencing side - it joins to a column more tables join to" in rows["| `OrderLines`"]
+
+
+def _with_context(workspace: Path) -> Path:
+    bundle = workspace / ".ak" / "bundles" / "bundle-abc"
+    write(bundle / "databases" / "row-counts.json", [
+        {"database_id": BE, "table": "受注データ", "linked": False, "counted": True, "rows": 1250, "reason": ""},
+        {"database_id": BE, "table": "元受注データ", "linked": True, "counted": False, "rows": None,
+         "reason": "linked table: not counted unless the exporter is run with CountLinkedRows True"},
+    ])
+    write(bundle / "databases" / "project-context.json", [
+        {"database_id": FE, "startup_form": "メインメニュー", "startup_show_db_window": False,
+         "autoexec_present": True,
+         "references": [
+             {"name": "VBA", "guid": "{000204EF-0000-0000-C000-000000000046}", "major": 4, "minor": 0,
+              "full_path": "C:/Shared/VBE6.DLL", "built_in": True, "broken": False},
+             {"name": "BarCodeLib", "guid": "{11111111-2222-3333-4444-555555555555}", "major": 1,
+              "minor": 0, "full_path": "C:/Vendor/barcode.ocx", "built_in": False, "broken": True}]},
+        {"database_id": BE, "startup_form": "", "autoexec_present": False, "references": []},
+    ])
+    return workspace
+
+
+def _table_row(page: str, name: str) -> list[str]:
+    line = next(line for line in page.splitlines() if line.startswith("| ") and f"| `{name}` |" in line)
+    return [cell.strip() for cell in line.strip("|").split("|")]
+
+
+def test_row_counts_are_a_column_with_a_marker_for_every_missing_number(workspace: Path) -> None:
+    """A count is DATA_STATE: shown as observed at export, never as a meaning; a missing
+    number says whether the table was skipped or the database was never counted."""
+    pages = build(_with_context(workspace))
+    data = next(text for name, text in pages.items() if "Data" in name)
+    header = next(line for line in data.splitlines() if line.startswith("| No. | Table"))
+    column = [cell.strip() for cell in header.strip("|").split("|")].index("Rows at export")
+    assert _table_row(data, "受注データ")[column] == "1,250"
+    assert _table_row(data, "元受注データ")[column] == "_not counted_"
+    assert _table_row(data, "商品情報")[column] == "_not collected_"
+    assert "DATA_STATE" in data and "never establishes what it means" in data
+
+
+def test_a_counted_table_with_no_rows_reads_empty(workspace: Path) -> None:
+    bundle = workspace / ".ak" / "bundles" / "bundle-abc"
+    write(bundle / "databases" / "row-counts.json", [
+        {"database_id": FE, "table": "商品情報", "linked": False, "counted": True, "rows": 0, "reason": ""}])
+    data = next(text for name, text in build(workspace).items() if "Data" in name)
+    assert "| **empty** |" in data
+
+
+def test_without_row_counts_every_table_reads_not_collected(workspace: Path) -> None:
+    data = next(text for name, text in build(workspace).items() if "Data" in name)
+    assert data.count("| _not collected_ |") == 3
+
+
+def test_entry_points_and_the_startup_form_in_the_unreferenced_list(workspace: Path) -> None:
+    pages = build(_with_context(workspace))
+    screens = next(text for name, text in pages.items() if "Screen" in name)
+    assert "## Entry points" in screens
+    assert f"| {FE} | `メインメニュー` | present | False |" in screens
+    assert f"| {BE} | **none declared** | absent | — |" in screens
+    # メインメニュー is opened by nothing in code, and the property says why that is fine.
+    assert f"| `メインメニュー` | {FE} | form (startup form) |" in screens
+
+
+def test_a_bundle_without_a_project_context_says_not_collected(workspace: Path) -> None:
+    pages = build(workspace)
+    screens = next(text for name, text in pages.items() if "Screen" in name)
+    logic = next(text for name, text in pages.items() if "Logic" in name)
+    for page in (screens, logic):
+        assert "unknown, not absent" in page
+
+
+def test_vba_references_and_broken_ones_are_listed_as_dependencies(workspace: Path) -> None:
+    pages = build(_with_context(workspace))
+    logic = next(text for name, text in pages.items() if "Logic" in name)
+    assert "## VBA references" in logic
+    assert "**2 reference(s), 1 broken.**" in logic
+    assert "| `BarCodeLib` | 1.0 |" in logic and "| **broken** |" in logic
+    assert f"_not collected_ for {BE}" in logic

@@ -179,6 +179,8 @@ def record_markdown(app: str, decisions: dict[str, str], items: dict[str, dict[s
     return "\n".join([
         f"# {app} — dispositions decided",
         "",
+        "Audience: record. The decision queue and the phases cite it; the decider reads the decisions page.",
+        "",
         "A decision about the system being built, not about the one being replaced (EC-07): for each",
         "item, what the replacement does about a behaviour of the legacy application. Recorded by",
         "`$ak decisions --decide`; each row is cited by one evidence item, and the item it answers is",

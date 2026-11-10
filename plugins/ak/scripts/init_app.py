@@ -98,6 +98,15 @@ def _input_root(app_root: Path) -> Path:
 PACKAGE_MANIFEST = "import-source-manifest.yaml"
 
 
+def _package_id(package_root: Path, seen_ids: set[str]) -> str:
+    """A package's artifact id: its manifest's logical-id prefix when free, else its folder name."""
+    prefix = _package_prefix(package_root)
+    if prefix and prefix not in seen_ids:
+        seen_ids.add(prefix)
+        return prefix
+    return _artifact_id(package_root.name, seen_ids)
+
+
 def _artifact_id(stem: str, seen_ids: set[str]) -> str:
     """A unique, run-stable artifact id from a file or package name, recorded in seen_ids.
 
@@ -119,6 +128,31 @@ def _artifact_id(stem: str, seen_ids: set[str]) -> str:
         idx += 1
     seen_ids.add(art_id)
     return art_id
+
+
+def _package_prefix(package_root: Path) -> str | None:
+    """The one logical-id prefix a package's manifest gives every member, else None.
+
+    The imported adapter records a package's tables under that prefix (`X:kind:path` gives
+    `database_id` X), and the acquisition reads a declared backend as read only when its
+    artifact id is among the database ids that yielded rows. A folder `X-export/` named
+    the artifact `X_EXPORT`, so a split application's backend declaration never counted
+    and Phase 1 stayed blocked on `backend_authority_declared` until somebody renamed
+    the artifact by hand. The prefix is the id the package already answers to.
+    A prefix that is not a plain id, or a manifest mixing prefixes, keeps the folder name.
+    """
+    import yaml
+
+    try:
+        manifest = yaml.safe_load((package_root / PACKAGE_MANIFEST).read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeError, yaml.YAMLError):
+        return None
+    prefixes = {str(item.get("logical_id", "")).split(":", 1)[0]
+                for item in manifest.get("files") or [] if isinstance(item, dict)}
+    if len(prefixes) != 1:
+        return None
+    prefix = prefixes.pop()
+    return prefix if re.fullmatch(r"[A-Za-z0-9_]+", prefix) else None
 
 
 def _package_roots(sources_dir: Path) -> list[Path]:
@@ -145,7 +179,8 @@ def _zip_is_package(zip_path: Path) -> bool:
 # document inside it counted as nothing. Copying these folders out, after checking every
 # file against the manifest, makes them count without changing what a class is or where
 # it is read from. The package itself is left untouched, so the adapter still verifies it.
-PACKAGE_EVIDENCE_FOLDERS = ("documents", "screenshots", "samples", "report-samples", "interviews")
+PACKAGE_EVIDENCE_FOLDERS = ("documents", "screenshots", "samples", "report-samples", "interviews",
+                            "target-intent")
 
 
 def _sha256_of(path: Path) -> str:
@@ -233,7 +268,7 @@ def discover_sources(app_root: Path) -> tuple[dict[str, Any], list[dict[str, Any
     many_packages = len(package_roots) > 1
     for package_root in package_roots:
         artifacts.append({
-            "id": _artifact_id(package_root.name, seen_ids),
+            "id": _package_id(package_root, seen_ids),
             "kind": "source_export",
             "role": "unknown" if many_packages else "frontend",
             "acquisition": "imported",

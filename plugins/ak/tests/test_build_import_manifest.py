@@ -155,8 +155,14 @@ def test_report_samples_is_a_package_container_and_reports_out_keeps_its_meaning
 def test_interviews_is_a_package_container_declared_as_a_document() -> None:
     # The schema and adapter know no `interview` kind; the evidence class comes from the
     # folder `init --source` lifts the file into, so `document` is the honest kind.
-    assert bim.classify(Path("interviews/Order Support 2026-01-05.md")) == ("document", "documentation")
-    assert bim.classify(Path("interviews/受注確認.md")) == ("document", "documentation")
+    assert bim.classify(Path("interviews/Order Support 2026-01-05.md")) == ("document", "interview")
+    assert bim.classify(Path("interviews/受注確認.md")) == ("document", "interview")
+
+
+def test_target_intent_is_a_package_container_declared_as_a_decision() -> None:
+    # `document` for the reason interviews/ is; role `decision` keeps a scope decision from
+    # counting as a business document in the bundle.
+    assert bim.classify(Path("target-intent/TI-001 drop the fax export.md")) == ("document", "decision")
 
 
 def _bare_args(**overrides) -> argparse.Namespace:

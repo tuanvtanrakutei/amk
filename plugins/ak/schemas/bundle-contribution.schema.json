@@ -15,7 +15,8 @@
       "required": ["objects", "tables", "fields", "indexes", "declared_relationships"],
       "properties": {
         "objects": {"type": "array"}, "tables": {"type": "array"}, "fields": {"type": "array"},
-        "indexes": {"type": "array"}, "declared_relationships": {"type": "array"}
+        "indexes": {"type": "array"}, "declared_relationships": {"type": "array"},
+        "project_context": {"type": "array"}, "row_counts": {"type": "array"}
       }
     },
     "code": {

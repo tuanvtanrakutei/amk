@@ -42,7 +42,7 @@ APP_ID_PATTERN = r"[A-Za-z0-9_-]+"
 # Folders the extraction writes that carry evidence under the layout both routes share
 # (specifications/evidence-layout.yaml). Everything else in its output is its own receipt.
 CONTAINERS = ("forms", "reports", "macros", "vba", "queries")
-EXTRA_FOLDERS = ("documents", "screenshots", "samples", "report-samples", "interviews")
+EXTRA_FOLDERS = ("documents", "screenshots", "samples", "report-samples", "interviews", "target-intent")
 SCHEMA_FILES = ("tables.json", "relations.json")
 
 
@@ -57,7 +57,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--skip-object-export", action="store_true",
                         help="DAO tier only: schema and queries, no forms, reports, macros or modules.")
     parser.add_argument("--extras", help="A folder (for example an app's input/) whose documents/, screenshots/, samples/, "
-                        "report-samples/ and interviews/ subfolders are added to the zip. Nothing else in it is read.")
+                        "report-samples/, interviews/ and target-intent/ subfolders are added to the zip. "
+                        "Nothing else in it is read.")
     parser.add_argument("--overwrite", action="store_true", help="Replace an existing zip.")
     return parser.parse_args(argv)
 
@@ -75,7 +76,22 @@ def package_version() -> str:
         return "unknown"
 
 
-def collect_export(stage: Path, export: Path) -> dict[str, int]:
+# The startup facts and VBA references the extraction keeps in its receipt, written out as
+# the same schema/project-context.json the VBA exporter writes, so a package reads alike
+# whichever route made it.
+PROJECT_CONTEXT_KEYS = ("startup_form", "startup_show_db_window", "conditional_compilation_constants",
+                        "autoexec_present", "references")
+
+
+def project_context_file(receipt: dict[str, Any]) -> dict[str, Any] | None:
+    """The package's project-context record from an extraction receipt, or None when it has none."""
+    context = receipt.get("project_context")
+    if not isinstance(context, dict) or not any(key in context for key in PROJECT_CONTEXT_KEYS):
+        return None
+    return {key: context[key] for key in PROJECT_CONTEXT_KEYS if key in context}
+
+
+def collect_export(stage: Path, export: Path, receipt: dict[str, Any] | None = None) -> dict[str, int]:
     """Copy the layout's container files from the extraction output; return counts."""
     counts: dict[str, int] = {}
     for name in CONTAINERS:
@@ -92,6 +108,10 @@ def collect_export(stage: Path, export: Path) -> dict[str, int]:
         path = stage / "schema" / name
         if path.is_file():
             shutil.copyfile(path, export / "schema" / name)
+    context = project_context_file(receipt or {})
+    if context is not None:
+        (export / "schema" / "project-context.json").write_bytes(
+            (json.dumps(context, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return counts
 
 
@@ -128,7 +148,8 @@ def lacks(counts: dict[str, int], tiers: dict[str, Any]) -> list[str]:
     missing = [
         "ui/controls.json (per-control labels and visibility; the VBA exporter writes it). "
         "Controls are still read from the form definitions on import",
-        "schema/ row counts, startup options and references are not in the package",
+        "schema/row-counts.json (this route takes no row counts; the VBA exporter does, for local tables). "
+        "Startup options and VBA references come from the extraction receipt, and the references only when the Access host tier ran",
     ]
     if not tiers.get("objects"):
         missing.insert(0, "forms, reports, macros and modules: the Access host tier did not run")
@@ -182,7 +203,7 @@ def main(argv: list[str] | None = None) -> int:
                  "objects": (runtime.get("object_export_tier") or {}).get("used")}
         export = work / "export"
         export.mkdir()
-        counts = collect_export(stage, export)
+        counts = collect_export(stage, export, receipt)
         warnings = receipt.get("warnings") or []
         extra_counts = collect_extras(Path(args.extras).expanduser().resolve(), export) if args.extras else {}
         write_summary(export, {**counts, **extra_counts}, tiers, len(warnings))

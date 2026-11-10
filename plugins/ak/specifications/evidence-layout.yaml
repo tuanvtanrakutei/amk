@@ -50,8 +50,9 @@ containers:
     kind: document
     role: documentation
     description: Business documents. No runtime route exists; a person supplies these.
-      `init --source` lifts documents/, screenshots/, samples/, report-samples/ and
-      interviews/ out of a verified package into input/, so they count as evidence there.
+      `init --source` lifts documents/, screenshots/, samples/, report-samples/,
+      interviews/ and target-intent/ out of a verified package into input/, so they count as
+      evidence there.
   screenshots:
     kind: screenshot
     role: interface
@@ -75,11 +76,27 @@ containers:
     # schema, the adapter's routing and the bundle shape for no gain, because the
     # evidence class comes from the folder `init --source` lifts it into
     # (input/interviews/ is INTERVIEW evidence), not from the manifest kind.
+    # Role `interview`, not `documentation`: a recorded answer is INTERVIEW evidence, and
+    # the import does not count it as a business document (document_inventory, DOCUMENT).
+    # A package built before 2.34 declares `documentation`; the import recognises the
+    # folder too, so such a package is read the same way.
     # May hold personal remarks: a package carrying it is handled like the database.
     kind: document
-    role: documentation
+    role: interview
     description: Recorded answers from a named person on a named date. Lifted into
       input/interviews/ when a package is received, where it counts as INTERVIEW evidence.
+  target-intent:
+    # Declared as `document` for the reason interviews/ is: the manifest schema and the
+    # adapter know no other kind for a carried file, and the evidence class comes from the
+    # folder `init --source` lifts it into (input/target-intent/ is TARGET_INTENT).
+    # Role `decision`, not `documentation`: a scope decision is about the system being
+    # built (EC-07), so the import does not count it as a business document
+    # (document_inventory, DOCUMENT) the way it counts documents/.
+    kind: document
+    role: decision
+    description: Scope decisions about the replacement - one record per decision, naming who
+      decided and when. Lifted into input/target-intent/ when a package is received, so a
+      hand-over carries the decisions already taken.
   reports-out:
     # The exporter's own report-output capture, routed into databases.objects. Not
     # evidence: put real outputs a person supplies in report-samples/ instead.
@@ -135,6 +152,50 @@ schema_files:
     format: json
     required: false
     supplies: [declared_relationship_inventory]
+    # An empty list is a finding (the database declares none), not a missing file.
+    # Both routes load it into databases/declared-relationships.json, one row per
+    # field pair: from = foreign_table.foreign_name, to = table.name. The import reads
+    # this file; the live extraction carries the same list in access-extraction.json
+    # under `relations`, present only when the DAO tier read the whole collection.
+    record:
+      name: string
+      table: string          # the referenced (primary) side
+      foreign_table: string  # the referencing side
+      attributes: integer    # DAO Relation.Attributes; bit 2 = integrity not enforced
+      fields: "[{name, foreign_name}]"
+  project_context:
+    path: schema/project-context.json
+    format: json
+    required: false
+    supplies: []
+    description: >-
+      Startup form, show-database-window option, conditional-compilation arguments,
+      whether an AutoExec macro exists, and the VBA references. Written by the VBA
+      exporter, and by `ak export-package` from the extraction receipt (references only
+      when the Access host tier ran). Routed into databases/project-context.json.
+    record:
+      startup_form: string
+      startup_show_db_window: string
+      conditional_compilation_constants: string
+      autoexec_present: boolean
+      references: "[{name, guid, major, minor, full_path, built_in, broken}]  # built_in only from the VBA exporter"
+  row_counts:
+    path: schema/row-counts.json
+    format: json
+    required: false
+    supplies: []
+    description: >-
+      One Count(*) per table, never row data. Written by the VBA exporter: local tables
+      by default, linked tables only when the exporter is run with CountLinkedRows True
+      (a linked table can reach a server); an uncounted table is listed with
+      counted false and the reason. The live extraction route takes none. Routed into
+      databases/row-counts.json.
+    record:
+      table: string
+      linked: boolean
+      counted: boolean
+      rows: "integer | null"
+      reason: string
 
 # Legacy shape. Accepted so an export made before tables.json existed still imports,
 # but it carries no field or index detail, so it cannot supply what Phase 1 needs.

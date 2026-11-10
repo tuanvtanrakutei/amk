@@ -708,7 +708,8 @@ def main(argv: list[str]) -> int:
         check_checklist(f, docs, config_path, registry_path, args.source_dir or None)
         check_config_sections(f, docs, plugin_dir, config_path)
 
-    lines = ["# validate-docs report", "", "docs-dir: %s" % docs, ""]
+    lines = ["# validate-docs report", "", "Audience: record. The agent that fixes the docs reads it.", "",
+             "docs-dir: %s" % docs, ""]
     if not len(f):
         lines.append("No findings.")
     else:

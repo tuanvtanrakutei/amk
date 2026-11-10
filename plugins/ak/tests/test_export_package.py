@@ -134,3 +134,14 @@ def test_extras_carry_interview_records(tmp_path: Path, monkeypatch, capsys) -> 
     names = set(zipfile.ZipFile(tmp_path / "out.zip").namelist())
     assert "interviews/Order Support 2026-01-05.md" in names
     assert "interviews/受注確認.md" in names
+
+
+def test_extras_carry_scope_decisions(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(ep.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(ep.subprocess, "run", _fake_extraction(True))
+    extras = tmp_path / "input"
+    (extras / "target-intent").mkdir(parents=True)
+    (extras / "target-intent" / "TI-001 drop the fax export.md").write_text("# TI-001", encoding="utf-8")
+    assert _run(tmp_path, "--authorize", ep.AUTHORIZATION, "--extras", str(extras)) == 0
+    names = set(zipfile.ZipFile(tmp_path / "out.zip").namelist())
+    assert "target-intent/TI-001 drop the fax export.md" in names

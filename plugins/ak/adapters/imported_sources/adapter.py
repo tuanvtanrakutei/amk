@@ -11,6 +11,7 @@ from typing import Any
 import jsonschema
 import yaml
 
+from adapters import declared_relationships
 from adapters.base import (
     AcquisitionPlan, AcquisitionRequest, AcquisitionResult, BundleContribution,
     CapabilityReport, empty_sections, producer_version, validate_contribution,
@@ -22,7 +23,7 @@ ADAPTER_ID = "imported_sources"
 # table, field and index row and every linked-table entry - and a hand-written constant
 # says nothing about it. The package's own files are hashed as artifacts; this covers
 # the code that reads them.
-_PRODUCER_SOURCES = ("adapters/imported_sources/adapter.py",)
+_PRODUCER_SOURCES = ("adapters/imported_sources/adapter.py", "adapters/declared_relationships.py")
 ADAPTER_VERSION = producer_version(_PRODUCER_SOURCES)
 MAX_ARCHIVE_FILES = 10_000
 MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024
@@ -297,7 +298,10 @@ class ImportedSourcesAdapter:
                 # stale relative to the database being acquired alongside it.
                 "exported_from": dict(sorted(result.metadata.get("exported_from", {}).items())),
                 "source_hashes": dict(sorted(result.source_hashes.items())),
-                "capabilities": _content_capabilities(sections),
+                "capabilities": _content_capabilities(
+                    sections, relations_read=any(
+                        isinstance(_load_json(record, "schema/relations.json"), list)
+                        for record in result.records)),
             },
         }
         return validate_contribution(contribution)
@@ -318,8 +322,23 @@ def _ui_rows_carry_text(sections: dict[str, Any]) -> bool:
     )
 
 
-def _content_capabilities(sections: dict[str, Any]) -> list[str]:
+_NOT_DOCUMENT_ROLES = {"decision", "interview"}
+_NOT_DOCUMENT_FOLDERS = ("interviews/", "target-intent/")
+
+
+def _is_business_document(record: dict[str, Any]) -> bool:
+    if record.get("role") in _NOT_DOCUMENT_ROLES:
+        return False
+    member = str(record.get("logical_id", "")).split(":", 2)[-1].replace("\\", "/").lower()
+    return not member.startswith(_NOT_DOCUMENT_FOLDERS)
+
+
+def _content_capabilities(sections: dict[str, Any], relations_read: bool = False) -> list[str]:
     capabilities: set[str] = set()
+    # Read, not found: a schema/relations.json holding [] is a database that declares no
+    # relationship, which is an answer. The rows alone cannot say so.
+    if relations_read:
+        capabilities.add("declared_relationship_inventory")
     # An export carrying schema/tables.json supplies the same schema evidence a
     # runtime extraction does, which is what makes the two routes interchangeable.
     if sections["databases"]["tables"]:
@@ -334,10 +353,19 @@ def _content_capabilities(sections: dict[str, Any]) -> list[str]:
         capabilities.add("ui_object_inventory")
     if _ui_rows_carry_text(sections):
         capabilities.add("ui_definition_text")
-    if sections["evidence_sources"]["documents"]["inventory"]:
+    # A carried interview record is INTERVIEW evidence and a target-intent/ record a
+    # decision about the replacement; neither is a document about the legacy system, so
+    # neither stands in for DOCUMENT. By role, and by folder for a package built before
+    # 2.34, whose interviews/ members were declared `documentation`.
+    if any(_is_business_document(record)
+           for record in sections["evidence_sources"]["documents"]["inventory"]):
         capabilities.add("document_inventory")
     if sections["interfaces"]["linked_tables"] or sections["interfaces"]["file_interfaces"]:
         capabilities.add("boundary_inventory")
+    # Only a table that was really counted: an export that listed every table as "not
+    # counted" read no data and must not report the class.
+    if any(row.get("counted") for row in sections["databases"]["row_counts"]):
+        capabilities.add("row_count_inventory")
     return sorted(capabilities)
 
 def _declared_kind(artifact: dict[str, Any]) -> str:
@@ -432,6 +460,69 @@ def _route_imex_specs(sections: dict[str, Any], record: dict[str, Any]) -> bool:
 
 
 
+def _load_json(record: dict[str, Any], suffix: str) -> Any:
+    """The parsed text of an imported record whose path ends in `suffix`, else None."""
+    path = str(record.get("path") or record.get("logical_id") or "")
+    if not path.replace("\\", "/").endswith(suffix):
+        return None
+    try:
+        return json.loads(record.get("text") or "null")
+    except (TypeError, ValueError):
+        return None
+
+
+def _route_relations(sections: dict[str, Any], record: dict[str, Any]) -> bool:
+    """Expand an imported schema/relations.json into the declared-relationship rows.
+
+    Both routes write the file (`extract_access.ps1`, and `ExportAccessObjects.bas` since
+    2.34), but nothing read it: it fell through to `databases/objects`, and the data
+    catalogue and the Phase 1 entity diagram, which both read
+    `databases/declared-relationships.json`, always saw an empty list and reported
+    "zero relationships are declared" for a database that declared some.
+
+    One row per field pair, in the shape those two consumers read: `from` is the
+    referencing column (the foreign side) and `to` the referenced one (DAO's `Table`).
+    An empty file is routed too, and means this database declares none.
+    """
+    relations = _load_json(record, "schema/relations.json")
+    if not isinstance(relations, list):
+        return False
+    database_id = str(record.get("logical_id", "")).split(":", 1)[0]
+    sections["databases"]["declared_relationships"].extend(
+        declared_relationships.rows(database_id, relations))
+    return True
+
+
+def _route_project_context(sections: dict[str, Any], record: dict[str, Any]) -> bool:
+    """Carry an imported schema/project-context.json into `databases/project-context.json`.
+
+    Startup form, AutoExec presence and the VBA references. One record per database,
+    kept whole: the reader of a bundle decides what a broken reference means.
+    """
+    context = _load_json(record, "schema/project-context.json")
+    if not isinstance(context, dict):
+        return False
+    database_id = str(record.get("logical_id", "")).split(":", 1)[0]
+    sections["databases"]["project_context"].append({"database_id": database_id, **context})
+    return True
+
+
+def _route_row_counts(sections: dict[str, Any], record: dict[str, Any]) -> bool:
+    """Carry an imported schema/row-counts.json into `databases/row-counts.json`.
+
+    One row per table. A table that was not counted (a linked table, by default) is kept
+    with `counted: false` and the reason, so a missing number is stated.
+    """
+    counts = _load_json(record, "schema/row-counts.json")
+    if not isinstance(counts, list):
+        return False
+    database_id = str(record.get("logical_id", "")).split(":", 1)[0]
+    for entry in counts:
+        if isinstance(entry, dict):
+            sections["databases"]["row_counts"].append({"database_id": database_id, **entry})
+    return True
+
+
 def _route_controls(sections: dict[str, Any], record: dict[str, Any]) -> bool:
     """Expand an imported ui/controls.json into the UI section.
 
@@ -470,6 +561,10 @@ def _route_record(sections: dict[str, Any], record: dict[str, Any]) -> None:
     if kind == "metadata" and _route_imex_specs(sections, record):
         return
     if kind == "metadata" and _route_controls(sections, record):
+        return
+    if kind == "metadata" and (_route_relations(sections, record)
+                               or _route_project_context(sections, record)
+                               or _route_row_counts(sections, record)):
         return
     if kind == "vba": sections["code"]["vba"].append(record)
     elif kind == "access_sql": sections["code"]["access_sql"].append(record)
