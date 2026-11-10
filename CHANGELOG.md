@@ -18,6 +18,10 @@
 
 - The `ExportAccessObjects` entry point takes an optional second argument, `CountLinkedRows` (default `False`). Existing calls with one argument behave as before and now also write the three files.
 
+### Fixed
+
+- An exported split application reaches Phase 1 without renaming anything. `init` named a package's artifact after its folder (`X-export/` became `X_EXPORT`), while the import records the package's tables under the manifest's logical-id prefix (`X`); the declared backend therefore never counted as read and Phase 1 stayed BLOCKED on `backend_authority_declared`. `init` now takes the artifact id from the prefix when the package's manifest uses exactly one plain prefix that no other artifact already has, and keeps the folder name otherwise. A workspace initialised earlier keeps its ids: rename the artifact in `manifest.yaml` to the prefix, or run `init` again.
+
 ## [2.33.1] - 2026-11-06
 
 A package carries interview records, and the PDF reader's minimum version now includes three security fixes.
