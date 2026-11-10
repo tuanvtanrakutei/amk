@@ -1185,7 +1185,8 @@ def apply(text: str, wanted: dict[str, list[str]], optional: set[str], where: st
 
 
 def page(screen: str, body: list[str]) -> str:
-    return "\n".join([f"# {screen} — Final Acceptance", "", *block_lines("acceptance", body), "", *PAGE_TAIL]) + "\n"
+    return "\n".join([f"# {screen} — Final Acceptance", "", "Audience: person", "",
+                      *block_lines("acceptance", body), "", *PAGE_TAIL]) + "\n"
 
 
 def plan_not_refreshed(docs: Path, screen: str, key: str, row: dict[str, str]) -> tuple[int, str]:

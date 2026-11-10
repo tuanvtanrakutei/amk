@@ -668,7 +668,7 @@ def test_final_acceptance_is_created_only_when_a_review_exists(tmp_path):
     assert code == 0 and not (docs / "Final_Acceptance").exists()   # --check creates nothing
     write(docs, "--only", "accept")
     page = read(docs, "Final_Acceptance")
-    assert page.startswith(f"# {SCREEN} — Final Acceptance\n\n<!-- ak:facts acceptance -->\n")
+    assert page.startswith(f"# {SCREEN} — Final Acceptance\n\nAudience: person\n\n<!-- ak:facts acceptance -->\n")
     assert page.endswith("<!-- /ak:facts -->\n\n## User Decision\n\n- **User decision**: pending\n- **By**:\n- **Date**:\n- **User decision note**:\n")
 
 

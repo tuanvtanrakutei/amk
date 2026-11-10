@@ -59,6 +59,9 @@ from pathlib import Path
 from typing import Any
 
 MARKER_PREFIX = "<!-- imported by import_qa.py from:"
+# A copy of the customer's Q&A, read by `check_interview_register.py` and cited as INTERVIEW
+# evidence. The line sits after the property block, where the checker reads body text.
+AUDIENCE = "Audience: record. An agent cites it; the customer's own Q&A tool is where a person reads it."
 MARKER_RE = re.compile(r"^" + re.escape(MARKER_PREFIX), re.MULTILINE)
 INTERVIEWS = Path("input") / "interviews" / "qa-register"
 LEGACY_INTERVIEWS = Path("sources") / "interviews" / "qa-register"
@@ -285,14 +288,14 @@ def render_page(plan: Plan, page: dict[str, Any], page_id: str, source: str, whe
     title = re.sub(r"\s+", " ", text_of(page.get("title"))) or page_id
     body = text_of(page.get("body"))
     parts = [f"# {title}", "", *property_lines(plan, page_id, page.get("properties"), where),
-             "", marker(source)]
+             "", marker(source), "", AUDIENCE]
     if body:
         parts += ["", body]
     return "\n".join(parts) + "\n"
 
 
 def render_answers(plan: Plan, comments: list[Any], source: str, page_id: str) -> str:
-    parts = [marker(source)]
+    parts = [marker(source), "", AUDIENCE]
     for index, raw in enumerate(comments):
         where = f"pages[{page_id}].comments[{index}]"
         comment = {str(k).casefold(): v for k, v in raw.items()} if isinstance(raw, dict) else {}

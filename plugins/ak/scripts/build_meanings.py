@@ -58,6 +58,7 @@ import workspace as workspace_contract  # noqa: E402
 import generate_catalogues as catalogues  # noqa: E402
 
 HEADER = """# Business meaning, per table and per column. You own this file.
+# Audience: bridge. A person fills it in; the catalogues read it.
 #
 # `$ak meanings` adds a blank entry for every subject that has none, and never changes
 # one you have written. Nothing here is ever proposed: a name can be composed from

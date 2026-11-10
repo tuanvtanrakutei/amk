@@ -146,6 +146,7 @@ def draft_policy() -> str:
     return "\n".join([
         "# Standing policy: a rule asked once that settles a class of risks (decision queue, design section 5).",
         "# Written by `$ak backfill-needs` as a PROPOSAL, for the decider to edit.",
+        "# Audience: bridge. The decider edits it; the decision queue reads it.",
         "#",
         "# A rule settles nothing until it names who decided it and when (`decided_by`, `decided_on`), for the",
         "# reason every record in input/target-intent/ names both: a decision nobody can be taken back to cannot",

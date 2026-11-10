@@ -123,7 +123,7 @@ def build_report(verdicts, signatures, examples, summary) -> str:
     errors = [name for kind, name in verdicts if kind == "ERROR"]
     failures = [name for kind, name in verdicts if kind == "FAILED"]
 
-    out: list[str] = ["# Suite triage", ""]
+    out: list[str] = ["# Suite triage", "", "Audience: record. The agent that runs the suite reads it.", ""]
 
     if summary:
         out.append("Run summary: " + ", ".join(

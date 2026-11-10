@@ -11,6 +11,7 @@
 - The Phase 2 `screens` facts block (`$ak facts`) takes a declared startup form as the navigation map's entry point when it is a screen of the model, and lists what each database opens on its own. A bundle without a project context produces the block exactly as before.
 - The managed route routes the extraction's `project_context` (startup options, AutoExec presence, VBA references) into `databases/project-context.json`, which it always had and dropped, so the catalogues show entry points and references for a live extraction too.
 - `ak export-package` writes `schema/project-context.json` from the extraction receipt, so the zip carries startup options and (when the Access host tier ran) the references. It still takes no row counts, and says so.
+- Every generated document says who reads it (`Audience: person`, `record` or `bridge`, as `references/technical-writing.md` defines them). Added to the meanings and glossary files and the standing-policy draft (bridge), the wireframes page, the boundary-map and end-to-end-trace templates, the UI sign-off sheet and a screen's Final Acceptance page (person, as a visible line under the title), the imported Q&A pages and answers (record, below the property block so the interview checker still reads the properties), the dispositions record, the suite triage and the validate-docs report (record). `tests/test_audience_lines.py` fails for any module that builds a Markdown heading or an HTML `<h1>` without the line, unless it is listed with the reason it writes no document a reader opens.
 
 ### Changed
 

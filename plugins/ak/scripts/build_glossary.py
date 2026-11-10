@@ -37,6 +37,7 @@ import bilingual as bilingual_contract  # noqa: E402
 import workspace as workspace_contract  # noqa: E402
 
 HEADER = """# English names for this application's production names.
+# Audience: bridge. A person accepts the names; the catalogues read them.
 #
 # You own this file. `$ak glossary` adds names it has not proposed before and never
 # touches an entry you have edited or accepted.
