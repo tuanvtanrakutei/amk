@@ -270,6 +270,10 @@ $tables = [System.Collections.ArrayList]::new()
 # no text link anywhere (A44). Empty when the database saved none.
 $imexSpecs = [System.Collections.ArrayList]::new()
 $relations = [System.Collections.ArrayList]::new()
+# Set once the relation loop has walked the whole collection. Until then `relations` is
+# left out of the result: an empty list means "read, none declared", and a DAO tier that
+# never reached the loop must not say that.
+$relationsRead = $false
 $references = [System.Collections.ArrayList]::new()
 $application = $null
 $automationUsed = $false
@@ -510,6 +514,7 @@ function Read-JetLayer($Database) {
             [void]$warnings.Add(('Could not read a relation: {0}' -f $_.Exception.Message))
         }
     }
+    $script:relationsRead = $true
     foreach ($query in $Database.QueryDefs) {
         $queryName = '?'
         try { $queryName = [string]$query.Name } catch {}
@@ -627,6 +632,11 @@ function Write-Extraction {
         # nothing to say from one written before this channel existed.
         notes = $notes
     }
+    # Declared relationships, in the shape of schema/relations.json, so the adapter that
+    # normalizes from this record alone can load them: the file beside it was written and
+    # never read, and no route emitted declared_relationship_inventory. Only when the loop
+    # ran to the end: absent means "not read", an empty list means "read, none declared".
+    if ($relationsRead) { $result['relations'] = $relations }
     $result | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $root 'access-extraction.json') -Encoding UTF8
 }
 

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from adapters import definition_controls
+from adapters import declared_relationships, definition_controls
 from adapters.base import (
     AcquisitionPlan, AcquisitionRequest, AcquisitionResult, BundleContribution,
     CapabilityReport, empty_sections, producer_version, validate_contribution,
@@ -27,6 +27,7 @@ ADAPTER_ID = "managed_access"
 _PRODUCER_SOURCES = (
     "adapters/managed_access/adapter.py",
     "adapters/definition_controls.py",
+    "adapters/declared_relationships.py",
     "scripts/extract_access.ps1",
 )
 ADAPTER_VERSION = producer_version(_PRODUCER_SOURCES)
@@ -148,6 +149,13 @@ class ManagedAccessAdapter:
                         "controls": definition_controls.controls(component["text"]),
                     })
             _route_table_detail(sections, extraction["database_id"], extraction.get("tables", []))
+            # The relationships the database declares. `extract_access.ps1` wrote them to
+            # schema/relations.json and nothing read that file, so a managed bundle always
+            # said "zero relationships are declared". Absent means the DAO tier never
+            # finished the walk (or an older extractor); an empty list means none declared.
+            if isinstance(extraction.get("relations"), list):
+                sections["databases"]["declared_relationships"].extend(
+                    declared_relationships.rows(extraction["database_id"], extraction["relations"]))
             # The specification tables a text link points at, carried through with the
             # database that declared them so a consumer can tell whose layout it is.
             # Absent unless some link declared `DSN=`, which is the only reason to read
@@ -189,14 +197,21 @@ class ManagedAccessAdapter:
             "provenance": {
                 "producer": "ak-managed-access",
                 "source_hashes": dict(sorted(result.source_hashes.items())),
-                "capabilities": _access_capabilities(sections),
+                "capabilities": _access_capabilities(
+                    sections, relations_read=any(
+                        isinstance(extraction.get("relations"), list)
+                        for extraction in result.records)),
             },
         }
         return validate_contribution(contribution)
 
 
-def _access_capabilities(sections: dict[str, Any]) -> list[str]:
+def _access_capabilities(sections: dict[str, Any], relations_read: bool = False) -> list[str]:
     capabilities: set[str] = set()
+    # Read, not found: a database that declares no relationship still answers the
+    # question, and the empty rows alone cannot say that it was asked.
+    if relations_read:
+        capabilities.add("declared_relationship_inventory")
     if any(sections["databases"].values()) or any(sections["ui"].values()) or any(sections["code"].values()):
         capabilities.add("access_object_inventory")
     if sections["databases"]["tables"]:

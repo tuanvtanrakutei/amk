@@ -11,6 +11,7 @@ from typing import Any
 import jsonschema
 import yaml
 
+from adapters import declared_relationships
 from adapters.base import (
     AcquisitionPlan, AcquisitionRequest, AcquisitionResult, BundleContribution,
     CapabilityReport, empty_sections, producer_version, validate_contribution,
@@ -22,7 +23,7 @@ ADAPTER_ID = "imported_sources"
 # table, field and index row and every linked-table entry - and a hand-written constant
 # says nothing about it. The package's own files are hashed as artifacts; this covers
 # the code that reads them.
-_PRODUCER_SOURCES = ("adapters/imported_sources/adapter.py",)
+_PRODUCER_SOURCES = ("adapters/imported_sources/adapter.py", "adapters/declared_relationships.py")
 ADAPTER_VERSION = producer_version(_PRODUCER_SOURCES)
 MAX_ARCHIVE_FILES = 10_000
 MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024
@@ -297,7 +298,10 @@ class ImportedSourcesAdapter:
                 # stale relative to the database being acquired alongside it.
                 "exported_from": dict(sorted(result.metadata.get("exported_from", {}).items())),
                 "source_hashes": dict(sorted(result.source_hashes.items())),
-                "capabilities": _content_capabilities(sections),
+                "capabilities": _content_capabilities(
+                    sections, relations_read=any(
+                        isinstance(_load_json(record, "schema/relations.json"), list)
+                        for record in result.records)),
             },
         }
         return validate_contribution(contribution)
@@ -318,8 +322,12 @@ def _ui_rows_carry_text(sections: dict[str, Any]) -> bool:
     )
 
 
-def _content_capabilities(sections: dict[str, Any]) -> list[str]:
+def _content_capabilities(sections: dict[str, Any], relations_read: bool = False) -> list[str]:
     capabilities: set[str] = set()
+    # Read, not found: a schema/relations.json holding [] is a database that declares no
+    # relationship, which is an answer. The rows alone cannot say so.
+    if relations_read:
+        capabilities.add("declared_relationship_inventory")
     # An export carrying schema/tables.json supplies the same schema evidence a
     # runtime extraction does, which is what makes the two routes interchangeable.
     if sections["databases"]["tables"]:
@@ -447,11 +455,6 @@ def _load_json(record: dict[str, Any], suffix: str) -> Any:
         return None
 
 
-# DAO's Relation.Attributes bit that switches referential integrity OFF
-# (dbRelationDontEnforce). The runtime route reads the same number.
-_DONT_ENFORCE = 2
-
-
 def _route_relations(sections: dict[str, Any], record: dict[str, Any]) -> bool:
     """Expand an imported schema/relations.json into the declared-relationship rows.
 
@@ -469,22 +472,8 @@ def _route_relations(sections: dict[str, Any], record: dict[str, Any]) -> bool:
     if not isinstance(relations, list):
         return False
     database_id = str(record.get("logical_id", "")).split(":", 1)[0]
-    for relation in relations:
-        if not isinstance(relation, dict):
-            continue
-        attributes = relation.get("attributes")
-        enforced = not (int(attributes) & _DONT_ENFORCE) if isinstance(attributes, int) else True
-        for pair in relation.get("fields") or []:
-            if not isinstance(pair, dict):
-                continue
-            sections["databases"]["declared_relationships"].append({
-                "database_id": database_id,
-                "relation": relation.get("name", ""),
-                "from": f"{relation.get('foreign_table', '')}.{pair.get('foreign_name', '')}",
-                "to": f"{relation.get('table', '')}.{pair.get('name', '')}",
-                "enforced": enforced,
-                "attributes": attributes,
-            })
+    sections["databases"]["declared_relationships"].extend(
+        declared_relationships.rows(database_id, relations))
     return True
 
 

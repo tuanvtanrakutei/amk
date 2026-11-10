@@ -38,6 +38,8 @@ CLASS_FROM_CAPABILITY: dict[str, str] = {
     "field_inventory": "SCHEMA",
     "key_index_inventory": "SCHEMA",
     "boundary_inventory": "SCHEMA",
+    # The database's own Relations collection was read (an empty one included).
+    "declared_relationship_inventory": "SCHEMA",
     "vba_query_inventory": "CODE",
     "compiled_object_inventory": "CODE",
     # A36. `access_object_inventory` and `ui_object_inventory` both stood for

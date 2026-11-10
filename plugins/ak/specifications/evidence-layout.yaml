@@ -136,8 +136,10 @@ schema_files:
     required: false
     supplies: [declared_relationship_inventory]
     # An empty list is a finding (the database declares none), not a missing file.
-    # The import routes it into databases/declared-relationships.json, one row per
-    # field pair: from = foreign_table.foreign_name, to = table.name.
+    # Both routes load it into databases/declared-relationships.json, one row per
+    # field pair: from = foreign_table.foreign_name, to = table.name. The import reads
+    # this file; the live extraction carries the same list in access-extraction.json
+    # under `relations`, present only when the DAO tier read the whole collection.
     record:
       name: string
       table: string          # the referenced (primary) side

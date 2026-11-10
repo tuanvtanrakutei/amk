@@ -34,11 +34,13 @@ _MANAGED_CONDITIONAL = {
     "ui_object_inventory": "the database contains forms, reports or macros",
     "vba_query_inventory": "the database contains modules or saved queries",
     "boundary_inventory": "at least one table is linked to an external source",
+    "declared_relationship_inventory": "the DAO tier finished reading the Relations collection (an empty one counts)",
 }
 _IMPORTED_CONDITIONAL = {
     "ui_object_inventory": "the export package contains form, report or macro definitions",
     "boundary_inventory": "the export declares linked tables or file interfaces",
     "row_count_inventory": "the export carries schema/row-counts.json with at least one counted table",
+    "declared_relationship_inventory": "the export carries schema/relations.json (an empty list counts)",
 }
 
 
