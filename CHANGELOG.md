@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2.34.0] - 2026-11-10
+
+An export is no weaker than a live extraction for declared relationships, startup options, VBA references and row counts; the catalogues and Phase 2 facts use them; scope decisions and interviews travel in the zip; and an exported split application reaches Phase 1 without renaming anything.
 
 ### Added
 
