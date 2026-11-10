@@ -217,3 +217,17 @@ def test_the_live_route_says_what_it_still_lacks() -> None:
 
     lacking = " ".join(ep.lacks({"vba": 1}, {"objects": True}))
     assert "row-counts.json" in lacking and "takes no row counts" in lacking
+
+
+def test_a_carried_scope_decision_is_not_document_evidence() -> None:
+    """target-intent/ travels as kind `document`, role `decision`: the import must not read
+    it as a business document, or a package holding only decisions would satisfy DOCUMENT."""
+    from adapters.base import empty_sections
+    from adapters.imported_sources.adapter import _content_capabilities
+    sections = empty_sections()
+    sections["evidence_sources"]["documents"]["inventory"].append(
+        {"logical_id": "A99:document:target-intent/TI-001.md", "kind": "document", "role": "decision"})
+    assert "document_inventory" not in _content_capabilities(sections)
+    sections["evidence_sources"]["documents"]["inventory"].append(
+        {"logical_id": "A99:document:documents/spec.pdf", "kind": "document", "role": "documentation"})
+    assert "document_inventory" in _content_capabilities(sections)

@@ -50,8 +50,9 @@ containers:
     kind: document
     role: documentation
     description: Business documents. No runtime route exists; a person supplies these.
-      `init --source` lifts documents/, screenshots/, samples/, report-samples/ and
-      interviews/ out of a verified package into input/, so they count as evidence there.
+      `init --source` lifts documents/, screenshots/, samples/, report-samples/,
+      interviews/ and target-intent/ out of a verified package into input/, so they count as
+      evidence there.
   screenshots:
     kind: screenshot
     role: interface
@@ -80,6 +81,18 @@ containers:
     role: documentation
     description: Recorded answers from a named person on a named date. Lifted into
       input/interviews/ when a package is received, where it counts as INTERVIEW evidence.
+  target-intent:
+    # Declared as `document` for the reason interviews/ is: the manifest schema and the
+    # adapter know no other kind for a carried file, and the evidence class comes from the
+    # folder `init --source` lifts it into (input/target-intent/ is TARGET_INTENT).
+    # Role `decision`, not `documentation`: a scope decision is about the system being
+    # built (EC-07), so the import does not count it as a business document
+    # (document_inventory, DOCUMENT) the way it counts documents/.
+    kind: document
+    role: decision
+    description: Scope decisions about the replacement - one record per decision, naming who
+      decided and when. Lifted into input/target-intent/ when a package is received, so a
+      hand-over carries the decisions already taken.
   reports-out:
     # The exporter's own report-output capture, routed into databases.objects. Not
     # evidence: put real outputs a person supplies in report-samples/ instead.

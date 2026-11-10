@@ -159,6 +159,12 @@ def test_interviews_is_a_package_container_declared_as_a_document() -> None:
     assert bim.classify(Path("interviews/受注確認.md")) == ("document", "documentation")
 
 
+def test_target_intent_is_a_package_container_declared_as_a_decision() -> None:
+    # `document` for the reason interviews/ is; role `decision` keeps a scope decision from
+    # counting as a business document in the bundle.
+    assert bim.classify(Path("target-intent/TI-001 drop the fax export.md")) == ("document", "decision")
+
+
 def _bare_args(**overrides) -> argparse.Namespace:
     defaults = {"producer_id": None, "producer_version": None, "logical_id_prefix": None, "zip": None}
     return argparse.Namespace(**{**defaults, **overrides})

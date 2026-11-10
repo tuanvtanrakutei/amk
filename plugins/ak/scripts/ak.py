@@ -427,7 +427,7 @@ def parse_args() -> argparse.Namespace:
     export_package.add_argument("--password-env", help="Environment variable holding the database password.")
     export_package.add_argument("--timeout", type=int, default=1800, help="Seconds before a hung Access host is stopped.")
     export_package.add_argument("--skip-object-export", action="store_true", help="DAO tier only: schema and queries, no forms or code.")
-    export_package.add_argument("--extras", help="Folder whose documents/, screenshots/, samples/, report-samples/, interviews/ are added to the zip.")
+    export_package.add_argument("--extras", help="Folder whose documents/, screenshots/, samples/, report-samples/, interviews/, target-intent/ are added to the zip.")
     export_package.add_argument("--overwrite", action="store_true", help="Replace an existing zip.")
 
     preflight = commands.add_parser("preflight", help="Check capabilities and manifest before any analysis.")

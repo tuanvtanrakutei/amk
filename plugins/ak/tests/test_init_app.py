@@ -305,7 +305,8 @@ def test_a_zip_made_on_windows_initializes_the_same_on_any_platform(tmp_path: Pa
 # are read from input/<folder>, and a package unpacks into a folder of its own, so these
 # members used to count as nothing and Phase 4 stayed blocked for an owner holding only
 # the package.
-def _evidence_package(tmp_path: Path, with_evidence: bool = True, with_interviews: bool = False) -> Path:
+def _evidence_package(tmp_path: Path, with_evidence: bool = True, with_interviews: bool = False,
+                      with_target_intent: bool = False) -> Path:
     import argparse
     import build_import_manifest as bim
 
@@ -321,6 +322,10 @@ def _evidence_package(tmp_path: Path, with_evidence: bool = True, with_interview
         (source / "interviews").mkdir()
         (source / "interviews" / "Order Support 2026-01-05.md").write_bytes(b"Q1: Is the form used? A: yes (synthetic)")
         (source / "interviews" / "受注確認.md").write_bytes("合成の回答".encode("utf-8"))
+    if with_target_intent:
+        (source / "target-intent").mkdir()
+        (source / "target-intent" / "TI-001 drop the fax export.md").write_bytes(
+            b"# TI-001\n\nDecided by: Order Support lead (synthetic), 2026-10-01. The fax export is dropped.\n")
     args = argparse.Namespace(
         producer_id="ExportAccessObjects.bas", producer_version="test", logical_id_prefix="APP",
         output=None, allow_unclassified=False, dry_run=False, source_database=None)
@@ -446,3 +451,55 @@ def test_init_defaults_root_to_cwd_and_name_to_app_id(tmp_path: Path) -> None:
 
 def test_init_reports_no_defaults_when_everything_is_explicit(tmp_path: Path) -> None:
     assert "Defaults used" not in run_init(tmp_path / "A92", "A92")
+
+
+# A hand-over to an owner who never had the workspace: the scope decisions already taken have
+# to travel in the zip, or the owner's run reopens every one of them.
+def test_a_package_carries_scope_decisions_as_target_intent_evidence(tmp_path: Path) -> None:
+    import evidence_classes
+
+    archive = _evidence_package(tmp_path, with_evidence=False, with_target_intent=True)
+    app_root = tmp_path / "A99"
+    run_init(app_root, "A99", "--source", str(archive))
+
+    lifted = app_root / "input" / "target-intent" / "TI-001 drop the fax export.md"
+    assert lifted.is_file()
+    assert "TARGET_INTENT" in evidence_classes.observe(set(), app_root)
+    # The package stays whole, so the adapter still verifies every member.
+    assert (app_root / "input" / "pkg" / "target-intent" / "TI-001 drop the fax export.md").is_file()
+
+
+def test_a_tampered_carried_decision_is_refused(tmp_path: Path) -> None:
+    import zipfile
+
+    good = _evidence_package(tmp_path, with_evidence=False, with_target_intent=True)
+    tampered = tmp_path / "tampered.zip"
+    with zipfile.ZipFile(good) as source, zipfile.ZipFile(tampered, "w") as target:
+        for info in source.infolist():
+            data = source.read(info.filename)
+            if info.filename.startswith("target-intent/"):
+                data += b" edited"
+            target.writestr(info.filename, data)
+
+    app_root = tmp_path / "A98"
+    result = subprocess.run(
+        [sys.executable, str(PACKAGE / "scripts" / "init_app.py"), "--app-root", str(app_root),
+         "--app-id", "A98", "--name-en", "Test App", "--source", str(tampered)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    assert result.returncode != 0
+    assert "digest" in result.stderr
+    assert not (app_root / "input" / "target-intent" / "TI-001 drop the fax export.md").exists()
+
+
+def test_a_different_decision_already_in_input_stops_init(tmp_path: Path) -> None:
+    archive = _evidence_package(tmp_path, with_evidence=False, with_target_intent=True)
+    app_root = tmp_path / "A97"
+    (app_root / "input" / "target-intent").mkdir(parents=True)
+    (app_root / "input" / "target-intent" / "TI-001 drop the fax export.md").write_bytes(b"a different decision")
+    result = subprocess.run(
+        [sys.executable, str(PACKAGE / "scripts" / "init_app.py"), "--app-root", str(app_root),
+         "--app-id", "A97", "--name-en", "Test App", "--adopt-existing", "--source", str(archive)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    assert result.returncode != 0
+    assert "already exists" in result.stderr
+    assert (app_root / "input" / "target-intent" / "TI-001 drop the fax export.md").read_bytes() == b"a different decision"

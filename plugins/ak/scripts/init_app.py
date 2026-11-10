@@ -145,7 +145,8 @@ def _zip_is_package(zip_path: Path) -> bool:
 # document inside it counted as nothing. Copying these folders out, after checking every
 # file against the manifest, makes them count without changing what a class is or where
 # it is read from. The package itself is left untouched, so the adapter still verifies it.
-PACKAGE_EVIDENCE_FOLDERS = ("documents", "screenshots", "samples", "report-samples", "interviews")
+PACKAGE_EVIDENCE_FOLDERS = ("documents", "screenshots", "samples", "report-samples", "interviews",
+                            "target-intent")
 
 
 def _sha256_of(path: Path) -> str:

@@ -42,7 +42,7 @@ APP_ID_PATTERN = r"[A-Za-z0-9_-]+"
 # Folders the extraction writes that carry evidence under the layout both routes share
 # (specifications/evidence-layout.yaml). Everything else in its output is its own receipt.
 CONTAINERS = ("forms", "reports", "macros", "vba", "queries")
-EXTRA_FOLDERS = ("documents", "screenshots", "samples", "report-samples", "interviews")
+EXTRA_FOLDERS = ("documents", "screenshots", "samples", "report-samples", "interviews", "target-intent")
 SCHEMA_FILES = ("tables.json", "relations.json")
 
 
@@ -57,7 +57,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--skip-object-export", action="store_true",
                         help="DAO tier only: schema and queries, no forms, reports, macros or modules.")
     parser.add_argument("--extras", help="A folder (for example an app's input/) whose documents/, screenshots/, samples/, "
-                        "report-samples/ and interviews/ subfolders are added to the zip. Nothing else in it is read.")
+                        "report-samples/, interviews/ and target-intent/ subfolders are added to the zip. "
+                        "Nothing else in it is read.")
     parser.add_argument("--overwrite", action="store_true", help="Replace an existing zip.")
     return parser.parse_args(argv)
 

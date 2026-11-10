@@ -69,8 +69,8 @@ The export is the only part that needs Windows and Access. Send them this sectio
    (`/ak:investigate export-package --database D:\data\A99.mdb --app-id A99` in Claude Code,
    `$ak export-package ...` in Codex). The agent asks you to authorize `access_snapshot_extract`; the
    original database is never opened, a verified copy is. It writes `A99-export.zip`, says which Access
-   tier ran and what the zip lacks. Put business documents, screenshots, sample files and interview
-   records (`interviews/`) in a folder
+   tier ran and what the zip lacks. Put business documents, screenshots, sample files, interview
+   records (`interviews/`) and scope decisions already taken (`target-intent/`) in a folder
    first and add it with `--extras <folder>`. The zip lacks `ui/controls.json` and row counts; startup
    options and references are there only when the Access host tier ran. If you need those, use the
    manual route in step 3.
@@ -124,11 +124,13 @@ export-manifest.txt                counts, exporter version, skipped objects
 documents/  screenshots/           optional: business documents, screen captures
 samples/  report-samples/          optional: sample input files, sample output files
 interviews/                        optional: recorded answers from a named person, with the date
+target-intent/                     optional: scope decisions already taken, who decided and when
 ```
 
 `init` checks each file against the manifest (an undeclared file, a hash mismatch or a destination
 already holding different content stops it before anything is copied), unpacks the package into
-`input/A99-export/`, and copies `documents/`, `screenshots/`, `samples/`, `report-samples/` and `interviews/` into
+`input/A99-export/`, and copies `documents/`, `screenshots/`, `samples/`, `report-samples/`, `interviews/` and
+`target-intent/` into
 the matching `input/` folders, where they count as evidence. Add your own files there, never inside
 the package folder: `acquire` fails on purpose on a package that gained a file (`HASH_MISMATCH`,
 `UNDECLARED_PACKAGE_MEMBER`). A package unzipped by hand is not lifted: use `init --source`. A file

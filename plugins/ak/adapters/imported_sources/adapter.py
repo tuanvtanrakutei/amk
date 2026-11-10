@@ -342,7 +342,10 @@ def _content_capabilities(sections: dict[str, Any], relations_read: bool = False
         capabilities.add("ui_object_inventory")
     if _ui_rows_carry_text(sections):
         capabilities.add("ui_definition_text")
-    if sections["evidence_sources"]["documents"]["inventory"]:
+    # A carried target-intent/ record is a decision about the replacement (role `decision`),
+    # not a document about the legacy system, so it does not stand in for DOCUMENT.
+    if any(record.get("role") != "decision"
+           for record in sections["evidence_sources"]["documents"]["inventory"]):
         capabilities.add("document_inventory")
     if sections["interfaces"]["linked_tables"] or sections["interfaces"]["file_interfaces"]:
         capabilities.add("boundary_inventory")
