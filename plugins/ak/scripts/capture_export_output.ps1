@@ -59,6 +59,8 @@ $accessPid = [uint32]0
 [AkExport]::GetWindowThreadProcessId($h, [ref]$accessPid) | Out-Null
 [System.IO.File]::WriteAllText($PidFile, "$accessPid")
 $app.OpenCurrentDatabase($Database, $false)
+# OutputTo refuses to run in a hidden Access ("isn't available now").
+$app.Visible = $true
 $exports = New-Object System.Collections.Generic.List[object]
 try {
   if ($Code -eq 'strip') {
@@ -90,7 +92,7 @@ try {
         $app.CurrentDb().Execute([string]$step.sql, 128)
         $log.Add("EXECUTE`t" + $step.sql)
       } elseif ($kind -eq 'export') {
-        $entry = [ordered]@{ seq = [int]$step.seq; ran = $false; fields = @(); rows = @(); error = '' }
+        $entry = [ordered]@{ seq = [int]$step.seq; ran = $false; range_dropped = $false; fields = @(); rows = @(); error = '' }
         if ($failed) {
           $entry.error = 'not run: an earlier step failed'
           $exports.Add($entry)
@@ -102,7 +104,18 @@ try {
           if ($verb -eq 'TransferSpreadsheet') {
             $range = if ($step.range) { [string]$step.range } else { [Type]::Missing }
             $names = if ($null -ne $step.has_field_names) { [bool]$step.has_field_names } else { [Type]::Missing }
-            $app.DoCmd.TransferSpreadsheet(1, [int]$step.type, [string]$step.source, $file, $names, $range)
+            $existed = Test-Path -LiteralPath $file
+            try {
+              $app.DoCmd.TransferSpreadsheet(1, [int]$step.type, [string]$step.source, $file, $names, $range)
+            } catch {
+              # A range names a sheet of a workbook that already exists; Access 2003 refuses it on
+              # a new file ("'<sheet>$A:J' is not a valid name"). With no workbook supplied, the
+              # rows are written to a new file without the range, and the result says so.
+              if ($existed -or -not $step.range) { throw }
+              $app.DoCmd.TransferSpreadsheet(1, [int]$step.type, [string]$step.source, $file, $names)
+              $entry.range_dropped = $true
+              $log.Add("RANGE dropped`t" + $step.seq + "`t" + $_.Exception.Message)
+            }
           } elseif ($verb -eq 'TransferText') {
             $spec = if ($step.spec) { [string]$step.spec } else { [Type]::Missing }
             $names = if ($null -ne $step.has_field_names) { [bool]$step.has_field_names } else { [Type]::Missing }

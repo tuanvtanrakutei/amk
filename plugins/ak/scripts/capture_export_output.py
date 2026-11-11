@@ -399,12 +399,14 @@ def capture(app_root: Path, procedure: Procedure, cases: list[dict[str, Any]], d
                 rows_path = out_dir / f"{case['id']}-{step['seq']:02d}.rows.json"
                 rows_path.write_bytes(report.rows_bytes(rows))
                 entry.update({
+                    "range_dropped": bool(got.get("range_dropped")),
                     "file": target.relative_to(app_root).as_posix(), "sha256": _sha(target),
                     "row_count": len(rows), "fields": report._listed(got.get("fields")),
                     "rows_file": rows_path.relative_to(app_root).as_posix(), "rows_sha256": _sha(rows_path),
                 })
                 log_lines.append(f"FILE\t{step['seq']}\t{target.name}\t"
-                                 + (f"written into {template.name}" if template else "new file"))
+                                 + (f"written into {template.name}" if template else "new file")
+                                 + (f", without the range {step.get('range')}" if got.get("range_dropped") else ""))
             else:
                 target.unlink(missing_ok=True)
             exports.append(entry)
@@ -432,6 +434,9 @@ def capture(app_root: Path, procedure: Procedure, cases: list[dict[str, Any]], d
     if new:
         print("  written as new files, no supplied workbook to write into: " + ", ".join(new)
               + " (supply the workbook under input/report-samples/ or pass --template)")
+    dropped = sorted({e["name"] for e in written if e.get("range_dropped")})
+    if dropped:
+        print("  written without the code's sheet range, which needs the existing workbook: " + ", ".join(dropped))
     if any(r.get("code_removed") for r in runs):
         print(f"  the standard modules were removed on the copy ({why})")
     if procedure.skipped:

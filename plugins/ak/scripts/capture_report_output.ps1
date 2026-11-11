@@ -111,9 +111,10 @@ function Strip-Code([string]$name, [string]$file) {
 }
 
 function Save-Window([string]$path) {
-  # Saves the whole window and returns a hash of what lies below its title bar: the title
-  # bar is drawn in another colour whenever activation flickers, and two captures of one
-  # page must compare equal.
+  # Saves the whole window and returns a hash of what lies between its title bar and its
+  # page-navigation bar: the title bar is drawn in another colour whenever activation
+  # flickers, the caret blinks in the page-number box, and two captures of one page must
+  # compare equal.
   $r = New-Object AkReport+RECT
   [AkReport]::GetWindowRect($h, [ref]$r) | Out-Null
   $bmp = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
@@ -123,7 +124,8 @@ function Save-Window([string]$path) {
   $g.ReleaseHdc($dc); $g.Dispose()
   $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
   $top = [Math]::Min($bmp.Height - 1, 40)
-  $body = $bmp.Clone((New-Object System.Drawing.Rectangle 0, $top, $bmp.Width, ($bmp.Height - $top)), $bmp.PixelFormat)
+  $height = [Math]::Max(1, $bmp.Height - $top - 50)
+  $body = $bmp.Clone((New-Object System.Drawing.Rectangle 0, $top, $bmp.Width, $height), $bmp.PixelFormat)
   $stream = New-Object System.IO.MemoryStream
   $body.Save($stream, [System.Drawing.Imaging.ImageFormat]::Bmp)
   $hash = [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($stream.ToArray()))

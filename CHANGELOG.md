@@ -12,6 +12,8 @@
 
 - `$ak report-output` read an empty RecordSource from a report whose module loaded (PowerShell's late binding returns `''` there), so every such run failed with "cannot find the input table or query ''". The RecordSource and the group levels are now read through IDispatch. Tested live on Access 2003 with `--code keep`: the report printed two preview pages and its rows.
 - `$ak report-output --code strip`: where `DeleteObject` is cancelled on a report with a module, the module is removed in design view (HasModule off) instead, as `runtime-view` does for forms. Not proven live: on the one file where `DeleteObject` was cancelled, the run then failed on opening the report.
+- `$ak report-output` captured the last preview page twice when the caret blinked in the page-number box between two captures. The page comparison now leaves out the navigation bar as well as the title bar.
+- `$ak export-output`: a `TransferSpreadsheet` with a sheet range writes into a workbook that already exists, and Access 2003 refuses the range on a new file. With no workbook supplied, the rows are now written to a new file without the range, and the record (`range_dropped`) and the log say so. Access is shown while the steps replay. `OutputTo` still fails through automation on the host it was tested on ("isn't available now"), whatever the format; the record names the failure.
 - A VBA line ending in a label whose name ends in `_` (`Resume Exit_`) was read as continued on the next line, so a code feed or export on that next line was lost. A continuation is now ` _` only.
 
 ### Documentation
