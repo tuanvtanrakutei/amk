@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2.34.1] - 2026-11-11
+
+A live extraction keeps each form's whole definition, and `runtime-view` captures every form whole and removes code when VBA does not load. Re-extract workspaces made by the live route before this release.
 
 ### Fixed
 
