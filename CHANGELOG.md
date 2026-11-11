@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2.35.0] - 2026-11-11
+
+`$ak export-output` keeps the files an exporting procedure writes, with their rows, and `$ak report-output` now prints reports whose code loads. On a host where VBA reports error 48 or a missing library, check that the Office 11 object library is not registered to another office suite.
 
 ### Added
 
