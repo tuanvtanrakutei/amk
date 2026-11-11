@@ -102,7 +102,7 @@ run on macOS or Linux; they are written to run there, but nobody has shown it.
 | Step | Windows + Access | macOS / Linux |
 | :--- | :---: | :---: |
 | Run `ExportAccessObjects.bas` inside Access | yes | no |
-| Live extraction (`extract_access.ps1`, `acquire` on a `.mdb` / `.accdb`) and the `capture_*` scripts (`design-view`, `runtime-view`, `report-output`, `mockup-data`) | yes | no |
+| Live extraction (`extract_access.ps1`, `acquire` on a `.mdb` / `.accdb`) and the `capture_*` scripts (`design-view`, `runtime-view`, `report-output`, `export-output`, `mockup-data`) | yes | no |
 | `import-sources`, `init`, `preflight`, `acquire plan` / `run` on exported inputs | yes | yes |
 | `derive`, `documents`, `phase`, `run`, `decisions`, `render`, the modernize skills | yes | yes |
 

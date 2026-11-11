@@ -352,6 +352,19 @@ def parse_args() -> argparse.Namespace:
     report_output.add_argument("--authorize", action="append", default=[])
     report_output.add_argument("--code", choices=("auto", "keep", "strip"), default="auto")
 
+    export_output = commands.add_parser(
+        "export-output",
+        help="Replay one exporting procedure on a disposable copy and keep the files it wrote, with their rows.",
+    )
+    export_output.add_argument("--app-root", required=True)
+    export_output.add_argument("--list", action="store_true")
+    export_output.add_argument("--procedure")
+    export_output.add_argument("--cases")
+    export_output.add_argument("--database")
+    export_output.add_argument("--template", action="append", default=[])
+    export_output.add_argument("--authorize", action="append", default=[])
+    export_output.add_argument("--code", choices=("auto", "keep", "strip"), default="auto")
+
     mockup = commands.add_parser(
         "mockup-data",
         help="Read the first rows each form shows, from copies, for the wireframes' runtime mockup.",
@@ -973,6 +986,19 @@ def main() -> int:
         for granted in args.authorize:
             report_args += ["--authorize", granted]
         return run("capture_report_output.py", *report_args)
+
+    if args.command == "export-output":
+        export_args = ["--app-root", args.app_root, "--code", args.code]
+        if args.list:
+            export_args.append("--list")
+        for flag, value in (("--procedure", args.procedure), ("--cases", args.cases), ("--database", args.database)):
+            if value:
+                export_args += [flag, value]
+        for template in args.template:
+            export_args += ["--template", template]
+        for granted in args.authorize:
+            export_args += ["--authorize", granted]
+        return run("capture_export_output.py", *export_args)
 
     if args.command == "mockup-data":
         mockup_args = ["--app-root", args.app_root, "--rows", str(args.rows)]

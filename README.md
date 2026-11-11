@@ -195,6 +195,7 @@ Order for one app: `init` → `assess` → `acquire` → `derive` → `documents
 | `$ak interviews --app-root <PATH>` | Where the Q&A register and its pages disagree. |
 | `$ak samples --app-root <PATH>` | Supplied samples against their import specification. |
 | `$ak report-output --app-root <PATH> --report <NAME> --authorize access_snapshot_extract` | Print one report of a copy as its preview shows it, with the rows it printed (Windows with Access). |
+| `$ak export-output --app-root <PATH> --procedure <NAME> --authorize access_snapshot_extract` | Replay one procedure that exports to Excel or text on a copy, and keep the files with their rows (Windows with Access; `--list` runs anywhere). |
 | `$ak register` / `$ak qa-import` | Write a phase's findings into the evidence registers; write a Q&A register read through a connector. |
 | `$ak completeness --app-root <PATH>` | Whether every object's definition text arrived. |
 | `$ak references --app-root <PATH>` | Every source read, with its digest. |
