@@ -316,6 +316,22 @@ This property is what makes recovery from an interrupted run cheap: re-invoke th
 A stage agent that a usage or rate limit stopped is resumed, not replaced: send a message to the same agent (`SendMessage` to its id) and it continues from the work it saved. A new dispatch starts the stage over at the full cost of its context. Say in the run log that the limit interrupted the stage and that wall time spans the pause.
 
 <!-- from MASTER_WORKFLOW.md -->
+> Source: MASTER_WORKFLOW.md § Run Measures
+
+## Run Measures
+
+How automated a screen's run was is three numbers: the questions put to a person, the minutes it took, and the gates that passed on their first run. The parent records each event when it happens with `scripts/screen_metrics.py --docs <docs folder> --screen-key {screen_key}`, and the script computes the numbers. Nobody types a count or a duration from memory.
+
+| When | Record |
+|---|---|
+| A stage agent is dispatched, and when it returns | `stage <stage> start`, then `stage <stage> end` |
+| A gate was run, every time it is run | `gate G1 pass` or `gate G1 fail` (the same for G2, G3 API, G3 UI and G4); `fail` is a result that stops the stage |
+| A person is asked anything: a question, a HIGH finding to examine, defer or cancel, the owner review | `question "<what was asked>" --to owner` (or `--to lead`) |
+| A screen that already has a recorded run is run again from Stage 1 | `begin`, before the first event |
+
+A review iteration that sends the screen back to a coding stage stays in the same run: record its stages and gates as they happen, without `begin`. When the screen's run ends, run `report` and put its output in the closing report as printed. A measure the script calls `not measured` is reported as that.
+
+<!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Loop Handling
 
 ## Loop Handling

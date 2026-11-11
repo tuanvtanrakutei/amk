@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `modernize/scripts/screen_metrics.py` records what happens in a screen's run and prints how automated the run was, as three numbers: the questions put to a person, the minutes from the first event to the last (and the part spent inside stages), and the gates that passed on their first run. The run's parent records one event per command (`stage <name> start|end`, `gate <name> pass|fail`, `question "<text>" --to <who>`, and `begin` for a new run of a screen that already has one) into `run-events.jsonl` in the screen's evidence folder, and `report` (`--json` for data) computes the numbers from the events alone. A measure with nothing recorded says `not measured` and is never guessed; a stage started and not ended is named and its time left out. The workflow manual's new section Run Measures, in the parent's card only, says when each event is recorded. No screen run has recorded its events yet: the numbers have been printed by the script's tests only. The parent records the events, so one it forgets is not counted.
+
+### Documentation
+
+- The investigation backlog is split. `plugins/ak/BACKLOG.md` keeps the 64 entries that still name work to build; the 52 closed ones moved, whole, to `plugins/ak/BACKLOG-ARCHIVE.md`, with the list of closed entries the backlog already kept. No line of any entry was changed. `docs/ROADMAP.md` gives each open entry a stage and records the state of Stage 0.
+
 ## [2.34.1] - 2026-11-11
 
 A live extraction keeps each form's whole definition, and `runtime-view` captures every form whole and removes code when VBA does not load. Re-extract workspaces made by the live route before this release.
