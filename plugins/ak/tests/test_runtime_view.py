@@ -118,3 +118,34 @@ def test_the_capture_log_carries_each_forms_identifier() -> None:
 
 def test_capturing_needs_the_snapshot_authorization(tmp_path: Path) -> None:
     assert capture.main(["--app-root", str(tmp_path)]) == 2
+
+
+def test_a_front_end_outside_input_access_is_copied_first_and_once(tmp_path: Path) -> None:
+    front = tmp_path / "input" / "App.mdb"
+    back = tmp_path / "input" / "access" / "Data.mdb"
+    for path in (front, back):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"synthetic")
+    assert capture.supplied_files(front, [back]) == [front, back]
+    assert capture.supplied_files(back, [back]) == [back]
+
+
+def test_code_removed_is_false_only_when_the_code_was_seen_to_run() -> None:
+    assert capture.code_state(True, {"APP": {"status": "fails"}}) is True
+    assert capture.code_state(False, {"APP": {"status": "loads"}}) is False
+    # No form with code was opened: nothing shows the code runs here.
+    assert capture.code_state(False, {"APP": {"status": "untested"}}) is None
+    assert capture.code_state(False, {}) is None
+
+
+def test_a_capture_short_of_its_forms_extent_is_cut() -> None:
+    wide = capture.settle({"name": "Wide", "code_removed": False, "opening": "Form_Open",
+                           "parts": {"file": "form-001.png", "from": 0, "to": 28000},
+                           "width": {"visible": 28000, "extent": 31250, "covered": 28000}})
+    assert wide["cut"] is True and wide["parts"] == [{"file": "form-001.png", "from": 0, "to": 28000}]
+    assert wide["opening_removed"] == []
+    whole = capture.settle({"name": "Whole", "code_removed": True, "opening": ["Form_Load", "Form_Open"],
+                            "width": {"visible": 28000, "extent": 31250, "covered": 31250}})
+    assert whole["cut"] is False and whole["opening_removed"] == ["Form_Load", "Form_Open"]
+    # A form that failed to open has no width and is not called cut: it is a failure.
+    assert capture.settle({"name": "Failed", "error": "The OpenForm action was canceled."})["cut"] is False
