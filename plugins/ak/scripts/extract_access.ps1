@@ -164,8 +164,14 @@ function Get-SafeName([string]$Name) {
 
 function Redact-Connection([string]$Value) {
     if ([string]::IsNullOrWhiteSpace($Value)) { return '' }
-    $redacted = $Value -replace '(?i)(PWD|PASSWORD|TOKEN|SECRET|API[_-]?KEY)\s*=\s*[^;]*', '$1=<REDACTED>'
-    return $redacted -replace '(?i)(UID|USER ID)\s*=\s*[^;]*', '$1=<REDACTED>'
+    # The key must start a word: without the guard `UID` matched inside a form's
+    # `GUID = Begin` block, and the value ran to the next `;` - in a SaveAsText
+    # export that is the rest of the file, so every form lost its sections,
+    # controls and code. The value also stops at a line end or a closing quote, so
+    # one key cannot redact the lines after it; an opening quote is kept so a value
+    # written as a VBA string literal is redacted rather than skipped.
+    $redacted = $Value -replace '(?i)(?<![A-Z0-9])(PWD|PASSWORD|TOKEN|SECRET|API[_-]?KEY)\s*=\s*("?)[^;\r\n"]*', '$1=$2<REDACTED>'
+    return $redacted -replace '(?i)(?<![A-Z0-9])(UID|USER ID)\s*=\s*("?)[^;\r\n"]*', '$1=$2<REDACTED>'
 }
 
 function Scrub-Export([string]$Path) {

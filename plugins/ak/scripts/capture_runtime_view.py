@@ -8,20 +8,32 @@ two can be compared: `$ak wireframes --check-runtime` reports how far the mockup
 
 What it does, in order, all on copies in a temporary folder:
 
-- the frontend and every other Access file under `input/access/` are copied, and a linked
-  table whose target has the name of a copy is re-pointed at it, so the application reads
-  the supplied data wherever production keeps it (a mapped drive, a share);
+- the frontend (wherever the manifest names it) and every other Access file under
+  `input/access/` are copied, each copy is checked against its source's SHA-256 before
+  anything opens it, and a linked table whose target has the name of a copy is re-pointed
+  at it, so the application reads the supplied data wherever production keeps it (a
+  mapped drive, a share);
 - the start-up form is removed, so the application's own start-up code does not run;
-- each form opens in its default view (a datasheet as a datasheet), the Access window is
-  captured with any pop-up form drawn where it sits, and each control's runtime
-  properties are read (visibility, enabled, geometry, colours, back style, border and
-  effect, font size and weight, conditional formats);
-- with `--code auto` (the default), if this host cannot load the application's VBA - the
-  first form with a module is cancelled on opening - every form's code-behind is removed
-  on the copy before capturing. The result records which forms lost it and which of their
-  opening procedures (`Form_Open`, `Form_Load`, `Form_Activate`, `Form_Current`) went with
-  it: a capture of such a form shows what its definition and data show, not what that code
-  would have changed. `--code keep` never removes it; `--code strip` always does.
+- the Access window is maximised, and each form opens in its default view (a datasheet as
+  a datasheet). A form that opens minimised is restored. A form whose controls (or
+  datasheet columns) reach past its window is maximised, or a pop-up widened, and if it is
+  still wider than the screen it is captured again after moving the focus right, as
+  `form-NNN-2.png` and on, each part's range in the log. What no part shows is logged as
+  `CUT` and fails the run: a cut capture never passes silently. The window is captured
+  with any pop-up form drawn where it sits, and each control's runtime properties are read
+  (visibility, enabled, geometry, colours, back style, border and effect, font size and
+  weight, conditional formats, column width and order); where the bundle names no control,
+  the open form's own are read;
+- whether a form has a module is read from the copy (SaveAsText), not from the bundle,
+  whose form text can stop short of `CodeBehindForm`. With `--code auto` (the default), if
+  this host cannot load the application's VBA - the first form with a module is cancelled
+  on opening - every form's code-behind and code-calling event properties are removed on
+  the copy before capturing: through SaveAsText / LoadFromText, and where that fails, by
+  setting HasModule off in design view. The result records which forms lost it, by which
+  route, why any could not, and which opening procedures (`Form_Open`, `Form_Load`,
+  `Form_Activate`, `Form_Current`) went with it: a capture of such a form shows what its
+  definition and data show, not what that code would have changed. `--code keep` never
+  removes it; `--code strip` always does.
 
 Writes `input/screenshots/runtime/` (one PNG per form, by index, and `capture-log.txt`
 mapping each to its form) and `.ak/extracted/runtime-view.json` (properties only, no
@@ -93,6 +105,32 @@ def with_id(line: str, ids: dict[str, str]) -> str:
     return line
 
 
+def supplied_files(front: Path, files: list[Path]) -> list[Path]:
+    """The front end first, then every other supplied Access file. The manifest may name a
+    front end outside `input/access/` (`init --source` puts it under `input/`): it is
+    copied with the others either way, and only once."""
+    return [front, *(p for p in files if p.resolve() != front.resolve())]
+
+
+def code_state(stripped: bool, vba: dict[str, dict[str, str]]) -> bool | None:
+    """The record's `code_removed`: True when code was removed on a copy, False only when the
+    forms' code was seen to run here, None when no form with code was opened to find out.
+    `$ak report-output` keeps a report's code only on False."""
+    if stripped:
+        return True
+    if vba and all(state.get("status") == "loads" for state in vba.values()):
+        return False
+    return None
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def _listed(value: Any) -> list[Any]:
     """PowerShell 5.1 writes a one-element array as the element itself."""
     if value is None:
@@ -124,6 +162,7 @@ def capture(app_root: Path, code: str, timeout: int) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     captured: list[dict[str, Any]] = []
     stripped_any = False
+    vba: dict[str, dict[str, str]] = {}
     log_lines: list[str] = []
     sources: dict[str, str] = {}
     for database in sorted({r["database"] for r in wanted}):
@@ -132,15 +171,22 @@ def capture(app_root: Path, code: str, timeout: int) -> int:
             print(f"No supplied file for database {database or '(unnamed)'}; skipped.", file=sys.stderr)
             continue
         mine = [r for r in wanted if r["database"] == database]
+        supplied = supplied_files(front, files)
         with tempfile.TemporaryDirectory(prefix="ak-runtime-") as scratch:
             root = Path(scratch)
             copies = []
-            for path in files:
-                folder = root / ("front" if path == front else f"back{len(copies)}")
+            for path in supplied:
+                folder = root / ("front" if path is front else f"back{len(copies)}")
                 folder.mkdir()
-                copies.append(Path(shutil.copy2(path, folder / path.name)))
-                sources[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
-            front_copy = next(c for c in copies if c.parent.name == "front")
+                digest = _sha256(path)
+                copy = Path(shutil.copy2(path, folder / path.name))
+                # Only a copy proven identical is ever opened; the original never is.
+                if _sha256(copy) != digest:
+                    print(f"The copy of {path.name} does not match its source; nothing was opened.", file=sys.stderr)
+                    return 1
+                copies.append(copy)
+                sources[path.name] = digest
+            front_copy = copies[0]
             request_file = root / "requests.json"
             request_file.write_text(json.dumps(mine, ensure_ascii=False), encoding="utf-8")
             out_file = root / "out.json"
@@ -159,13 +205,10 @@ def capture(app_root: Path, code: str, timeout: int) -> int:
                           *(out_dir / "capture-log.txt").read_text(encoding="utf-8-sig").splitlines()]
             stripped = bool(payload.get("stripped"))
             stripped_any = stripped_any or stripped
-            by_name = {r["name"]: r for r in mine}
+            vba[database or front.name] = {"status": payload.get("vba") or "untested",
+                                          "reason": payload.get("vba_reason") or ""}
             for entry in _listed(payload.get("forms")):
-                request = by_name.get(entry.get("name"), {})
-                entry["controls"] = _listed(entry.get("controls"))
-                entry["code_removed"] = stripped and bool(request.get("has_module"))
-                entry["opening_removed"] = request.get("opening", []) if entry["code_removed"] else []
-                captured.append(entry)
+                captured.append(settle(entry))
     # A reader looks a capture up by its F- id: append it where the phase register has one.
     ids = catalogues.screen_indices(app_root / "output") if (app_root / "output").is_dir() else {}
     log_lines = [with_id(line, ids) for line in log_lines]
@@ -176,7 +219,8 @@ def capture(app_root: Path, code: str, timeout: int) -> int:
         "collected_at": datetime.now(timezone.utc).isoformat(),
         "bundle": bundle.name,
         "source_sha256": sources,
-        "code_removed": stripped_any,
+        "code_removed": code_state(stripped_any, vba),
+        "vba": vba,
         "forms": captured,
     }
     target = app_root / OUTPUT
@@ -185,13 +229,38 @@ def capture(app_root: Path, code: str, timeout: int) -> int:
     ok = [f for f in captured if not f.get("error")]
     failed = [f["name"] for f in captured if f.get("error")]
     changed = [f["name"] for f in captured if f.get("opening_removed")]
+    kept = [f"{f['name']} ({f['strip_error']})" for f in captured if f.get("strip_error")]
+    parted = [f"{f['name']} ({len(f['parts'])} parts)" for f in captured if len(f.get("parts") or []) > 1]
+    cut = [f for f in captured if f.get("cut")]
     print(f"captured {len(ok)} of {len(captured)} form(s) into {out_dir}; properties in {target}")
-    if stripped_any:
-        print("  this host cannot load the application's VBA: code-behind was removed on the copy"
-              + (f"; opening code that may change what is shown went with it on: {', '.join(changed)}" if changed else ""))
+    for name, state in vba.items():
+        if state["status"] == "fails":
+            print(f"  this host cannot load the VBA of {name} ({state['reason']}): code-behind was removed on the copy"
+                  + (f"; opening code that may change what is shown went with it on: {', '.join(changed)}" if changed else ""))
+    if kept:
+        print(f"  code could not be removed from {len(kept)}: {'; '.join(kept)}")
+    if parted:
+        print(f"  wider than the screen, captured in parts: {', '.join(parted)}")
+    for form in cut:
+        width = form.get("width") or {}
+        print(f"  CUT: {form['name']} shows {width.get('covered')} of {width.get('extent')} twips across; "
+              "the rest is in no capture")
     if failed:
         print(f"  {len(failed)} could not be opened: {', '.join(failed)}; see capture-log.txt")
-    return 0 if not failed else 1
+    return 0 if not failed and not cut else 1
+
+
+def settle(entry: dict[str, Any]) -> dict[str, Any]:
+    """One form as the PowerShell side reported it, with PowerShell 5.1's one-element arrays
+    made lists again and the opening procedures that went with removed code named."""
+    for key in ("controls", "parts", "notes", "opening"):
+        entry[key] = _listed(entry.get(key))
+    entry["code_removed"] = bool(entry.get("code_removed"))
+    entry["opening_removed"] = entry["opening"] if entry["code_removed"] else []
+    width = entry.get("width") or {}
+    # A form is cut when what its captures cover stops short of its controls' extent.
+    entry["cut"] = bool(width) and int(width.get("covered") or 0) < int(width.get("extent") or 0)
+    return entry
 
 
 def main(argv: list[str] | None = None) -> int:
