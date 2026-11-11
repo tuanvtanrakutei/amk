@@ -25,8 +25,10 @@ still open.
 - Not yet measured on a real screen run: A141, A142, A143.
 - Still open: gate G4 is run by a project's own script (A86), the runtime capture does not
   follow a form's opening code (A93), and deployment and environments are deferred (A87).
-- The backlog cannot serve as a roadmap: 116 entries in more than 6,200 lines, nearly all
-  under "Open" although many are done.
+- The backlog was split on 2026-11-11: of its 116 entries, 64 still name work to build and
+  stay in `plugins/ak/BACKLOG.md`; 52 are closed and moved, whole, to
+  `plugins/ak/BACKLOG-ARCHIVE.md`. The table under "Open backlog entries by stage" gives each
+  open entry a stage.
 
 ## Stage 0 - Agree the measure
 
@@ -37,11 +39,38 @@ still open.
 Done when: a screen run prints the three numbers, and every backlog entry is either open with
 a stage in this file or archived.
 
+State, 2026-11-11:
+
+- Built: `modernize/scripts/screen_metrics.py` records a run's events (a stage starting and
+  ending, a gate's result, a question put to a person) and `report` prints the three numbers
+  from them. The workflow manual tells the run's parent when to record each one (Run Measures).
+- Not yet done: no screen run has recorded its events, so the numbers have been printed only
+  by the script's tests. Stage 0 closes on the first real run that prints them.
+- Known weakness: the parent records the events, so an event it forgets is not counted. A gate
+  script recording its own result, and a hook counting the questions, would remove that; neither
+  is built.
+- Built: the investigation backlog is split, as above. `modernize/BACKLOG.md` (147 lines) was
+  not split.
+
+### Open backlog entries by stage
+
+Each entry was read whole and placed by what it still asks the kit to build. An entry that only
+waits for a measurement on a run, or leaves its remainder to a project or a person, is archived.
+
+| Stage | Entries |
+| :--- | :--- |
+| 1 - the pipeline and the investigation output a project relies on (52) | A143, A142, A139, A134, A132, A125, A124, A122, A119, A118, A117, A116, A115, A111, A110, A109, A108, A107, A106, A105, A101, A93, A92, A91, A90, A89, A87, A86, A85, A84, A83, A77, A66, A61, A60, A58, A57, A56, A51, A41, A40, A39, A36, A34, A24, A22, A19, A16, A15, A14, A13, A12 |
+| 2 - machine seams, packaging, measurement (9) | A141, A140, A138, A123, A114, A103, A88, A75, A70 |
+| 3 - public readiness (3) | A81, A76, A62 |
+
+Stage 1 holds 52 entries, too many to be one piece of work: ordering them is the first task of
+Stage 1.
+
 ## Stage 1 - Complete for the first projects
 
 The first project that uses the kit runs every one of its screens through the pipeline.
 
-- Measure A141-A144 on real screen runs and close them.
+- Measure A141-A143 on real screen runs and close them.
 - Run a multi-screen batch unattended (A125).
 - Move gate G4 into the kit, so no project script performs it (A86).
 - Finish the runtime capture where a form's opening code changes what is shown (A93).
