@@ -45,73 +45,9 @@ $log = New-Object System.Collections.Generic.List[string]
 $result = [ordered]@{ report = $Report; output_kind = ''; files = @(); record_source = ''; group_levels = @();
                       fields = @(); rows = @(); loaded = [ordered]@{}; stripped = $false; removed = @(); error = '' }
 
-# DAO field types written as Jet SQL literals; anything else is refused rather than guessed.
-$TEXT = 10, 12
-$NUMBER = 2, 3, 4, 6, 7, 5, 20
-function Sql-Literal($value, [int]$type, [string]$field) {
-  if ($null -eq $value) { return 'NULL' }
-  if ($TEXT -contains $type) { return "'" + ([string]$value).Replace("'", "''") + "'" }
-  if ($type -eq 8) {
-    $when = [DateTime]::Parse([string]$value, [System.Globalization.CultureInfo]::InvariantCulture)
-    return '#' + $when.ToString('yyyy-MM-dd HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) + '#'
-  }
-  if ($type -eq 1) { if ($value) { return 'True' } else { return 'False' } }
-  if ($NUMBER -contains $type) {
-    $n = [decimal]::Parse([string]$value, [System.Globalization.CultureInfo]::InvariantCulture)
-    return $n.ToString([System.Globalization.CultureInfo]::InvariantCulture)
-  }
-  throw "field $field has DAO type $type, which a case cannot fill"
-}
-
-# The copy: no start-up form, and every link whose target has the name of a supplied backend
-# re-pointed at that backend's copy.
-$dao = New-Object -ComObject DAO.DBEngine.36
-$db = $dao.OpenDatabase($Database)
-try { $db.Properties.Delete('StartupForm'); $log.Add('STARTUP removed') } catch { $log.Add('STARTUP none') }
-$backendFiles = @($Backends.Split(';') | Where-Object { $_ })
-foreach ($table in $db.TableDefs) {
-  $connect = [string]$table.Connect
-  $index = $connect.ToUpper().IndexOf('DATABASE=')
-  if ($index -lt 0) { continue }
-  $leaf = Split-Path ($connect.Substring($index + 9)) -Leaf
-  foreach ($backend in $backendFiles) {
-    if ((Split-Path $backend -Leaf) -eq $leaf) {
-      $table.Connect = ';DATABASE=' + $backend
-      $table.RefreshLink()
-      $log.Add("RELINK`t" + $table.Name)
-    }
-  }
-}
-# A case's rows replace the table's, through the link where the table is linked: the backend
-# written is the copy just re-pointed at. Rows go in as SQL: a DAO field's Value cannot be
-# assigned from PowerShell, whose COM binder takes it for a string.
-try {
-  if ($Data) {
-    # Not $case: PowerShell names are case-blind, and -Case is a [string] parameter.
-    $caseData = ConvertFrom-Json (Get-Content -Raw -Encoding UTF8 -LiteralPath $Data)
-    foreach ($prop in $caseData.tables.PSObject.Properties) {
-      $name = [string]$prop.Name
-      $types = @{}
-      foreach ($f in $db.TableDefs.Item($name).Fields) { $types[[string]$f.Name] = [int]$f.Type }
-      $db.Execute("DELETE FROM [$name]", 128)
-      $n = 0
-      foreach ($row in @(foreach ($r in $prop.Value) { $r })) {
-        $cells = @($row.PSObject.Properties)
-        foreach ($cell in $cells) { if (-not $types.ContainsKey([string]$cell.Name)) { throw "table $name has no field $($cell.Name)" } }
-        $columns = ($cells | ForEach-Object { '[' + $_.Name + ']' }) -join ', '
-        $values = ($cells | ForEach-Object { Sql-Literal $_.Value $types[[string]$_.Name] ([string]$_.Name) }) -join ', '
-        $db.Execute("INSERT INTO [$name] ($columns) VALUES ($values)", 128)
-        $n++
-      }
-      $result.loaded[$name] = $n
-      $log.Add("LOADED`t$name`t$n")
-    }
-  }
-} catch {
-  $result.error = 'loading the case: ' + $_.Exception.Message
-  $log.Add("FAIL`tload`t" + $_.Exception.Message)
-}
-$db.Close()
+. (Join-Path $PSScriptRoot 'access_copy.ps1')
+# The copy: no start-up form, links re-pointed at the backends' copies, the case's rows loaded.
+$result.error = Initialize-Copy $Database $Backends $Data $log $result.loaded
 if ($result.error) {
   [System.IO.File]::WriteAllText($PidFile, '0')
   $result.log = $log.ToArray()
@@ -152,8 +88,25 @@ function Strip-Code([string]$name, [string]$file) {
   }
   if (-not $changed) { return @() }
   [System.IO.File]::WriteAllBytes($file, $out.ToArray())
-  $app.DoCmd.DeleteObject(3, $name)
-  $app.LoadFromText(3, $name, $file)
+  try {
+    $app.DoCmd.DeleteObject(3, $name)
+    $app.LoadFromText(3, $name, $file)
+    $log.Add("STRIP-ROUTE`ttext")
+  } catch {
+    # Some files cancel DeleteObject on a report with a module ("The DeleteObject action was
+    # canceled"). The report in design view with HasModule set off deletes the module instead.
+    $log.Add("STRIP-ROUTE`tdesign`t" + $_.Exception.Message)
+    $app.DoCmd.SetWarnings($false)
+    try {
+      $app.DoCmd.OpenReport($name, 1)
+      [void][System.__ComObject].InvokeMember('HasModule', [System.Reflection.BindingFlags]::SetProperty, $null,
+                                               $app.Reports.Item($name), @($false))
+      $app.DoCmd.Close(3, $name, 1)
+    } finally {
+      try { $app.DoCmd.Close(3, $name, 2) } catch { }
+      $app.DoCmd.SetWarnings($true)
+    }
+  }
   return $procs
 }
 
@@ -188,11 +141,14 @@ if ($Code -eq 'strip') {
 # acViewPreview, hidden: the RecordSource and the sorting are read from the open report.
 $app.DoCmd.OpenReport($Report, 2, [Type]::Missing, [Type]::Missing, 1)
 $rpt = $app.Reports.Item($Report)
-$result.record_source = [string]$rpt.RecordSource
+# Read through IDispatch: on a report whose module loaded, PowerShell's late binding returns
+# '' for RecordSource while InvokeMember returns the statement.
+$get = { param($o, [string]$n, $a) [System.__ComObject].InvokeMember($n, [System.Reflection.BindingFlags]::GetProperty, $null, $o, $a) }
+$result.record_source = [string](& $get $rpt 'RecordSource' $null)
 $levels = New-Object System.Collections.Generic.List[object]
 for ($g = 0; $g -lt 10; $g++) {
-  try { $lv = $rpt.GroupLevel($g) } catch { break }
-  $levels.Add([ordered]@{ field = [string]$lv.ControlSource; descending = [bool]$lv.SortOrder })
+  try { $lv = & $get $rpt 'GroupLevel' @($g) } catch { break }
+  $levels.Add([ordered]@{ field = [string](& $get $lv 'ControlSource' $null); descending = [bool](& $get $lv 'SortOrder' $null) })
 }
 $result.group_levels = $levels.ToArray()
 $app.DoCmd.Close(3, $Report, 2)
@@ -201,21 +157,8 @@ $app.DoCmd.Close(3, $Report, 2)
 # above are the order it prints them in.
 $rs = $app.CurrentDb().OpenRecordset($result.record_source, 4)
 $result.fields = @(foreach ($f in $rs.Fields) { [string]$f.Name })
-$rows = New-Object System.Collections.Generic.List[object]
-while (-not $rs.EOF) {
-  $row = [ordered]@{}
-  foreach ($f in $rs.Fields) {
-    $v = $f.Value
-    if ($v -is [DateTime]) {
-      $v = if ($v.TimeOfDay.Ticks -eq 0) { $v.ToString('yyyy-MM-dd') } else { $v.ToString('yyyy-MM-ddTHH:mm:ss') }
-    } elseif ($v -is [System.DBNull]) { $v = $null }
-    $row[[string]$f.Name] = $v
-  }
-  $rows.Add($row)
-  $rs.MoveNext()
-}
+$result.rows = Read-Rows $rs
 $rs.Close()
-$result.rows = $rows.ToArray()
 
 $pdf = Join-Path $OutDir "$Case.pdf"
 try {

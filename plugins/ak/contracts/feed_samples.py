@@ -381,7 +381,8 @@ def _vba_code_lines(text: str) -> Iterator[str]:
                 break
             line.append(char)
         current = "".join(line).rstrip()
-        if current.endswith("_"):
+        # A continuation is ` _` at the end; `GoTo Err_` ends a statement whose label ends in `_`.
+        if current == "_" or current.endswith((" _", "\t_")):
             pending += current[:-1] + " "
             continue
         yield pending + current
@@ -648,6 +649,11 @@ def code_feeds_of_bundle(bundle) -> list[Feed]:
     is the ordinary encoding of a Japanese application's exported code. A reader that
     lists a feed and a reader that crashes on it are two answers to one question.
     """
+    return code_feeds(definition_records(bundle))
+
+
+def definition_records(bundle) -> list[dict]:
+    """Every module, form, report and macro of a sealed bundle, each with its `text`."""
     records: list[dict] = []
     for section, folder in _DEFINITION_SECTIONS:
         for record in _inventory(bundle / section / folder / "inventory.json"):
@@ -656,7 +662,7 @@ def code_feeds_of_bundle(bundle) -> list[Feed]:
                 text = read_definition(bundle / section / folder / str(record["path"]))
             if text is not None:
                 records.append({**record, "text": text})
-    return code_feeds(records)
+    return records
 
 
 def _inventory(path) -> list[dict]:
