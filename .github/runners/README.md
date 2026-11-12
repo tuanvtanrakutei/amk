@@ -39,8 +39,20 @@ updates itself inside the volume.
 
 ## Windows runner
 
-On the Runners page choose **Windows** and run the commands it shows in PowerShell, in a folder outside any
-repository (for example `C:\actions-runner`). When `config.cmd` asks:
+Open PowerShell **as administrator** (installing a service needs it) and go to the drive root first:
+
+```powershell
+cd C:\
+```
+
+An administrator PowerShell starts in `C:\Windows\System32`, and the page's first command
+(`mkdir actions-runner; cd actions-runner`) is relative. A runner unpacked there registers, but its service
+cannot start: `RunnerService.exe` is a 32-bit program, Windows redirects a 32-bit program's `System32` to
+`SysWOW64`, so it finds no configuration and fails with "This application could not be started"
+(`Exit code -2146232576 ... RunnerService.exe init`).
+
+Then, on the Runners page, choose **Windows** and run the commands it shows. They create
+`C:\actions-runner`. When `config.cmd` asks:
 
 - runner group, name, labels and work folder: press Enter for the defaults (the default labels
   `self-hosted`, `Windows`, `X64` are what the workflow asks for);
