@@ -84,6 +84,18 @@ jobs:
       PSExecutionPolicyPreference: Bypass
 
     steps:
+      # A runner service sees only the machine-wide PATH, and Git for Windows is often installed for one user
+      # only. Without git, checkout falls back to downloading an archive and every test that runs git fails.
+      - name: Put Git on the PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+            $dir = "$env:ProgramFiles\Git\cmd"
+            if (-not (Test-Path "$dir\git.exe")) { Write-Error "git is not on the PATH and not in $dir"; exit 1 }
+            Add-Content -Path $env:GITHUB_PATH -Value $dir
+          }
+
       - name: Check out repository
         uses: actions/checkout@v7
 
