@@ -27,19 +27,30 @@ python -m pip install -r plugins/ak/requirements-dev.txt
 ```
 
 Only live Access extraction (`extract_access.ps1` and the `capture_*` PowerShell scripts) needs
-Windows. CI runs the suite on Windows, Linux and macOS.
+Windows. CI runs the suite on Linux, Windows and macOS; a pull request runs less of it, as described
+under Validation.
 
 ## Validation
 
-The full suite, run by CI on every pull request and by `check_release.py` before a release:
+The full suite, run by CI and by `check_release.py` before a release:
 
 ```powershell
 python -m compileall -q scripts
 python plugins/ak/scripts/validate_structure.py --package plugins/ak --repository-root .
-python -m pytest -q
+python -m pytest -q -n auto
 ```
 
-**Test scope.** A small change whose own tests already pass runs only those test files, `build_stage_cards.py --check` and `validate_structure.py --package plugins/ak --repository-root .`. The full suite (about 20 minutes, 3600 tests) is for a release (`check_release.py`) or a change that crosses many scripts; CI runs it on every PR. Say in the report which tests ran.
+**Test scope.** A small change whose own tests already pass runs only those test files, `build_stage_cards.py --check` and `validate_structure.py --package plugins/ak --repository-root .`. The full suite (about 20 minutes, 3600 tests) is for a release (`check_release.py`) or a change that crosses many scripts. Say in the report which tests ran.
+
+**What CI runs.** Every run compiles the package, runs `validate_structure.py` and checks the stage cards, on each operating system. The tests (`pytest -n auto`, on every core) depend on what a pull request changed:
+
+| A pull request that changes | Tests on Linux | Tests on Windows |
+| :--- | :--- | :--- |
+| only documents no test or script reads: `docs/`, the root `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, and the backlog and audit-plan files | not run | not run |
+| anything else | run | not run |
+| the Access automation (`*.ps1`, `*.bas`, `scripts/*access*`, `scripts/capture_*`, the Access adapters), the workflow, the requirements files or `.gitattributes` | run | run |
+
+A push to `main` and a run started by hand run the tests on Linux, Windows and macOS whatever changed. So a change that broke something only Windows shows, and touched none of the paths above, is found when it reaches `main`, not on its pull request.
 
 ```powershell
 python -m pytest -q plugins/ak/tests/test_<the changed script>.py
