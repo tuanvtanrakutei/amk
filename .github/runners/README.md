@@ -63,6 +63,27 @@ Access automation, the workflow or the requirements, runs the tests. It does not
 
 - Remove: in the runner folder, `./config.cmd remove --token <token from the Runners page>`.
 
+### Python for the Windows runner (once)
+
+`actions/setup-python` installs Python on Windows with an installer that needs administrator rights, and the
+service runs as `NETWORK SERVICE`, so on this runner it fails with "Error happened during Python
+installation". Install the version the workflow asks for into the runner's tool cache once, from an
+administrator PowerShell; `setup-python` then finds it and installs nothing:
+
+```powershell
+$zip = "$env:TEMP\python-3.11.9-win32-x64.zip"
+Invoke-WebRequest "https://github.com/actions/python-versions/releases/download/3.11.9-9947079978/python-3.11.9-win32-x64.zip" -OutFile $zip
+Expand-Archive $zip "$env:TEMP\python-3.11.9-setup" -Force
+cd "$env:TEMP\python-3.11.9-setup"
+$env:RUNNER_TOOL_CACHE = "C:\actions-runner\_work\_tool"
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+
+It ends with `Create complete file`. This is the same package and script `setup-python` uses (from
+`actions/python-versions`); only the account that runs it differs. Repeat it when the workflow's
+`python-version` changes. Running the service as an administrator would also work, and would give every job
+administrator rights on this machine.
+
 ## What the workflow expects
 
 | Job | Labels | Runs |
