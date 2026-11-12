@@ -1,0 +1,31 @@
+# The Linux self-hosted runner of this repository, in a container. How to start it: README.md beside this file.
+#
+# The runner's home is a named volume, so its registration survives a restart and it registers only once:
+# RUNNER_TOKEN is read on the first start and ignored after that.
+name: amk-runner
+services:
+  linux:
+    image: ghcr.io/actions/actions-runner:2.338.2
+    restart: unless-stopped
+    environment:
+      RUNNER_URL: https://github.com/tuanvtanrakutei/amk
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+      RUNNER_NAME: ${RUNNER_NAME:-amk-linux}
+    volumes:
+      - home:/home/runner
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        cd /home/runner
+        if [ ! -f .runner ]; then
+          if [ -z "$$RUNNER_TOKEN" ]; then
+            echo "Not registered yet and RUNNER_TOKEN is empty: take a token from the repository's" >&2
+            echo "Settings > Actions > Runners > New self-hosted runner, and start again with it." >&2
+            exit 1
+          fi
+          ./config.sh --unattended --url "$$RUNNER_URL" --token "$$RUNNER_TOKEN" --name "$$RUNNER_NAME" --work _work
+        fi
+        exec ./run.sh
+volumes:
+  home:

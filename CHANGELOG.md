@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- CI runs less on a pull request, and runs the tests on every core. A pull request that changes only documents no test or script reads (`docs/`, the root `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, the backlog and audit-plan files) runs no tests; any other runs them on Linux; one that touches the Access automation, the workflow, the requirements files or `.gitattributes` runs them on Windows too. Every run still compiles the package (now with `modernize/scripts` and `hooks`), runs `validate_structure.py` and checks the stage cards on each operating system, and each job still reports, so a required check is satisfied. The jobs run on self-hosted runners (a Linux container and a Windows machine, set up as `.github/runners/README.md` describes), since a private repository pays for every minute on GitHub's runners; the README says to remove them before the repository goes public. A push to `main` and a run started by hand run the tests on Linux and Windows whatever changed (macOS only when started by hand with `macos` ticked), so a defect only Windows shows, in a change that touched none of those paths, is found on `main` and not on its pull request. The tests run as `pytest -n auto` (`pytest-xdist` is added to `requirements-dev.txt`): one local run on eight cores passed all 3801 tests in 6 minutes 24 seconds. `CONTRIBUTING.md` describes what CI runs.
+
 ## [2.35.0] - 2026-11-11
 
 `$ak export-output` keeps the files an exporting procedure writes, with their rows, and `$ak report-output` now prints reports whose code loads. On a host where VBA reports error 48 or a missing library, check that the Office 11 object library is not registered to another office suite.
