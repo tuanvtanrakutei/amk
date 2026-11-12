@@ -77,18 +77,18 @@ jobs:
         python-version: ["3.11"]
     name: validate (${{ matrix.runner.name }}, ${{ matrix.python-version }})
     runs-on: ${{ matrix.runner.labels }}
+    # On Windows every `run` step and setup-python's installer run as PowerShell scripts, and a self-hosted
+    # machine keeps the default execution policy (Restricted), which refuses them (PSSecurityException). This
+    # sets the policy for this job's processes only and leaves the machine's alone. No effect on Linux.
+    env:
+      PSExecutionPolicyPreference: Bypass
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      # setup-python installs Python on Windows by running a PowerShell script. A self-hosted Windows machine
-      # keeps the default execution policy (Restricted), which refuses it; this lets this step's PowerShell run
-      # it without changing the machine's policy. It has no effect on Linux.
       - name: Set up Python
         uses: actions/setup-python@v6
-        env:
-          PSExecutionPolicyPreference: Bypass
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
