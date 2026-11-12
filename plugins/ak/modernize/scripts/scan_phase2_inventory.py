@@ -253,7 +253,7 @@ def read_config_value(cfg_text: str, key: str) -> str | None:
 def named_module(names: list[str], modules: list[tuple[str, str, str]]) -> tuple[str, str] | None:
     """The one module whose declared scope names this screen - its object or its id.
 
-    A scope written as `店舗マスタ保守 (F-010)` is a decision, not a hint, and a Japanese
+    A scope written as `取引先マスタ保守 (F-010)` is a decision, not a hint, and a Japanese
     object name shares no ASCII token with any scope, so the overlap guess below can
     never find it. Two modules naming the same screen is a conflict for a human.
     """

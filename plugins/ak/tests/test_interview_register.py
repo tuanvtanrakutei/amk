@@ -23,7 +23,7 @@ import workspace as workspace_contract  # noqa: E402
 BOM = "﻿"
 REGISTER = (
     BOM + "ID,詳細(Detail）,Status,Asker,Ask date,Respondent,Answer date,機能・画面(Funct/Scr)\n"
-    "1,Related to classification,Answered,Asker One,2026/08/17,Respondent One,2026/08/19,受注登録\n"
+    "1,Related to classification,Answered,Asker One,2026/08/17,Respondent One,2026/08/19,注文登録\n"
     "5,初期データや配置位置,In Progress,Asker One,2026/08/19,\"Respondent One, Respondent Two\",2026/08/20,\n"
     "6,商品情報画面の削除,Answered,Asker Two,2026/08/26,Respondent Three,2026/08/30,\n"
 )
@@ -109,13 +109,13 @@ def test_the_columns_are_matched_by_name_not_position(tmp_path: Path) -> None:
     """
     reordered = (
         BOM + "詳細(Detail）,Answer date,Ask date,Asker,ID,Respondent,Status,機能・画面(Funct/Scr)\n"
-        "a title,2026/08/19,2026/08/17,Asker One,1,Respondent One,Answered,受注登録\n"
+        "a title,2026/08/19,2026/08/17,Asker One,1,Respondent One,Answered,注文登録\n"
     )
     space = _workspace(tmp_path, {"q1.md": _page("1", "【2026/08/19: Respondent One】yes")}, reordered)
     assert checker.observe(space)["register"] == [{
         "id": "1", "title": "a title", "status": "Answered", "asker": "Asker One",
         "respondent": "Respondent One", "ask_date": "2026/08/17",
-        "answer_date": "2026/08/19", "screen": "受注登録",
+        "answer_date": "2026/08/19", "screen": "注文登録",
     }]
 
 
@@ -178,11 +178,11 @@ def test_a_cp932_register_is_read(tmp_path: Path) -> None:
     interviews = tmp_path / "input" / "interviews"
     interviews.mkdir(parents=True)
     (interviews / "reg.csv").write_bytes(
-        "ID,Status,詳細(Detail）\n1,Answered,受注登録について\n".encode("cp932")
+        "ID,Status,詳細(Detail）\n1,Answered,注文登録について\n".encode("cp932")
     )
     (interviews / "q1.md").write_text(_page("1", "【2026/08/19: Respondent One】yes"), encoding="utf-8")
     result = checker.observe(workspace_contract.Workspace(tmp_path))
-    assert result["register"][0]["title"] == "受注登録について"
+    assert result["register"][0]["title"] == "注文登録について"
 
 
 # --- A47: the answer lives in a Notion comment, which the export drops -------------

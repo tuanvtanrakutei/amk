@@ -521,7 +521,7 @@ def _prepared_for_ocr(image: Path, workspace: Path) -> tuple[Path, list[str]]:
 
     The PDF route does not come through here, and that is measured rather than assumed:
     its pixmaps are already `alpha=False`, and at the `Matrix(2, 2)` it renders they
-    read correctly - `担当者登録`, `受注登録` and `受注一覧登` all came out of a
+    read correctly - `係員登録`, `注文登録` and `注文一覧登` all came out of a
     real page. Working code is not improved on the strength of a different file's
     symptoms.
     """

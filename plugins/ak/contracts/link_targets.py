@@ -12,9 +12,9 @@ Two rules live here, and the second is written out because its obvious form is w
 Access appends the number to the *link* name and leaves the *source* name alone, so a
 duplicate is a link whose name is its source table's name followed by digits. Written
 the shorter way - `name != source_table_name` - the rule destroys every ODBC link,
-because SQL Server answers `dbo.仕入商品マスタ` for a link named `仕入商品マスタ`. Those
+because SQL Server answers `dbo.<table>` for a link named `<table>`. Those
 same three tables were already misclassified once on this project by exactly that
-comparison. The narrow form also keeps `商品情報20121115`, whose source table really
+comparison. The narrow form also keeps `商品情報20190402`, whose source table really
 does carry the date, the way five local `受YYYYMMDD` tables do - a rule of thumb about
 trailing digits would have thrown it away.
 

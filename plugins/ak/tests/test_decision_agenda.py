@@ -49,9 +49,9 @@ def q(eid: str, **over: object) -> dict:
 
 def base() -> list[dict]:
     return [
-        entry("WF-001", "WF-", title="受注データ取込 - the morning order import"),
+        entry("WF-001", "WF-", title="注文ファイル読込 - the morning order import"),
         entry("WF-002", "WF-", title="受注調整リスト印刷 - the morning picking list"),
-        entry("F-006", "F-", 2, "入荷実績入力"),
+        entry("F-006", "F-", 2, "納入実績入力"),
         entry("RW-02", "RW-", severity="HIGH", title="The seed is not what was prepared"),
         entry("RW-07", "RW-", severity="MEDIUM", title="Eight actions have no owner"),
         entry("AS-31", "AS-", if_wrong="the memo no longer describes practice; WF-001 loses its evidence"),
@@ -100,11 +100,11 @@ def test_a_default_is_what_lets_an_item_proceed() -> None:
 
 
 def test_blocks_carry_their_titles_and_an_object_stays_an_object() -> None:
-    entries = base() + [q("Q1", blocks=["F-006", "RW-02", "object:商品情報aa"])]
+    entries = base() + [q("Q1", blocks=["F-006", "RW-02", "object:商品情報zz"])]
     blocks = build(entries)["items"][0]["blocks"]
-    assert blocks[0] == {"id": "F-006", "title": "入荷実績入力"}
+    assert blocks[0] == {"id": "F-006", "title": "納入実績入力"}
     assert blocks[1]["severity"] == "HIGH"
-    assert blocks[2] == {"object": "商品情報aa"}
+    assert blocks[2] == {"object": "商品情報zz"}
 
 
 # --- the order ---------------------------------------------------------------
@@ -309,7 +309,7 @@ def test_a_blocking_item_and_one_that_proceeds_sit_under_different_headings() ->
 def test_an_f_identifier_is_never_a_bare_number() -> None:
     """ID-06, in a generated artefact: a reader cannot tell which screen F-006 is."""
     text = da.render_markdown(build(base() + [q("Q1", blocks=["F-006"])]))
-    assert "F-006 入荷実績入力" in text
+    assert "F-006 納入実績入力" in text
 
 
 def test_a_long_workflow_title_is_cut_and_a_screen_name_is_not() -> None:
@@ -322,8 +322,8 @@ def test_a_long_workflow_title_is_cut_and_a_screen_name_is_not() -> None:
 
 def test_an_object_that_is_not_a_legacy_object_is_not_called_one() -> None:
     """Q105's block is the customer's scope drawing, which is not a legacy object."""
-    text = da.render_markdown(build(base() + [q("Q1", blocks=["object:A06_Scope.drawio.pdf"])]))
-    assert "`A06_Scope.drawio.pdf` (object)" in text and "legacy object" not in text
+    text = da.render_markdown(build(base() + [q("Q1", blocks=["object:A97_Scope.drawio.pdf"])]))
+    assert "`A97_Scope.drawio.pdf` (object)" in text and "legacy object" not in text
 
 
 def test_the_sentence_a_person_is_asked_has_no_citation_and_no_origin_marker() -> None:
@@ -506,7 +506,7 @@ def make_workspace(tmp_path: Path, *, registers_dir: bool = False, unrouted: boo
     where = out / "registers" if registers_dir else out
     where.mkdir(parents=True)
     entries = [
-        entry("WF-001", "WF-", title="受注データ取込"),
+        entry("WF-001", "WF-", title="注文ファイル読込"),
         entry("AS-32", "AS-", if_wrong="the overwrite lands elsewhere and RW-02 would not follow"),
         entry("UK-W01", "UK-"),
         q("Q117", default="AS-32", gap="UK-W01"),

@@ -59,17 +59,17 @@ to make a phase look finished.
 **Absence of a reference is unreachability, not disuse.** Every "referenced by nothing"
 list carries that sentence, because the objects on it may be opened from a navigation pane,
 from a database property, or under a name the code builds at run time — one application has four
-reports opened as `"出荷数確認リスト" & <option group>`, and no search can find a name that
+reports opened as `"入庫検品リスト" & <option group>`, and no search can find a name that
 is never written down.
 
 **Carry the name the operator uses, beside the name the code uses.** A catalogue keyed only
 on object names cannot be joined to any evidence a person produced. An interview, an
 operating procedure and a training manual all name the *caption* — the title bar — and a
 screen an operator calls by one name is filed under another. One run published a screen called
-`受注登録` because nothing carried captions: no object has that name; it is the caption
+`注文登録` because nothing carried captions: no object has that name; it is the caption
 on `受注入力画面`. The column is cheap and it pays on its own — it showed that a hidden
 screen carries the live daily import's caption character for character, and that
-`翌日準備リスト` prints as `出荷差分リスト`. A caption is a label and establishes no meaning
+`前日仕分リスト` prints as `仕分差分リスト`. A caption is a label and establishes no meaning
 (EC-01); what it establishes is the join.
 
 **Generated output is reproducible.** Re-running against an unchanged bundle produces an
@@ -111,7 +111,7 @@ half-finished name in a sentence reads like a finished one.
 
 **A vocabulary gap does not return nothing — it returns the nearest match.** One run composed
 `合計金額` as `total_friday`, because `金` is a weekday term and nothing longer stood above
-it; `商品マスタサブメンテサブ` as `product_master_sample_sample`, because `サ` is a column
+it; a name ending in `サブ` as `..._sample_sample`, because `サ` is a column
 prefix. Both were labelled `_partial_`, which a reader takes for *unfinished* rather than
 *wrong*. So the fix for a bad alias is to add the **longer** term, never to remove the
 shorter one, and before adding a one-character term, count how many other names contain it.

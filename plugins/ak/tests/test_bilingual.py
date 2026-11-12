@@ -3,7 +3,7 @@
 A composed name is a proposal. The tests that matter here are the ones that keep it
 labelled as one, and the two defects the first coverage measurement exposed:
 
-  - `配送コースマスタ20241231バックアップ` rendered as `..._2_0_2_4_1_2_3_1`, because
+  - `商品マスタ20241231バックアップ` rendered as `..._2_0_2_4_1_2_3_1`, because
     Latin characters were taken one at a time instead of as runs. That is not a name
     anybody would accept, and it hid the real finding: a date inside a table name.
   - The term dictionary contained a column called `No`, which YAML 1.1 reads as the
@@ -26,7 +26,7 @@ TERMS = {
     "商品": {"en": "product", "provenance": "reference"},
     "店舗": {"en": "store", "provenance": "reference"},
     "コード": {"en": "cd", "provenance": "reference"},
-    "ＤＰコード": {"en": "dp_cd", "provenance": "analysis"},
+    "ＳＫコード": {"en": "sk_cd", "provenance": "analysis"},
     "名": {"en": "name", "provenance": "reference"},
     "数量": {"en": "quantity", "provenance": "reference"},
     "マスタ": {"en": "master", "provenance": "reference"},
@@ -57,14 +57,14 @@ def test_a_full_width_index_is_read_as_an_index() -> None:
 
 
 def test_the_longest_term_wins() -> None:
-    """`移動元` must not be read as `移動` plus `元`, nor `ＤＰコード` as `コード`."""
+    """`移動元` must not be read as `移動` plus `元`, nor `ＳＫコード` as `コード`."""
     assert compose("移動元").english == "movement_source"
-    assert compose("ＤＰコード").english == "dp_cd"
+    assert compose("ＳＫコード").english == "sk_cd"
 
 
 def test_width_is_normalised_before_matching() -> None:
-    """One application's most-joined pair is `DPコード` against `ＤＰコード`. Both are the term."""
-    assert compose("DPコード").english == "dp_cd"
+    """One application's most-joined pair is `SKコード` against `ＳＫコード`. Both are the term."""
+    assert compose("SKコード").english == "sk_cd"
 
 
 def test_an_interior_digit_run_stays_one_token() -> None:
@@ -95,7 +95,7 @@ def test_a_name_from_reference_precedent_alone_carries_no_question_mark() -> Non
 
 def test_no_rendered_name_carries_a_marker() -> None:
     """Removed on request: the reader corrects names in the glossary, not inline."""
-    for name in ("商品コード", "ＤＰコード商品", "商品ワケワカラン", "数量12"):
+    for name in ("商品コード", "ＳＫコード商品", "商品ワケワカラン", "数量12"):
         assert "?" not in compose(name).bilingual(), name
 
 
@@ -106,11 +106,11 @@ def test_a_name_using_any_analysis_term_records_that_in_its_provenance() -> None
     `provenance` and `is_settled` still carry the distinction for anything that needs
     to act on it.
     """
-    rendered = compose("ＤＰコード商品")
+    rendered = compose("ＳＫコード商品")
     assert rendered.is_complete
     assert rendered.provenance == bl.REFERENCE_MIX
     assert not rendered.is_settled
-    assert rendered.bilingual() == "ＤＰコード商品 (dp_cd_product)"
+    assert rendered.bilingual() == "ＳＫコード商品 (sk_cd_product)"
 
 
 def test_an_accepted_name_loses_the_question_mark() -> None:
@@ -146,7 +146,7 @@ def test_provenance_is_reference_when_every_term_is_precedent() -> None:
 
 
 def test_provenance_is_mixed_when_any_term_is_only_proposed() -> None:
-    assert compose("ＤＰコード商品").provenance == bl.REFERENCE_MIX
+    assert compose("ＳＫコード商品").provenance == bl.REFERENCE_MIX
 
 
 def test_provenance_is_none_when_nothing_matched() -> None:
@@ -223,7 +223,7 @@ def test_a_roman_numeral_term_does_not_capture_the_plain_letter() -> None:
     assert "Ⅰ" not in terms and "Ⅱ" not in terms
     assert bl.compose("元受注データI", terms).english == "source_order_data_i"
     assert bl.compose("元受注データC", terms).english == "source_order_data_c"
-    assert bl.compose("雑貨Ⅱ分類コード", terms).english == "sundries_ii_category_cd"
+    assert bl.compose("備品Ⅱ分類コード", terms).english == "supplies_ii_category_cd"
 
 
 def test_no_shipped_term_collides_with_another_under_nfkc() -> None:
@@ -277,7 +277,7 @@ def test_a_project_term_composes_inside_a_longer_name(tmp_path: Path) -> None:
 def test_a_vocabulary_hole_returns_a_wrong_name_not_an_empty_one(tmp_path: Path) -> None:
     """Why the section above is worth more than coverage.
 
-    One application has seven columns named for a weekday (`月出荷` … `土出荷`), so `月` and `金`
+    One application has seven columns named for a weekday (one weekday character plus a common word), so `月` and `金`
     are single-character terms. Without a longer term above them the composer read
     `月初在庫` as `monday_stock` and `合計金額` as `total_friday` - and labelled both
     `_partial_`, which a reader takes for *unfinished* rather than *wrong*.
@@ -307,21 +307,21 @@ def test_no_glossary_is_not_an_error() -> None:
 # --- A53: a separator is not an untranslated word ----------------------------------
 
 def test_a_separator_does_not_make_a_complete_name_partial(tmp_path: Path) -> None:
-    """`入荷・実績更新` composed as `receiving_actual_update` - correct and complete - and
+    """`受付・結果更新` composed as `reception_result_update` - correct and complete - and
     still read `_partial_`, because the katakana middle dot matched no term and never
     will. A reader chasing that marker looks for a missing word that does not exist.
     """
-    terms = {"入荷": {"en": "receiving"}, "実績": {"en": "actual"}, "更新": {"en": "update"}}
-    rendered = bl.compose("入荷・実績更新", terms, {})
-    assert rendered.english == "receiving_actual_update"
+    terms = {"受付": {"en": "reception"}, "結果": {"en": "result"}, "更新": {"en": "update"}}
+    rendered = bl.compose("受付・結果更新", terms, {})
+    assert rendered.english == "reception_result_update"
     assert rendered.is_complete
 
 
 def test_a_real_gap_is_still_partial() -> None:
     """Narrowing what counts must not stop coverage falling when a word is missing."""
-    terms = {"入荷": {"en": "receiving"}, "更新": {"en": "update"}}
-    rendered = bl.compose("入荷・実績更新", terms, {})
-    assert not rendered.is_complete, "実績 is genuinely untranslated"
+    terms = {"受付": {"en": "reception"}, "更新": {"en": "update"}}
+    rendered = bl.compose("受付・結果更新", terms, {})
+    assert not rendered.is_complete, "結果 is genuinely untranslated"
 
 
 def test_separators_are_decided_by_category_not_by_a_list() -> None:
@@ -344,7 +344,7 @@ def test_a_glossary_written_before_the_rename_is_read_with_the_new_label() -> No
                     else value["provenance"]} for key, value in TERMS.items()}
     assert bl.compose("商品コード", legacy, {}).provenance == bl.REFERENCE
     assert bl.compose("商品コード", legacy, {}).is_settled
-    assert bl.compose("ＤＰコード商品", legacy, {}).provenance == bl.REFERENCE_MIX
+    assert bl.compose("ＳＫコード商品", legacy, {}).provenance == bl.REFERENCE_MIX
     assert bl.normalize_provenance("A01+analysis") == bl.REFERENCE_MIX
     assert bl.normalize_provenance("analysis") == "analysis"
 
@@ -361,9 +361,9 @@ def test_a_latin_name_is_not_carved_by_a_one_letter_term() -> None:
 
 def test_a_latin_term_still_matches_beside_japanese() -> None:
     """The edge rule binds only where the neighbour is Latin too."""
-    terms = {"DP": {"en": "dp"}, "ＤＰコード": {"en": "dp_cd"}, "品": {"en": "goods"},
+    terms = {"SK": {"en": "sk"}, "ＳＫコード": {"en": "sk_cd"}, "品": {"en": "goods"},
              "C品": {"en": "c_goods"}, "Ｐ": {"en": "p"}, "数": {"en": "count"}}
-    assert bl.compose("ＤＰコード", terms, {}).english == "dp_cd"
+    assert bl.compose("ＳＫコード", terms, {}).english == "sk_cd"
     assert bl.compose("C品", terms, {}).english == "c_goods"
     assert bl.compose("Ｐ数", terms, {}).english == "p_count"
 
@@ -373,17 +373,17 @@ def test_common_business_words_compose_completely() -> None:
     terms = bl.load_terms(PACKAGE)
     for japanese, english in {
         "納品希望日": "goods_delivery_requested_date",
-        "納品希望日の最小": "goods_delivery_requested_date_min",
+        "納品予定日の最小": "goods_delivery_scheduled_date_min",
         "入荷予定日": "receiving_scheduled_date",
         "用紙サイズマスタ": "paper_size_master",
-        "納期種別": "due_date_kind",
-        "レポート設定マスタ": "report_settings_master",
+        "希望種別": "requested_kind",
+        "用紙設定マスタ": "paper_settings_master",
         "管理マスタ": "management_master",
-        "食材データ": "ingredient_data",
-        "サラダバー青果データ": "salad_bar_produce_data",
-        "店舗マスタ保守": "store_master_maintenance",
-        "青果当日分受注照会": "produce_same_day_portion_order_inquiry",
-        "青果受発注品合計表": "produce_order_purchase_order_goods_total_report",
+        "雑貨データ": "sundries_data",
+        "サラダバー備品データ": "salad_bar_supplies_data",
+        "商品マスタ保守": "product_master_maintenance",
+        "雑貨翌日分受注照会": "sundries_next_day_portion_order_inquiry",
+        "雑貨受発注品合計表": "sundries_order_purchase_order_goods_total_report",
         "初期処理": "initial_processing",
     }.items():
         rendered = bl.compose(japanese, terms, {})

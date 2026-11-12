@@ -93,6 +93,6 @@ def test_alias_disagreement_fails(tmp_path: Path) -> None:
 
 def test_local_path_must_be_relative(tmp_path: Path) -> None:
     path = tmp_path / "manifest.yaml"
-    path.write_text(V22.replace("sources/access/frontend.mdb", "D:/outside/frontend.mdb"), encoding="utf-8")
+    path.write_text(V22.replace("sources/access/frontend.mdb", "C:/outside/frontend.mdb"), encoding="utf-8")
     with pytest.raises(ManifestError):
         load_manifest(path)

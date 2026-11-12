@@ -190,7 +190,7 @@ broken removes the last route to the table.
 
 Two things the tool deliberately will not do. It will not treat an unequal source name
 as a duplicate — SQL Server answers `dbo.商品マスタ` for a link named `商品マスタ`, and that
-comparison would have removed real tables. And it will not judge by the suffix: `商品情報20121115` is a real table named for a date, and
+comparison would have removed real tables. And it will not judge by the suffix: `商品情報20190402` is a real table named for a date, and
 it is reported as `UNREACHABLE_DISTINCT`, never as a duplicate.
 
 Forms, reports and modules are **not** searched — a macro cannot read their definitions

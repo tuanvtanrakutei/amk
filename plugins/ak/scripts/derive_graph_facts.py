@@ -40,7 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "contracts"))
 import workspace as workspace_contract  # noqa: E402
 
 # An escaped quote inside the value must not end it. Access writes a record source
-# containing an `IN "path"` clause as `RecordSource ="select ... IN \"L:\...\"..."`,
+# containing an `IN "path"` clause as `RecordSource ="select ... IN \"C:\...\"..."`,
 # and a pattern that stops at the first quote captured only `select ... IN \` - so the
 # `IN` clause was truncated away on 35 of 51 forms in one project, and the boundary it declares
 # was invisible to every later reader. The symptom was visible in the catalogue as a
@@ -167,8 +167,8 @@ def fact_filename(database_id: str, name: str, kind: str = "") -> str:
     """`<database>-<kind>-<object name>.md`, readable by the person who has to open it.
 
     The kind is in the name because Access permits a form and a report to share one,
-    and this application does it four times - 酒アイテム別確認表, 青果アイテム別確認表,
-    日用品Ⅱアイテム別確認表 and 冷凍品出荷表 each exist as both in the frontend. Keyed on
+    and one application does it four times - four names each exist as both a form and a
+    report in the frontend. Keyed on
     (database, name) alone, one silently overwrote the other and four objects' distilled
     facts left the corpus without a word.
     """

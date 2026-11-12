@@ -76,10 +76,10 @@ document is JP-primary, with a Romaji alias for cross-reference. Never translate
 
 <!-- THE CAPTION IS NOT THE OBJECT NAME, and an operator names the caption.
 
-     One run published a screen called `受注登録` for two drafts. No object in the
+     One run published a screen called `注文登録` for two drafts. No object in the
      application carries that name: it is the title bar on `受注入力画面` and the
      label on the switchboard button that opens it. The interview that is the entire
-     basis for the finding names two captions - 『受注登録』『受注一覧登録』 -
+     basis for the finding names two captions - 『注文登録』『注文一覧登録』 -
      and the document had folded both into one screen that does not exist, attaching
      the finding to the wrong object.
 
@@ -89,10 +89,10 @@ document is JP-primary, with a Romaji alias for cross-reference. Never translate
      calls by one name is filed under another.
 
      Recording captions is cheap and pays twice more:
-       - `臨時受注取込画面` carries the caption `受注データ取込`, character for
+       - `臨時注文読込画面` carries the caption `注文ファイル読込`, character for
          character the caption on the live daily import. The hidden screen does not
          merely write the same tables; it presents itself as the same screen.
-       - `翌日準備リスト` prints as `出荷差分リスト`, so the report an operator asks for
+       - `前日仕分リスト` prints as `仕分差分リスト`, so the report an operator asks for
          by name is not findable under it.
 
      A caption establishes no meaning - it is a label, like the object name, and rule
@@ -303,8 +303,8 @@ Fields, controls and events: `{{APP_ID}}_ScreenCatalogue.md` and the to-be for {
 | **Referenced by nothing, and no route found** | |
 
 <!-- The two middle rows are why the last one is not a deletion list. One application's four
-     `出荷数確認リスト1/2` and `在庫数記入リスト1/2` reports are opened as
-     `"出荷数確認リスト" & Me.fraレポート` - a name no search can find because it is
+     `入庫検品リスト1/2` and `棚数記入リスト1/2` reports are opened as
+     `"入庫検品リスト" & Me.fraタイプ` - a name no search can find because it is
      never written down - and the switchboard itself is opened by the database's
      startup property. Five of that application's nine "referenced by nothing" objects
      were reachable, and finding them meant reading the open calls for concatenation

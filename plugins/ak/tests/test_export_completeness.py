@@ -2,7 +2,7 @@
 
 One application's export passed every gate the kit has while carrying 21 of a form's 45 procedures.
 The tests here are as much about what this must NOT claim as about what it catches: the
-truncated `メインメニュー` balanced, its object count matched the other route's and its
+truncated `ホーム画面` balanced, its object count matched the other route's and its
 digest was correct, so a test that asserts "this catches an incomplete export" would be
 asserting something untrue.
 """
@@ -75,7 +75,7 @@ def test_an_api_declaration_is_not_an_unclosed_function() -> None:
 def test_a_truncation_that_balances_is_not_caught_and_must_not_pretend_to_be() -> None:
     """This is that case, and it is why the module records rather than checks.
 
-    `メインメニュー` lost 24 of its 45 procedures and still ended on a complete
+    `ホーム画面` lost 24 of its 45 procedures and still ended on a complete
     `End Sub`. Nothing about the file itself gives it away.
     """
     complete = FORM
@@ -117,12 +117,12 @@ def _workspace(tmp_path: Path, bundle_text: str, staging_text: str | None) -> Pa
     inventory.mkdir(parents=True)
     io.open(inventory.parent.parent / "bundle.json", "w", encoding="utf-8").write("{}")
     io.open(inventory / "inventory.json", "w", encoding="utf-8", newline="\n").write(
-        json.dumps([{"kind": "form", "object_name": "メインメニュー",
+        json.dumps([{"kind": "form", "object_name": "ホーム画面",
                      "database_id": FE, "text": bundle_text}], ensure_ascii=False))
     if staging_text is not None:
         staging = root / ".ak" / "staging" / FE / "fresh-01" / "forms"
         staging.mkdir(parents=True)
-        io.open(staging / "メインメニュー.txt", "w", encoding="utf-8",
+        io.open(staging / "ホーム画面.txt", "w", encoding="utf-8",
                 newline="\n").write(staging_text)
     return root
 
@@ -141,7 +141,7 @@ def test_the_two_routes_are_compared_against_each_other(tmp_path: Path) -> None:
     """The comparison that was available on that workspace all along and was never made.
 
     The frontend was acquired managed for its schema and imported for its definition
-    text, so both readings of `メインメニュー` sat in one workspace while the shorter of
+    text, so both readings of `ホーム画面` sat in one workspace while the shorter of
     them was published as a finding about dead code.
     """
     short = FORM[:FORM.index("\nPublic Function")] + "\n"
@@ -173,13 +173,13 @@ def test_the_record_gives_the_next_run_something_to_disagree_with(
     assert "nothing recorded before this run" in output
     record = json.loads(
         (root / ".ak" / "extracted" / "object-shapes.json").read_text(encoding="utf-8"))
-    assert record["objects"][f"{FE}:form:メインメニュー"]["bundle"]["procedures"] == 2
+    assert record["objects"][f"{FE}:form:ホーム画面"]["bundle"]["procedures"] == 2
 
     # A re-export arrives carrying less than the run before it.
     short = FORM[:FORM.index("\nPublic Function")] + "\n"
     inventory = (root / ".ak" / "bundles" / "b1" / "ui" / "forms" / "inventory.json")
     io.open(inventory, "w", encoding="utf-8", newline="\n").write(
-        json.dumps([{"kind": "form", "object_name": "メインメニュー",
+        json.dumps([{"kind": "form", "object_name": "ホーム画面",
                      "database_id": FE, "text": short}], ensure_ascii=False))
     code, output = run(root)
     assert code == 1
@@ -194,7 +194,7 @@ def test_dry_run_reports_without_updating_the_record(tmp_path: Path) -> None:
     short = FORM[:FORM.index("\nPublic Function")] + "\n"
     io.open(root / ".ak" / "bundles" / "b1" / "ui" / "forms" / "inventory.json", "w",
             encoding="utf-8", newline="\n").write(
-        json.dumps([{"kind": "form", "object_name": "メインメニュー",
+        json.dumps([{"kind": "form", "object_name": "ホーム画面",
                      "database_id": FE, "text": short}], ensure_ascii=False))
     code, output = run(root, "--dry-run")
     assert code == 1 and "CHANGED" in output
@@ -210,7 +210,7 @@ def test_an_object_that_stops_being_readable_is_named(tmp_path: Path) -> None:
             encoding="utf-8", newline="\n").write("[]")
     code, output = run(root)
     assert code == 1
-    assert "MISSING" in output and "メインメニュー" in output
+    assert "MISSING" in output and "ホーム画面" in output
 
     # And it keeps saying so. Dropping the recorded shape on the run that reports the
     # disappearance would make the next run compare against nothing and call it clean -

@@ -65,7 +65,7 @@ holding only this one is correctly still empty.
 Source: {conversation, meeting, email thread, desk visit}
 Recorded by: {you}
 
-## Q-19 — Does 担当者登録 become 商品区分登録, or are they different masters?
+## Q-19 — Does 係員登録 become 商品区分登録, or are they different masters?
 
 **{Person name}**, {role}, {YYYY-MM-DD}
 

@@ -39,7 +39,7 @@ from pathlib import Path
 CITATION_RE = re.compile(r"\b[A-Z][A-Z0-9]*-P\d+-[A-Z][A-Z0-9_]*-\d{3}\b")
 
 
-# `A06_Phase2_ScreenAnalysis_EN.md` -> 2. The kit names its own documents this way, and
+# `A99_Phase2_ScreenAnalysis_EN.md` -> 2. The kit names its own documents this way, and
 # it is how a citation is told from the phase that allocated the item it cites.
 PHASE_IN_NAME = re.compile(r"Phase([1-6])_", re.IGNORECASE)
 

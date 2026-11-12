@@ -31,8 +31,8 @@ import feed_samples as feeds  # noqa: E402
 import check_feed_samples as checker  # noqa: E402
 
 DB = "DATA_4A6C58E8"
-SPEC = "DPSHOHIN ﾘﾝｸの定義"
-CONNECT = f"Text;DSN={SPEC};FMT=Delimited;HDR=NO;IMEX=2;DATABASE=L:\\業務システム"
+SPEC = "ITEMFEED ﾘﾝｸの定義"
+CONNECT = f"Text;DSN={SPEC};FMT=Delimited;HDR=NO;IMEX=2;DATABASE=C:\\example\\app"
 
 # dbLong and dbText, the two types every declared column of the first application used.
 LONG = 4
@@ -109,20 +109,20 @@ def test_a_link_is_read_in_either_shape_the_bundle_stores_it_in() -> None:
     """
     found = feeds.feeds([
         {"name": "元商品マスタ", "database_id": DB, "connect": CONNECT,
-         "source_table_name": "dpshohin.csv"},
+         "source_table_name": "itemfeed.csv"},
         {"name": "元店舗マスタ", "database_id": DB,
-         "metadata": {"connect": CONNECT, "source_table_name": "dptenpo.csv"}},
+         "metadata": {"connect": CONNECT, "source_table_name": "shopfeed.csv"}},
     ])
-    assert [feed.file_name for feed in found] == ["dpshohin.csv", "dptenpo.csv"]
+    assert [feed.file_name for feed in found] == ["itemfeed.csv", "shopfeed.csv"]
     assert {feed.spec_name for feed in found} == {SPEC}
 
 
 def test_a_link_that_names_no_specification_is_not_a_feed() -> None:
-    assert feeds.feeds([{"name": "操作履歴", "connect": ";DATABASE=L:\\x\\data.mdb"}]) == []
+    assert feeds.feeds([{"name": "操作履歴", "connect": ";DATABASE=C:\\example\\data.mdb"}]) == []
 
 
 def test_the_file_name_loses_any_directory_it_arrived_with() -> None:
-    assert feeds.base_name("L:\\業務システム\\order.txt") == "order.txt"
+    assert feeds.base_name("C:\\example\\app\\order.txt") == "order.txt"
     assert feeds.base_name("in/order.txt") == "order.txt"
     assert feeds.base_name("") == ""
 
@@ -134,14 +134,14 @@ def test_code_imports_are_found_in_definition_text() -> None:
         "text": '''
             ' DoCmd.TransferText acImportDelim, "ignored", "out", path, True
             DoCmd.TransferText acImportDelim, _
-                "受注データ定義", "受注", inbound_path, True
-            DoCmd.TransferSpreadsheet acImport, 8, "商品", "L:\\商品.xls", True
+                "注文取込定義", "受注", inbound_path, True
+            DoCmd.TransferSpreadsheet acImport, 8, "商品", "C:\\example\\商品.xls", True
         ''',
     }])
     assert len(found) == 2, "a commented-out call declares nothing"
     text, spreadsheet = found
     assert (text.spec_name, text.table, text.path_expression) == (
-        "受注データ定義", "受注", "inbound_path")
+        "注文取込定義", "受注", "inbound_path")
     assert (text.origin, text.declared_format, text.header_declared) == (
         "code", "Delimited", "YES")
     # Which screen declares it. Applications have had three screens import the same
@@ -160,7 +160,7 @@ def test_a_file_the_code_writes_is_a_boundary_too() -> None:
     saying an export exists.
     """
     found = feeds.code_feeds([{"database_id": "FE", "name": "出力画面", "text": (
-        'DoCmd.TransferText acExportDelim, , "在庫表印刷データ", "C:\\在庫表.CSV", True')}])
+        'DoCmd.TransferText acExportDelim, , "棚卸リスト印刷データ", "C:\\在庫表.CSV", True')}])
     feed, = found
     assert (feed.direction, feed.file_name) == ("outbound", "在庫表.CSV")
     assert feed.spec_name == "", "an omitted argument names no specification"
@@ -197,9 +197,9 @@ def test_one_reader_serves_the_catalogue_and_the_sample_check(tmp_path) -> None:
     (bundle / "code" / "vba" / "inventory.json").write_text(json.dumps(
         [{"database_id": "FE", "name": "共通関数", "path": "m1.txt"}]), encoding="utf-8")
     (bundle / "code" / "vba" / "m1.txt").write_bytes(
-        'DoCmd.TransferText acImportDelim, "受注データ定義", "受注", p, True'.encode("cp932"))
+        'DoCmd.TransferText acImportDelim, "注文取込定義", "受注", p, True'.encode("cp932"))
     feed, = feeds.code_feeds_of_bundle(bundle)
-    assert feed.spec_name == "受注データ定義"
+    assert feed.spec_name == "注文取込定義"
     assert feed.declared_in == "共通関数"
 
 
@@ -513,7 +513,7 @@ def workspace(tmp_path: Path, *, files: dict[str, bytes],
             json.dumps(data, ensure_ascii=False))
     write(interfaces / "linked-tables.json", links if links is not None else [
         {"name": "元商品マスタ", "database_id": DB, "connect": CONNECT,
-         "source_table_name": "dpshohin.csv"}])
+         "source_table_name": "itemfeed.csv"}])
     write(interfaces / "imex-specs.json", records(
         [spec_row()], specs if specs is not None else [
             column_row("店舗名", 8, TEXT), column_row("伝票番号", 0, LONG),
@@ -534,10 +534,10 @@ def test_the_command_names_the_file_the_declaration_disagrees_with(
 ) -> None:
     """The first real run, at test scale: an extra column in the file nobody declared."""
     root = workspace(tmp_path, files={
-        "Dpshohin.csv": "1,中央店,3,酒\n2,駅前西店,4,酒\n".encode("cp932")})
+        "Itemfeed.csv": "1,中央店,3,酒\n2,駅前西店,4,酒\n".encode("cp932")})
     code, output = run(root)
     assert code == 1
-    assert "FIELDS" in output and "元商品マスタ (dpshohin.csv)" in output
+    assert "FIELDS" in output and "元商品マスタ (itemfeed.csv)" in output
     # The name on the share is capitalised and the link is not. Matching case would
     # report every feed of the first application as a missing sample.
     assert "NO SAMPLE" not in output
@@ -547,7 +547,7 @@ def test_the_command_reports_a_feed_whose_specification_is_not_in_the_bundle(
     tmp_path: Path,
 ) -> None:
     """A17's case: the layout of a headerless file is then declared nowhere."""
-    root = workspace(tmp_path, files={"dpshohin.csv": b"1,2,3\n"},
+    root = workspace(tmp_path, files={"itemfeed.csv": b"1,2,3\n"},
                      links=[{"name": "元受注データ", "database_id": DB,
                              "connect": "Text;DSN=Order ﾘﾝｸの定義2;HDR=NO",
                              "source_table_name": "order.txt"}])
@@ -567,7 +567,7 @@ def test_the_command_reports_a_sample_no_link_names(tmp_path: Path) -> None:
     """An operator supplying a file nothing imports is worth one line: either the
     link is missing or the file is."""
     root = workspace(tmp_path, files={
-        "dpshohin.csv": "1,中央店,3\n".encode("cp932"),
+        "itemfeed.csv": "1,中央店,3\n".encode("cp932"),
         "unknown.csv": b"1,2\n"})
     code, output = run(root)
     assert code == 1
@@ -583,13 +583,13 @@ def test_two_files_of_one_name_are_reported_rather_than_one_of_them_chosen(
     declaration against whichever one sorted first could report agreement about a file
     the application never reads.
     """
-    root = workspace(tmp_path, files={"dpshohin.csv": "1,中央店,3\n".encode("cp932")})
+    root = workspace(tmp_path, files={"itemfeed.csv": "1,中央店,3\n".encode("cp932")})
     nested = root / "input" / "samples" / "sender-b"
     nested.mkdir()
-    (nested / "dpshohin.csv").write_bytes("9,駅前西店,4,酒\n".encode("cp932"))
+    (nested / "itemfeed.csv").write_bytes("9,駅前西店,4,酒\n".encode("cp932"))
     code, output = run(root)
     assert code == 1
-    assert "AMBIGUOUS" in output and "sender-b/dpshohin.csv" in output
+    assert "AMBIGUOUS" in output and "sender-b/itemfeed.csv" in output
     # And no comparison is published against either of them.
     assert "FIELDS" not in output and "spec 3" not in output
 
@@ -601,7 +601,7 @@ def test_a_bundle_whose_links_name_no_specification_is_not_a_failure(
     the backend `.mdb` and none declares a DSN."""
     root = workspace(tmp_path, files={}, links=[
         {"name": "操作履歴", "database_id": "BACKEND_0000FFFF",
-         "connect": ";DATABASE=L:\\新業務システム\\XP\\業務システムdata.mdb"}])
+         "connect": ";DATABASE=C:\\example\\app\\XP\\appdata.mdb"}])
     code, output = run(root)
     assert code == 0
     assert "nothing to compare" in output
@@ -609,7 +609,7 @@ def test_a_bundle_whose_links_name_no_specification_is_not_a_failure(
 
 def test_an_agreeing_feed_reports_nothing(tmp_path: Path) -> None:
     root = workspace(tmp_path, files={
-        "dpshohin.csv": "1,中央店,3\n2,駅前西店,4\n".encode("cp932")})
+        "itemfeed.csv": "1,中央店,3\n2,駅前西店,4\n".encode("cp932")})
     code, output = run(root)
     assert code == 0
     assert "every declared layout agrees" in output
@@ -637,11 +637,11 @@ def _record(text: str, name: str = "F"):
 
 def test_output_to_is_a_boundary_and_is_always_outbound() -> None:
     found = feeds.code_feeds([_record(
-        'DoCmd.OutputTo acOutputQuery, "電算用データ", acFormatXLS, "C:" & FileName, False')])
+        'DoCmd.OutputTo acOutputQuery, "連携用データ", acFormatXLS, "C:" & FileName, False')])
     assert len(found) == 1
     feed = found[0]
     assert feed.direction == "outbound"
-    assert feed.table == "電算用データ"
+    assert feed.table == "連携用データ"
     assert feed.declared_format == "XLS"
     assert feed.operation.startswith("OutputTo")
 

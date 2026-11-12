@@ -221,7 +221,7 @@ def test_real_pytest_output_maps_back_to_the_source(tmp_path):
 def test_the_rules_in_scope_come_from_the_extraction(tmp_path):
     import csv
 
-    screen, other = "受注データ取込画面", "出荷数確認リスト印刷画面"
+    screen, other = "注文ファイル読込画面", "入庫検品リスト印刷画面"
     ak = tmp_path / "output"
     ak.mkdir()
     entries = [{"id": f"BR-ORD-0{n}", "namespace": "BR-", "phase": 3, "title": "t", "evidence_ids": [ev]}

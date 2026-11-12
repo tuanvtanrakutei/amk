@@ -389,7 +389,7 @@ def test_extract_ps1_safe_names_keep_the_original_object_name() -> None:
         "$m = [regex]::Matches($c, '(?ms)^function Get-(SafeName|NameDigest)\\(.*?^\\}');"
         "if ($m.Count -lt 2) { throw 'Get-SafeName/Get-NameDigest not found' };"
         "$m | ForEach-Object { Invoke-Expression $_.Value };"
-        "$names = @('共通ルーチン','q受注データ','Form1','a/b','c:d','');"
+        "$names = @('共通ルーチン','q注文ファイル','Form1','a/b','c:d','');"
         "$out = ($names | ForEach-Object { Get-SafeName $_ }) -join [char]10;"
         # Base64 so the answer crosses the pipe as ASCII. Written plainly, PowerShell
         # emits it in the console code page and Python decodes it in the host locale:
@@ -412,7 +412,7 @@ def test_extract_ps1_safe_names_keep_the_original_object_name() -> None:
     japanese, query, ascii_name, slash, colon, empty = safe
     # A name the filesystem accepts is used verbatim - no sanitize, no digest.
     assert japanese == "共通ルーチン", japanese
-    assert query == "q受注データ", query
+    assert query == "q注文ファイル", query
     assert ascii_name == "Form1", ascii_name
     # Only genuinely illegal characters are replaced, and then the digest keeps the
     # altered name distinct from any other name that sanitized to the same string.
@@ -784,7 +784,7 @@ def test_a_japanese_image_name_does_not_reach_tesseract_as_a_path(tmp_path):
 
     So a Japanese name in the temp path arrives mangled on a cp932 host and every read
     fails - reported as OCR_FAILED for a file that was perfectly readable. Four of a
-    real workspace's report exports (新商品一覧表.png and three more) failed this
+    real workspace's report exports (新品目一覧表.png and three more) failed this
     way within an hour of the alpha fix that introduced it.
 
     Named from a digest, which is the remedy this kit already uses twice:
@@ -795,7 +795,7 @@ def test_a_japanese_image_name_does_not_reach_tesseract_as_a_path(tmp_path):
     fitz = pytest.importorskip("fitz")
     import normalize_documents as nd
 
-    source = tmp_path / "新商品一覧表.png"
+    source = tmp_path / "新品目一覧表.png"
     pixmap = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 40, 20), True)
     pixmap.clear_with(255)
     pixmap.save(source)

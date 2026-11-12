@@ -24,8 +24,8 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parents[1]
 SCRIPT = PACKAGE / "modernize" / "scripts" / "screen_scope.py"
 
-SCREEN = "受注データ取込画面"
-OTHER = "出荷数確認リスト印刷画面"
+SCREEN = "注文ファイル読込画面"
+OTHER = "入庫検品リスト印刷画面"
 
 
 def entry(eid: str, namespace: str, evidence: list[str], **extra: object) -> dict:
@@ -63,7 +63,7 @@ QUEUE = {"app_id": "A99", "counts": {}, "closed": [{"id": "RW-08", "disposition"
                    qitem("UK-W04", [{"id": "WF-001", "title": "import"}]),
                    qitem("RA-06", [], bucket="settled", settled_by="P-1", disposition="fix")]}
 
-PLAN = """# 受注データ取込画面
+PLAN = """# 注文ファイル読込画面
 
 ## 1. Evidence
 
@@ -179,7 +179,7 @@ def test_the_screen_name_is_matched_exactly(tmp_path: Path) -> None:
     out = workspace(tmp_path)
     _, data = report(out, OTHER)
     assert {r["id"] for r in data["scope"]["rules"]} == {"BR-ORD-09"}
-    code, data = report(out, "受注データ取込")
+    code, data = report(out, "注文ファイル読込")
     assert code == 1 and data["scope"]["rows"] == 0
     assert [f["gate"] for f in data["findings"]] == ["G1"]
 

@@ -36,9 +36,9 @@ CATALOGUE = """# A99 - Screen Catalogue
 
 | Object | Control | Type | Caption | Offers | On click | Visible |
 |---|---|---|---|---|---|---|
-| `出荷数確認リスト印刷画面` | `fraレポート` | option group | — | `1` = バラのみ, `2` = ケースとバラ (default `2`) | — | visible |
-| `出荷数確認リスト印刷画面` | `cmd印刷` | button | `印刷` | — | `[Event Procedure]` | visible |
-| `在庫数記入リスト印刷画面` | `fra分類` | option group | — | `1` = 保冷品, `2` = 常温品 | — | visible |
+| `納品数照合リスト印刷画面` | `fra帳票` | option group | — | `1` = バラのみ, `2` = ケースとバラ (default `2`) | — | visible |
+| `納品数照合リスト印刷画面` | `cmd出力` | button | `印刷` | — | `[Event Procedure]` | visible |
+| `棚卸数記入リスト印刷画面` | `fra区分` | option group | — | `1` = 保冷品, `2` = 常温品 | — | visible |
 | `印刷画面` | `fra向き` | option group | — | `1` = 縦, `2` = 横 | — | visible |
 """
 
@@ -61,7 +61,7 @@ def flags(text: str, meanings: list[dp.Meaning] | None = None, *, kind: str = "F
 def test_the_catalogue_is_read_by_header_name_and_rows_with_no_offers_are_skipped() -> None:
     rows = offers()
     assert [(o.object, o.control) for o in rows] == [
-        ("出荷数確認リスト印刷画面", "fraレポート"), ("在庫数記入リスト印刷画面", "fra分類"), ("印刷画面", "fra向き")]
+        ("納品数照合リスト印刷画面", "fra帳票"), ("棚卸数記入リスト印刷画面", "fra区分"), ("印刷画面", "fra向き")]
     assert "ケースとバラ" in rows[0].offers
 
 
@@ -79,26 +79,26 @@ def test_text_with_no_such_table_gives_nothing() -> None:
 # --- what is flagged -----------------------------------------------------------------
 
 def test_q109_as_it_was_asked_is_flagged_before_it_is_put_to_anyone() -> None:
-    found = flags("What are the option-group values behind `出荷数確認リスト` and `在庫数記入リスト`?")
-    assert {f["name"] for f in found} == {"出荷数確認リスト", "在庫数記入リスト"}
+    found = flags("What are the option-group values behind `納品数照合リスト` and `棚卸数記入リスト`?")
+    assert {f["name"] for f in found} == {"納品数照合リスト", "棚卸数記入リスト"}
     assert all(f["kind"] == "offers" and f["source"] == "ScreenCatalogue" for f in found)
-    assert "ケースとバラ" in found[0]["text"] and "fraレポート" in found[0]["text"]
+    assert "ケースとバラ" in found[0]["text"] and "fra帳票" in found[0]["text"]
 
 
 def test_a_control_named_exactly_is_flagged_without_asking_about_choices() -> None:
     """The control is the subject when it is named whole; no wording is needed to know it."""
-    found = flags("Who chooses `fra分類` each evening?")
+    found = flags("Who chooses `fra区分` each evening?")
     assert len(found) == 1 and "常温品" in found[0]["text"]
 
 
 def test_naming_an_object_is_not_asking_what_it_offers() -> None:
-    assert flags("Is `出荷数確認リスト印刷画面` reachable at all?") == []
+    assert flags("Is `納品数照合リスト印刷画面` reachable at all?") == []
 
 
 def test_an_object_inside_a_longer_quoted_name_is_a_different_object() -> None:
     """The one flag that first run produced, and it was wrong: `印刷画面` is a real object, and
     it sits inside the name of a screen the question was asking about for another reason."""
-    assert flags("What values does `新規事業部受注合計表印刷画面` take?") == []
+    assert flags("What values does `特販部注文集計表印刷画面` take?") == []
 
 
 def test_a_name_too_short_to_mean_anything_is_not_matched_inside_other_names() -> None:
@@ -111,14 +111,14 @@ def test_a_question_that_quotes_nothing_is_not_checked() -> None:
 
 
 def test_only_an_open_fact_is_checked() -> None:
-    text = "Which `fra分類` is chosen?"
+    text = "Which `fra区分` is chosen?"
     assert flags(text) and not flags(text, kind="DISPOSITION") and not flags(text, closed=True)
 
 
 # --- meanings.yaml ---------------------------------------------------------------------
 
 MEANINGS = [dp.Meaning("table", "商品情報", "Product-specific logistics attributes.", "input/interviews/QA-06, 2026-08-30"),
-            dp.Meaning("column", "準備数", "Preparation quantity entered by staff.", "")]
+            dp.Meaning("column", "梱包数", "Preparation quantity entered by staff.", "")]
 
 
 def test_a_table_the_meanings_file_already_explains_is_flagged_with_its_source() -> None:
@@ -128,7 +128,7 @@ def test_a_table_the_meanings_file_already_explains_is_flagged_with_its_source()
 
 
 def test_a_meaning_with_no_source_names_the_file_instead() -> None:
-    assert flags("What is `準備数`?", MEANINGS)[0]["source"] == "meanings.yaml"
+    assert flags("What is `梱包数`?", MEANINGS)[0]["source"] == "meanings.yaml"
 
 
 def test_read_meanings_ignores_blank_entries_and_a_missing_file(tmp_path: Path) -> None:
@@ -156,12 +156,12 @@ def test_a_queue_with_nothing_found_is_the_same_as_before() -> None:
 
 def test_a_flag_reaches_the_item_the_count_and_the_written_list() -> None:
     found = {"Q117": [{"kind": "offers", "name": "x", "source": "ScreenCatalogue",
-                       "text": "`fra分類` on `画面` offers `1` = 保冷品"}]}
+                       "text": "`fra区分` on `画面` offers `1` = 保冷品"}]}
     built = queue_with(found)
     assert built["items"][0]["precheck"] == found["Q117"]
     assert built["counts"]["prechecked"] == 1
     markdown = da.render_markdown(built, parties=parties(), texts={}, source="x")
-    assert "- **Check before asking:** `fra分類` on `画面` offers `1` = 保冷品 (ScreenCatalogue)" in markdown
+    assert "- **Check before asking:** `fra区分` on `画面` offers `1` = 保冷品 (ScreenCatalogue)" in markdown
 
 
 def test_the_command_flags_a_question_from_the_catalogue_beside_the_documents(
@@ -169,7 +169,7 @@ def test_the_command_flags_a_question_from_the_catalogue_beside_the_documents(
     root = make_workspace(tmp_path)
     doc = root / "output" / "A99_Phase4_Flow_EN.md"
     doc.write_text(doc.read_text(encoding="utf-8").replace(
-        "Which action makes the PDFs?", "Which `fra分類` value applies to the PDFs?"), encoding="utf-8")
+        "Which action makes the PDFs?", "Which `fra区分` value applies to the PDFs?"), encoding="utf-8")
     (root / "output" / "A99_ScreenCatalogue.md").write_text(CATALOGUE, encoding="utf-8")
     assert run(monkeypatch, root) == 0
     assert "1 open item(s) name something the kit already holds" in capsys.readouterr().out

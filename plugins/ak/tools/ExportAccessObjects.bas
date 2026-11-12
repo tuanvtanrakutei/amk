@@ -183,7 +183,7 @@ Public Sub ExportAccessObjects(ByVal OutRoot As String, Optional ByVal CountLink
             ' The three field names beside the name, for the tables excluded by shape.
             ' An exclusion whose evidence the exclusion destroys can only be trusted:
             ' with the name alone nobody can tell エラー / フィールド / 行 from
-            ' 集計分類コード / 集計分類名 / 配送分類コード. Backlog A22.
+            ' <code> / <name> / <class code>. Backlog A22.
             excludedNames = excludedNames & "  " & td.Name
             If HasImportErrorsShape(td) Then excludedNames = excludedNames & ": " & FieldShapeText(td)
             excludedNames = excludedNames & vbCrLf
@@ -213,7 +213,7 @@ Public Sub ExportAccessObjects(ByVal OutRoot As String, Optional ByVal CountLink
     '
     ' The gate used to be "some link declares DSN=", which is the wrong question.
     ' One application had NO text links and six saved specifications, four of them called from VBA
-    ' by name - `TransferText acImportDelim, "受注データ定義", ...` and three more.
+    ' by name - `TransferText acImportDelim, "<specification name>", ...` and three more.
     ' Those four declare the layout of four inbound CSV feeds. The old gate collected
     ' them only by accident, because an ODBC link also carries DSN=; remove the
     ' accident and all six disappear. A spec named in code cannot be seen from a link
@@ -491,7 +491,7 @@ Private Function IsSystemOrJunkTable(ByVal td As Object) As Boolean
     '  - ~*     : temporary/work tables
     '  - Access auto-generated ImportErrors tables: the shape below AND the field
     '    names Access gives them. Shape alone dropped two business masters out of
-    '    one backend - 集計分類コード / 集計分類名 / 配送分類コード is Text/Text/Long
+    '    one backend - a code / name / class-code layout is Text/Text/Long
     '    too - and recorded nothing but their names, so the exclusion could only be
     '    trusted, never reviewed. Backlog A22.
     Dim n As String

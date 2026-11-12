@@ -34,7 +34,7 @@ Option Explicit
 ' would have removed three tables carrying 16, 43 and 68 fields.
 '
 ' A source table that genuinely ends in digits is also not a duplicate. One project had one,
-' 商品情報20121115, named for a date the way its five local 受YYYYMMDD tables are. A
+' 商品情報20190402, named for a date the way its five local 受YYYYMMDD tables are. A
 ' rule that looked at the suffix instead of at both names would have deleted it.
 '
 ' -----------------------------------------------------------------------------------
@@ -278,7 +278,7 @@ End Function
 
 Private Function NameAppearsIn(ByVal text As String, ByVal linkName As String) As Boolean
     ' A name followed by another digit is a different, longer name: 商品情報2 must not
-    ' match inside 商品情報20121115.
+    ' match inside 商品情報20190402.
     Dim position As Long
     Dim after As String
 

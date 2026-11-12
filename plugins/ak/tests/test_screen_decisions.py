@@ -25,8 +25,8 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parents[1]
 SCRIPT = PACKAGE / "modernize" / "scripts" / "screen_decisions.py"
 
-SCREEN = "受注データ取込画面"
-OTHER = "出荷数確認リスト印刷画面"
+SCREEN = "注文ファイル読込画面"
+OTHER = "入庫検品リスト印刷画面"
 
 
 def block(identifier: str | None = None, title: str = "", obj: str | None = None) -> dict:
@@ -114,9 +114,9 @@ def test_an_item_that_names_another_screen_is_not_listed(tmp_path: Path) -> None
 def test_a_name_that_differs_by_a_character_is_a_different_screen(tmp_path: Path) -> None:
     """No fuzzy matching (LEGACY_EVIDENCE.md 6.3): a near miss is a finding to raise, not a match."""
     out = write(tmp_path, queue(item("Q5", [block("F-002", SCREEN)])))
-    code, data = report(out, "受注データ取込画面 ")      # a trailing space is not a difference
+    code, data = report(out, "注文ファイル読込画面 ")      # a trailing space is not a difference
     assert code == 1
-    code, data = report(out, "受注データ取込")
+    code, data = report(out, "注文ファイル読込")
     assert code == 0 and data["screen_ids"] == [] and data["blocking_directly"] == []
 
 
@@ -176,9 +176,9 @@ def test_a_risks_default_is_its_own_mitigation(tmp_path: Path) -> None:
 
 
 def test_a_flag_the_extraction_raised_travels_with_the_item(tmp_path: Path) -> None:
-    flagged = item("Q9", [F_SCREEN], precheck=[{"kind": "offers", "text": "`fra分類` offers `1` = 保冷品"}])
+    flagged = item("Q9", [F_SCREEN], precheck=[{"kind": "offers", "text": "`fra区分` offers `1` = 保冷品"}])
     _, data = report(write(tmp_path, queue(flagged)))
-    assert data["blocking_directly"][0]["precheck"][0]["text"].startswith("`fra分類`")
+    assert data["blocking_directly"][0]["precheck"][0]["text"].startswith("`fra区分`")
 
 
 def test_an_item_settled_by_policy_is_listed_apart_and_never_blocks(tmp_path: Path) -> None:

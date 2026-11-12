@@ -11,10 +11,10 @@ scratchpad. This is the one remaining gap. Close it: run the five-phase investig
 real on a tiny synthetic app, then bootstrap a modernize project from its real output, and
 report exactly what broke, if anything.
 
-Repo root: `D:\Anrakutei\access-modernization-kit`. Do all work inside a scratch directory
+Repo root: `<repository root>`. Do all work inside a scratch directory
 outside this repo — your session's own scratchpad/temp directory, or any throwaway folder
 outside the repo tree — so nothing gets committed by accident. Only commit fixes to files
-under `D:\Anrakutei\access-modernization-kit` itself if you find and fix a real bug — not
+under `<repository root>` itself if you find and fix a real bug — not
 the smoke-test scratch data.
 
 Keep it light: the existing fixture below has exactly two tiny source files. Do not invent
@@ -51,18 +51,18 @@ and `.investigationignore`. **Do not run `ak.py init` against it** — even
 instead." Start with `preflight`:
 
 ```bash
-python D:/Anrakutei/access-modernization-kit/plugins/ak/scripts/ak.py preflight \
+python <repository root>/plugins/ak/scripts/ak.py preflight \
   --app-root <scratch>/DEMO \
   --runtime generic
 
-python D:/Anrakutei/access-modernization-kit/plugins/ak/scripts/ak.py acquire plan \
+python <repository root>/plugins/ak/scripts/ak.py acquire plan \
   --manifest <scratch>/DEMO/manifest.yaml
 
-python D:/Anrakutei/access-modernization-kit/plugins/ak/scripts/ak.py acquire run \
+python <repository root>/plugins/ak/scripts/ak.py acquire run \
   --manifest <scratch>/DEMO/manifest.yaml \
   --output-root <scratch>/DEMO/acquired
 
-python D:/Anrakutei/access-modernization-kit/plugins/ak/scripts/ak.py bundle validate \
+python <repository root>/plugins/ak/scripts/ak.py bundle validate \
   --bundle-dir <bundle-dir-from-acquire>
 ```
 
@@ -142,7 +142,7 @@ Write a plain summary: what ran, what the real Phase 2 inventory row looked like
 `Screens_Registry.md` ended up containing, which of the 5 checks above passed as-is.
 
 If you find a real bug in `plugins/ak/modernize/scripts/scan_phase2_inventory.py`, the
-`bootstrap-project` SKILL.md, or elsewhere under `D:\Anrakutei\access-modernization-kit`:
+`bootstrap-project` SKILL.md, or elsewhere under `<repository root>`:
 fix it there (not in the scratch copy), then before committing:
 
 ```bash

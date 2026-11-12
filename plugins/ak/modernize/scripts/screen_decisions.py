@@ -19,7 +19,7 @@ An item names a screen three ways, and all are exact:
                   is the screen's name.
   by a workflow   its `blocks` lists a `WF-` that `TraceabilityMatrix.csv` says passes
                   through the screen: its `screen` cell is the name, or carries the
-                  screen's `F-` identifier (`F-001 受注データ取込画面`, `F-002, F-003`).
+                  screen's `F-` identifier (`F-001 注文ファイル読込画面`, `F-002, F-003`).
   by its data     its `blocks` lists `object:<table>` and a matrix row of the screen names
                   that table in its `data_target` cell, one of the `;`-separated entries.
                   A question about a column the screen's import writes reached no screen

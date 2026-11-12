@@ -26,10 +26,10 @@ import bundle_assembly  # noqa: E402
 import feed_samples  # noqa: E402
 import link_targets  # noqa: E402
 
-ODBC = ("ODBC;DSN=SALESIIS_Target;UID=<REDACTED>;APP=Microsoft (R) Access;"
-        "WSID=SYSTEM01;DATABASE=SalesTarget;Trusted_Connection=Yes")
-JET = r";DATABASE=L:\app\業務システム2003data2003.mdb"
-DEAD = r";DATABASE=L:\新業務システム\常温\業務システムdata.mdb"
+ODBC = ("ODBC;DSN=ORDERSDW_Target;UID=<REDACTED>;APP=Microsoft (R) Access;"
+        "WSID=WS01;DATABASE=OrdersWarehouse;Trusted_Connection=Yes")
+JET = r";DATABASE=C:\example\app\appdata2003.mdb"
+DEAD = r";DATABASE=C:\example\old\appdata.mdb"
 
 
 def flat(name, source, connect, read_error=""):
@@ -51,20 +51,20 @@ def component(name, source, connect, read_error=""):
 def test_access_numbers_the_link_not_the_source():
     assert link_targets.is_autonumbered_duplicate("商品情報3", "商品情報")
     assert link_targets.is_autonumbered_duplicate("その他データ6", "その他データ")
-    assert link_targets.is_autonumbered_duplicate("受注情報累積10", "受注情報累積")
+    assert link_targets.is_autonumbered_duplicate("納品情報蓄積10", "納品情報蓄積")
 
 
 def test_an_odbc_link_is_not_an_autonumbered_duplicate():
     """SQL Server answers `dbo.X` for a link named `X`, so `name != source` fires."""
-    for name in ("仕入商品マスタ", "受注年月商品", "食材入荷予定データ"):
+    for name in ("取引先マスタ", "納品年月商品", "部材入庫予定データ"):
         assert name != f"dbo.{name}"
         assert not link_targets.is_autonumbered_duplicate(name, f"dbo.{name}")
 
 
 def test_a_source_table_that_carries_digits_is_not_a_duplicate():
-    """`商品情報20121115` is a real table named for a date, not `商品情報` linked again."""
-    assert not link_targets.is_autonumbered_duplicate("商品情報20121115", "商品情報20121115")
-    assert not link_targets.is_autonumbered_duplicate("受20130824", "受20130824")
+    """`商品情報20190402` is a real table named for a date, not `商品情報` linked again."""
+    assert not link_targets.is_autonumbered_duplicate("商品情報20190402", "商品情報20190402")
+    assert not link_targets.is_autonumbered_duplicate("受20180716", "受20180716")
 
 
 def test_a_link_with_no_source_name_is_not_a_duplicate():
@@ -72,8 +72,8 @@ def test_a_link_with_no_source_name_is_not_a_duplicate():
 
 
 def test_a_prefix_followed_by_anything_but_digits_is_not_a_duplicate():
-    assert not link_targets.is_autonumbered_duplicate("商品情報aa", "商品情報")
-    assert not link_targets.is_autonumbered_duplicate("商品情報old", "商品情報")
+    assert not link_targets.is_autonumbered_duplicate("商品情報zz", "商品情報")
+    assert not link_targets.is_autonumbered_duplicate("商品情報tmp", "商品情報")
 
 
 # ------------------------------------------------------- A39, objects to tables
@@ -81,14 +81,14 @@ def test_a_prefix_followed_by_anything_but_digits_is_not_a_duplicate():
 def test_an_application_is_counted_in_tables_and_not_in_link_objects():
     rows = [flat(f"商品情報{n}" if n else "商品情報", "商品情報", DEAD if n else JET)
             for n in range(0, 8)]
-    rows += [flat("商品マスタ", "商品マスタ", JET), flat("仕入商品マスタ", "dbo.仕入商品マスタ", ODBC)]
-    rows += [flat("発注点設定", "", "")]
+    rows += [flat("商品マスタ", "商品マスタ", JET), flat("取引先マスタ", "dbo.取引先マスタ", ODBC)]
+    rows += [flat("補充点設定", "", "")]
     summary, = link_targets.summarise(rows)
     assert summary["table_objects"] == 11
     assert summary["local_tables"] == 1
     assert summary["link_objects"] == 10
     assert summary["autonumbered_duplicate_links"] == 7
-    # 商品情報, 商品マスタ, dbo.仕入商品マスタ - and the local table on top.
+    # 商品情報, 商品マスタ, dbo.取引先マスタ - and the local table on top.
     assert summary["distinct_source_table_names"] == 3
     assert summary["tables_if_targets_are_copies"] == 4
 
@@ -145,24 +145,24 @@ def test_a_specification_reported_by_both_routes_is_one_specification():
 # ------------------------------------------------------------------------- A41
 
 def test_connections_are_derived_where_nothing_ever_wrote_them():
-    rows = [flat("仕入商品マスタ", "dbo.仕入商品マスタ", ODBC),
-            flat("食材入荷予定データ", "dbo.食材入荷予定データ", ODBC),
+    rows = [flat("取引先マスタ", "dbo.取引先マスタ", ODBC),
+            flat("部材入庫予定データ", "dbo.部材入庫予定データ", ODBC),
             flat("商品マスタ", "商品マスタ", JET),
             flat("商品マスタ1", "商品マスタ", DEAD, read_error="For loop not initialized")]
     connections = link_targets.connections(rows)
     assert len(connections) == 3
     odbc, = [c for c in connections if c["kind"] == "odbc"]
-    assert odbc["dsn"] == "SALESIIS_Target"
-    assert odbc["database"] == "SalesTarget"
+    assert odbc["dsn"] == "ORDERSDW_Target"
+    assert odbc["database"] == "OrdersWarehouse"
     assert odbc["link_count"] == 2
-    assert sorted(odbc["source_tables"]) == ["dbo.仕入商品マスタ", "dbo.食材入荷予定データ"]
+    assert sorted(odbc["source_tables"]) == ["dbo.取引先マスタ", "dbo.部材入庫予定データ"]
     dead, = [c for c in connections if c["unreadable_link_count"]]
     assert dead["link_count"] == dead["unreadable_link_count"] == 1
     assert dead["autonumbered_duplicate_link_count"] == 1
 
 
 def test_a_local_table_names_no_connection():
-    assert link_targets.connections([flat("発注点設定", "", "")]) == []
+    assert link_targets.connections([flat("補充点設定", "", "")]) == []
 
 
 def test_connections_are_ordered_so_an_unchanged_source_gives_an_unchanged_bundle():
@@ -191,22 +191,22 @@ def test_the_assembly_identity_covers_the_module_that_derives_them():
 
 def test_an_odbc_data_source_is_not_an_import_specification():
     assert feed_samples.specification_name(ODBC) == ""
-    assert feed_samples.feeds([flat("仕入商品マスタ", "dbo.仕入商品マスタ", ODBC)]) == []
+    assert feed_samples.feeds([flat("取引先マスタ", "dbo.取引先マスタ", ODBC)]) == []
 
 
 def test_a_text_link_still_names_its_specification():
-    connect = (r"Text;DSN=DPSHOHIN ﾘﾝｸの定義;FMT=Delimited;HDR=NO;IMEX=2;"
+    connect = (r"Text;DSN=ITEMFEED ﾘﾝｸの定義;FMT=Delimited;HDR=NO;IMEX=2;"
                r"CharacterSet=932;DATABASE=C:\feeds")
-    assert feed_samples.specification_name(connect) == "DPSHOHIN ﾘﾝｸの定義"
-    feed, = feed_samples.feeds([flat("元商品マスタ", "Dpshohin.csv", connect)])
-    assert feed.spec_name == "DPSHOHIN ﾘﾝｸの定義"
+    assert feed_samples.specification_name(connect) == "ITEMFEED ﾘﾝｸの定義"
+    feed, = feed_samples.feeds([flat("元商品マスタ", "Itemfeed.csv", connect)])
+    assert feed.spec_name == "ITEMFEED ﾘﾝｸの定義"
 
 
 # --------------------------------------------------------------------- parsing
 
 @pytest.mark.parametrize("connect,kind,database", [
-    (JET, "file", r"L:\app\業務システム2003data2003.mdb"),
-    (ODBC, "odbc", "SalesTarget"),
+    (JET, "file", r"C:\example\app\appdata2003.mdb"),
+    (ODBC, "odbc", "OrdersWarehouse"),
     (r"Text;DSN=spec;DATABASE=C:\feeds", "file", r"C:\feeds"),
     ("", "local", ""),
     ("something unparseable", "other", ""),
@@ -218,13 +218,13 @@ def test_a_connect_string_is_read_by_its_driver(connect, kind, database):
 
 
 def test_the_same_file_by_two_letter_cases_is_one_target():
-    lower = link_targets.parse_connect(r";DATABASE=L:\app\X.mdb")["target"]
-    upper = link_targets.parse_connect(r";DATABASE=l:\APP\x.MDB")["target"]
+    lower = link_targets.parse_connect(r";DATABASE=C:\example\app\X.mdb")["target"]
+    upper = link_targets.parse_connect(r";DATABASE=c:\EXAMPLE\APP\x.MDB")["target"]
     assert lower == upper
 
 
 def test_a_unc_path_and_a_mapped_drive_stay_two_targets():
     """The kit reports them separately; resolving them is a question about the estate."""
-    unc = link_targets.parse_connect(r";DATABASE=\\server\share\常温\x.mdb")["target"]
-    drive = link_targets.parse_connect(r";DATABASE=L:\常温\x.mdb")["target"]
+    unc = link_targets.parse_connect(r";DATABASE=\\fileserver\share\frozen\x.mdb")["target"]
+    drive = link_targets.parse_connect(r";DATABASE=C:\example\frozen\x.mdb")["target"]
     assert unc != drive

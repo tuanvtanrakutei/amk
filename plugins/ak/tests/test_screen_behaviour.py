@@ -25,8 +25,8 @@ TABLES = {"受注情報", "商品マスタ", "在庫データ"}
 
 
 def test_a_literal_open_is_an_edge() -> None:
-    text = 'DoCmd.OpenForm "受注登録"\nDoCmd.OpenReport "在庫表", acViewPreview\n'
-    assert behaviour.opens(text) == [("form", "受注登録"), ("report", "在庫表")]
+    text = 'DoCmd.OpenForm "注文登録"\nDoCmd.OpenReport "在庫表", acViewPreview\n'
+    assert behaviour.opens(text) == [("form", "注文登録"), ("report", "在庫表")]
 
 
 def test_a_commented_out_call_is_not_an_edge() -> None:
@@ -39,11 +39,11 @@ def test_a_built_name_is_reported_as_the_expression() -> None:
     were in daily use. The set of names the call can produce depends on a control's value,
     so the expression is the honest answer and enumerating it is a question for an
     operator."""
-    text = 'DoCmd.OpenReport "出荷数確認リスト" & Me.fraレポート, Me.印刷区分.value\n'
+    text = 'DoCmd.OpenReport "入庫検品リスト" & Me.fraタイプ, Me.出力区分.value\n'
     assert behaviour.opens(text) == [], "no literal name to find"
     kind, expression = behaviour.built_opens(text)[0]
     assert kind == "report"
-    assert expression.startswith('"出荷数確認リスト" & Me.fra')
+    assert expression.startswith('"入庫検品リスト" & Me.fra')
 
 
 def test_only_targets_the_bundle_knows_are_counted() -> None:
@@ -65,10 +65,10 @@ def test_every_verb_is_recognised() -> None:
 
 
 def test_hidden_is_read_from_the_definition_not_guessed() -> None:
-    controls = [{"name": "発注点更新ボタン", "visible": False},
-                {"name": "終了ボタン", "visible": True},
+    controls = [{"name": "補充点変更ボタン", "visible": False},
+                {"name": "閉じるボタン", "visible": True},
                 {"name": "no_flag"}]
-    assert behaviour.hidden_controls(controls) == ["発注点更新ボタン"]
+    assert behaviour.hidden_controls(controls) == ["補充点変更ボタン"]
 
 
 def test_the_control_inventory_reaches_the_bundle() -> None:
@@ -84,10 +84,10 @@ CAPTION_FORM = (
     'Version =20\n'
     'Begin Form\n'
     '    RecordSelectors = NotDefault\n'
-    '    Caption ="受注登録"\n'
+    '    Caption ="注文登録"\n'
     '    Begin Section\n'
     '        Begin CommandButton\n'
-    '            Name ="商品情報設定ボタン"\n'
+    '            Name ="品目設定ボタン"\n'
     '            Caption ="押さないで"\n'
     '        End\n'
     '    End\n'
@@ -95,16 +95,16 @@ CAPTION_FORM = (
 
 
 def test_caption_is_the_forms_own_not_a_controls() -> None:
-    """The defect this exists for: a phase published a screen called `受注登録`, which is
+    """The defect this exists for: a phase published a screen called `注文登録`, which is
     the caption on `受注入力画面` and the label on the switchboard button that opens
     it. Reading the first `Caption =` at any depth would have found a button's."""
-    assert behaviour.caption(CAPTION_FORM) == "受注登録"
+    assert behaviour.caption(CAPTION_FORM) == "注文登録"
 
 
 def test_an_object_declaring_no_caption_returns_empty() -> None:
     """Access falls back to the object name at run time. Returning the name here would
     publish a guess about a runtime nobody observed as though it were read from the
-    definition - `入荷実績入力` declares none."""
+    definition - `納入記録入力` declares none."""
     assert behaviour.caption('Begin Form\n    RecordSelectors = NotDefault\nEnd\n') == ""
     assert behaviour.caption("") == ""
     assert behaviour.caption(None) == ""
@@ -113,7 +113,7 @@ def test_an_object_declaring_no_caption_returns_empty() -> None:
 # --- option groups: the enumeration that closed a question ------------------
 #
 # Phase 2 asked warehouse operations `What are the option-group values behind
-# 出荷数確認リスト?` and routed it to a person, while `fraレポート` sat in the bundle
+# 入庫検品リスト?` and routed it to a person, while `fraタイプ` sat in the bundle
 # declaring both of them. A question spends the one kind of evidence this kit cannot
 # generate, so the enumeration has to come first.
 

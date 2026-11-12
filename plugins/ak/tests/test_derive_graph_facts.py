@@ -35,16 +35,16 @@ def _bundle(root: Path, forms: list[dict], queries: list[dict] | None = None) ->
 def test_inline_text_is_read(tmp_path: Path) -> None:
     """The imported route stores the whole definition inline, hash-verified."""
     bundle = _bundle(tmp_path, [{
-        "kind": "form", "object_name": "メインメニュー",
-        "logical_id": "FRONTEND:form:forms/メインメニュー.txt",
+        "kind": "form", "object_name": "ホームパネル",
+        "logical_id": "FRONTEND:form:forms/ホームパネル.txt",
         "text": "Private Sub 取り込み_Click()\n    DoCmd.OpenForm \"取込\"\nEnd Sub\n",
     }])
     found = deriver.bundle_texts(bundle)
-    assert ("FRONTEND", "form", "メインメニュー") in found
-    text, member, row = found[("FRONTEND", "form", "メインメニュー")]
+    assert ("FRONTEND", "form", "ホームパネル") in found
+    text, member, row = found[("FRONTEND", "form", "ホームパネル")]
     assert "取り込み_Click" in text
     # Cited as the inventory plus the object name, because that is where the text is.
-    assert member.name == "inventory.json" and row == "メインメニュー"
+    assert member.name == "inventory.json" and row == "ホームパネル"
 
 
 def test_the_database_comes_from_the_logical_id_when_absent(tmp_path: Path) -> None:
@@ -104,16 +104,16 @@ def _workspace(tmp_path: Path, staging_text: str, bundle_text: str) -> Path:
     (bundle / "bundle.json").write_text("{}", encoding="utf-8")
     (bundle / "ui" / "forms").mkdir(parents=True)
     (bundle / "ui" / "forms" / "inventory.json").write_text(
-        json.dumps([{"kind": "form", "object_name": "メインメニュー",
-                     "logical_id": "FRONTEND:form:forms/メインメニュー.txt",
+        json.dumps([{"kind": "form", "object_name": "ホームパネル",
+                     "logical_id": "FRONTEND:form:forms/ホームパネル.txt",
                      "text": bundle_text}], ensure_ascii=False), encoding="utf-8")
 
     session = ak / "staging" / "FRONTEND" / "old-session"
     (session / "forms").mkdir(parents=True)
-    (session / "forms" / "メインメニュー.txt").write_text(staging_text, encoding="utf-8")
+    (session / "forms" / "ホームパネル.txt").write_text(staging_text, encoding="utf-8")
     (session / "access-extraction.json").write_text(json.dumps({
-        "components": [{"kind": "form", "name": "メインメニュー",
-                        "source_paths": ["forms/メインメニュー.txt"]}]
+        "components": [{"kind": "form", "name": "ホームパネル",
+                        "source_paths": ["forms/ホームパネル.txt"]}]
     }, ensure_ascii=False), encoding="utf-8")
     return root
 
@@ -144,7 +144,7 @@ def test_bundle_text_wins_over_stale_staging(tmp_path: Path) -> None:
     derived = _derive(root)
     labels = {node["id"]: node["label"] for node in derived["nodes"]}
     edges = [(labels[e["source"]], labels[e["target"]]) for e in derived["edges"]]
-    assert ("メインメニュー", "受注データ") in edges, (
+    assert ("ホームパネル", "受注データ") in edges, (
         "the bundle's text names the table; staging's does not")
 
 
@@ -158,7 +158,7 @@ def test_staging_is_still_read_when_the_bundle_carries_nothing(tmp_path: Path) -
     derived = _derive(root)
     labels = {node["id"]: node["label"] for node in derived["nodes"]}
     edges = [(labels[e["source"]], labels[e["target"]]) for e in derived["edges"]]
-    assert ("メインメニュー", "受注データ") in edges
+    assert ("ホームパネル", "受注データ") in edges
 
 
 def test_a_record_source_wrapped_onto_continuation_lines_is_read_whole() -> None:
@@ -220,7 +220,7 @@ def test_a_form_named_like_a_table_is_referenced_only_where_it_is_opened(tmp_pat
     edges = [(kinds[e["source"]][1], kinds[e["target"]], e["source_location"])
              for e in derived["edges"]]
     to_form = [e for e in edges if e[1] == ("form", "受注データ")]
-    assert to_form == [("メインメニュー", ("form", "受注データ"), "line 5")]
+    assert to_form == [("ホームパネル", ("form", "受注データ"), "line 5")]
 
 
 # --- A105: a reference is a whole name on a line that runs ------------------

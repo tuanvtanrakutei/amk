@@ -11,12 +11,12 @@ all four of its Text/Text/Long tables:
 
     Sheet1$_インポート エラー      エラー(Text) / フィールド(Text) / 行(Long)
     商品情報_エクスポート エラー   エラー(Text) / フィールド(Text) / 行(Long)
-    集計分類マスタ                集計分類コード(Text) / 集計分類名(Text) / 配送分類コード(Long)
-    雑貨Ⅱ集計分類マスタ           集計分類コード(Text) / 集計分類名(Text) / 配送分類コード(Long)
+    括り区分マスタ                括り区分コード(Text) / 括り区分名(Text) / 配送分類コード(Long)
+    雑貨Ⅱ括り区分マスタ           括り区分コード(Text) / 括り区分名(Text) / 配送分類コード(Long)
 
 The last two are business masters, referenced dozens of times across the corpus, and
 both routes dropped them recording nothing but their names - so nobody could tell
-`エラー / フィールド / 行` from `集計分類コード / 集計分類名 / 配送分類コード`, and the
+`エラー / フィールド / 行` from `括り区分コード / 括り区分名 / 配送分類コード`, and the
 exclusion could only be trusted. Backlog A22.
 
 The field names are Access's own and a person never types them, which is what makes
@@ -51,7 +51,7 @@ TEXT, LONG = 10, 4
 JA_ERRORS = ("エラー", "フィールド", "行")
 EN_ERRORS = ("Error", "Field", "Row")
 HALF_WIDTH_ERRORS = ("ｴﾗｰ", "ﾌｨｰﾙﾄﾞ", "行")
-MASTER = ("集計分類コード", "集計分類名", "配送分類コード")
+MASTER = ("括り区分コード", "括り区分名", "配送分類コード")
 
 HARNESS = """
 $ErrorActionPreference = 'Stop'
@@ -128,7 +128,7 @@ def test_the_four_shapes_that_motivated_the_rule() -> None:
     assert answers["ja_errors"]["naming"], "Access's Japanese errors table"
     assert answers["en_errors"]["naming"], "Access's English errors table"
     assert not answers["master"]["naming"], (
-        "集計分類マスタ is a business master referenced throughout; excluding it is the "
+        "括り区分マスタ is a business master referenced throughout; excluding it is the "
         "defect A22 records")
 
 
