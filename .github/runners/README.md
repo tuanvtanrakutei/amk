@@ -1,0 +1,67 @@
+# Self-hosted runners
+
+Audience: person
+
+CI (`.github/workflows/validate.yml`) runs on two runners the maintainer hosts: a Linux runner in a container
+and a Windows runner on the same machine. A private repository pays for every minute on GitHub's own
+runners; a self-hosted runner costs nothing. Jobs wait in the queue while the machine or Docker is off, and
+start once it is back.
+
+> **Before this repository goes public, remove these runners and switch the workflow's labels back to
+> `ubuntu-latest` and `windows-latest`.** On a public repository anyone can open a pull request, and a
+> self-hosted runner would run that pull request's code on this machine. GitHub's runners are free for
+> public repositories.
+
+Registering a runner needs a one-time token. Only someone who can open the repository's settings can take
+one: **Settings > Actions > Runners > New self-hosted runner**. The page shows the token inside the commands it
+lists; it expires after an hour. Nothing in this folder holds a token.
+
+## Linux runner (Docker)
+
+Docker must be running. From the repository root, with a token from the page above (choose Linux there only to
+read the token; the commands it shows are not needed):
+
+```bash
+RUNNER_TOKEN=<token> docker compose -f .github/runners/docker-compose.yml up -d
+docker compose -f .github/runners/docker-compose.yml logs -f linux
+```
+
+The log ends with `Listening for Jobs` when the runner is ready. It registers once: its home is the named
+volume `amk-runner_home`, so later starts (`docker compose ... up -d`, or Docker starting again after a reboot,
+since it restarts unless stopped) need no token.
+
+- Stop: `docker compose -f .github/runners/docker-compose.yml stop`
+- Remove for good: `docker compose -f .github/runners/docker-compose.yml down -v`, then delete the runner on the
+  Runners page.
+
+It uses the official image `ghcr.io/actions/actions-runner` (Ubuntu 24.04, with git and Python); the runner
+updates itself inside the volume.
+
+## Windows runner
+
+On the Runners page choose **Windows** and run the commands it shows in PowerShell, in a folder outside any
+repository (for example `C:\actions-runner`). When `config.cmd` asks:
+
+- runner group, name, labels and work folder: press Enter for the defaults (the default labels
+  `self-hosted`, `Windows`, `X64` are what the workflow asks for);
+- **run as a service: answer Y**, so it starts with Windows and needs nobody logged in.
+
+The Windows job parses `extract_access.ps1` with Windows PowerShell 5.1 and, when a pull request touches the
+Access automation, the workflow or the requirements, runs the tests. It does not run Access itself.
+
+- Remove: in the runner folder, `./config.cmd remove --token <token from the Runners page>`.
+
+## What the workflow expects
+
+| Job | Labels | Runs |
+| :--- | :--- | :--- |
+| `scope` | `self-hosted`, `linux` | decides from the changed files how much a pull request runs |
+| `validate (linux, 3.11)` | `self-hosted`, `linux` | compile, structure, stage cards, tests |
+| `validate (windows, 3.11)` | `self-hosted`, `windows` | the same, tests only when needed, and the PowerShell parse |
+| `validate (macos, 3.11)` | GitHub's `macos-latest` | only when the workflow is started by hand with `macos` ticked (billed while private) |
+
+`actions/setup-python` installs Python 3.11 into the runner's tool cache on the first run, so the first job on
+each runner takes a few minutes longer.
+
+The tests use every core (`pytest -n auto`); a run on the machine you work on competes with your work for
+the few minutes it takes.

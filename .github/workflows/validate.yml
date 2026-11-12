@@ -5,72 +5,78 @@ on:
     branches: ["main"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: "Also run on a GitHub-hosted macOS runner (billed while the repository is private)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   pull-requests: read
 
-# A newer push to the same branch makes the older run pointless; stop it to save runner minutes.
+# A newer push to the same branch makes the older run pointless; stop it to save runner time.
 concurrency:
   group: validate-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The jobs run on self-hosted runners (.github/runners/README.md): a private repository pays for every
+# minute on GitHub's runners, and one Windows machine and one Linux container are enough for this suite.
+# A self-hosted runner must not serve this repository once it is public: anyone's pull request could then
+# run code on that machine. Switch the labels back to GitHub's runners (`ubuntu-latest`, `windows-latest`)
+# before the repository goes public.
 jobs:
   # What a pull request changed decides how much of the suite it runs. A push to main and a run
   # started by hand always run everything, so a change that took a short path is still tested
   # whole once it lands.
   scope:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux]
     outputs:
       tests: ${{ steps.decide.outputs.tests }}
       windows: ${{ steps.decide.outputs.windows }}
     steps:
       - name: Decide what this change needs
         id: decide
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          tests=true
-          windows=true
-          if [ "$EVENT" = "pull_request" ]; then
-            files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename')
-            if [ -n "$files" ]; then
-              tests=false
-              windows=false
-              while IFS= read -r file; do
-                # Documents no test and no script reads. Anything else runs the tests.
-                case "$file" in
-                  docs/*|README.md|CONTRIBUTING.md|CODE_OF_CONDUCT.md|SECURITY.md|THIRD_PARTY_NOTICES.md) ;;
-                  plugins/ak/BACKLOG.md|plugins/ak/BACKLOG-ARCHIVE.md|plugins/ak/AUDIT-PLAN.md|plugins/ak/modernize/BACKLOG.md) ;;
-                  *) tests=true ;;
-                esac
-                # What only Windows runs or reads differently: the Access automation, and how CI itself is set up.
-                case "$file" in
-                  *.ps1|*.psm1|*.bas) windows=true ;;
-                  plugins/ak/scripts/*access*|plugins/ak/scripts/capture_*) windows=true ;;
-                  plugins/ak/adapters/managed_access/*|plugins/ak/adapters/msaccess_vcs/*) windows=true ;;
-                  .github/*|plugins/ak/requirements*.txt|.gitattributes) windows=true ;;
-                esac
-              done <<< "$files"
-            fi
-          fi
-          echo "tests=$tests" >> "$GITHUB_OUTPUT"
-          echo "windows=$windows" >> "$GITHUB_OUTPUT"
-          echo "tests=$tests windows=$windows"
+        uses: actions/github-script@v9
+        with:
+          script: |
+            let tests = true
+            let windows = true
+            if (context.eventName === 'pull_request') {
+              const files = (await github.paginate(github.rest.pulls.listFiles, {
+                owner: context.repo.owner, repo: context.repo.repo,
+                pull_number: context.payload.pull_request.number, per_page: 100,
+              })).map(f => f.filename)
+              if (files.length) {
+                // Documents no test and no script reads. Anything else runs the tests.
+                const docsOnly = f => f.startsWith('docs/') ||
+                  ['README.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'SECURITY.md', 'THIRD_PARTY_NOTICES.md',
+                   'plugins/ak/BACKLOG.md', 'plugins/ak/BACKLOG-ARCHIVE.md', 'plugins/ak/AUDIT-PLAN.md',
+                   'plugins/ak/modernize/BACKLOG.md'].includes(f)
+                // What only Windows runs or reads differently: the Access automation, and how CI itself is set up.
+                const windowsPath = f => /\.(ps1|psm1|bas)$/.test(f) ||
+                  /^plugins\/ak\/scripts\/(.*access.*|capture_.*)$/.test(f) ||
+                  f.startsWith('plugins/ak/adapters/managed_access/') || f.startsWith('plugins/ak/adapters/msaccess_vcs/') ||
+                  f.startsWith('.github/') || /^plugins\/ak\/requirements.*\.txt$/.test(f) || f === '.gitattributes'
+                tests = files.some(f => !docsOnly(f))
+                windows = files.some(windowsPath)
+              }
+            }
+            core.setOutput('tests', String(tests))
+            core.setOutput('windows', String(windows))
+            core.info(`tests=${tests} windows=${windows}`)
 
   validate:
     needs: scope
     strategy:
       fail-fast: false
       matrix:
-        # macOS minutes cost ten times a Linux minute, so a pull request runs on Linux and Windows
-        # and macOS runs when main moves or when someone starts the workflow by hand (workflow_dispatch).
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
+        # macOS has no self-hosted runner: it runs on GitHub's runner only when someone starts the workflow
+        # by hand and ticks `macos`.
+        runner: ${{ fromJSON(inputs.macos && '[{"name":"linux","labels":["self-hosted","linux"]},{"name":"windows","labels":["self-hosted","windows"]},{"name":"macos","labels":["macos-latest"]}]' || '[{"name":"linux","labels":["self-hosted","linux"]},{"name":"windows","labels":["self-hosted","windows"]}]') }}
         python-version: ["3.11"]
-    runs-on: ${{ matrix.os }}
+    name: validate (${{ matrix.runner.name }}, ${{ matrix.python-version }})
+    runs-on: ${{ matrix.runner.labels }}
 
     steps:
       - name: Check out repository
@@ -96,15 +102,15 @@ jobs:
         run: python plugins/ak/modernize/scripts/build_stage_cards.py --check
 
       # Skipped for a pull request that changes only documents no test reads, and on Windows for a
-      # pull request that touches nothing Windows runs differently. The job still reports, so a
-      # required check by this name is satisfied.
+      # pull request that touches nothing Windows runs differently. The job still reports.
       - name: Run synthetic tests
         if: needs.scope.outputs.tests == 'true' && (runner.os != 'Windows' || needs.scope.outputs.windows == 'true')
         run: python -m pytest -q -n auto
 
+      # Windows PowerShell 5.1, which every Windows machine has and which Access automation runs under.
       - name: Parse Access PowerShell adapter
         if: runner.os == 'Windows'
-        shell: pwsh
+        shell: powershell
         run: |
           $tokens = $null
           $errors = $null
