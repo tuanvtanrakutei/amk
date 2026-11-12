@@ -9,8 +9,8 @@ contains, which is where a sender that has quietly added a column shows up" - an
 nothing built it. `input/samples/` was inventoried and hashed; no reader in the kit
 opened a sample's bytes. Backlog A23.
 
-Run by hand once, it found something on the first application it saw: `Dpshohin.csv`
-carries 29 fields where `DPSHOHIN ﾘﾝｸの定義` declares 28.
+Run by hand once, it found something on the first application it saw: `Itemfeed.csv`
+carries 29 fields where `ITEMFEED ﾘﾝｸの定義` declares 28.
 
 **Column order comes from `Start`, and the files prove it.** `MSysIMEXColumns` rows
 come back in no useful order - one application's first row was column 20 of 26 - so the positions
@@ -23,7 +23,7 @@ the sender's own statement of layout, and it can be read against the receiver's.
 **Three reports, and why the third one exists.**
 
   *Fields.* The count the specification declares against the count the file carries.
-  This caught `Dpshohin.csv`. It would not catch a sender that renamed a column
+  This caught `Itemfeed.csv`. It would not catch a sender that renamed a column
   without changing the count.
 
   *Header.* Where the file carries a header, whether those names are the declared ones,
@@ -60,7 +60,7 @@ fail, which is why every line of the report names the codec it read the file wit
 **What this does not answer.** Not whether the import works. One product feed
 disagrees three ways - 29 fields in the file, 28 in the specification, 30 columns in
 the destination table - and the third number is out of reach from here:
-`メインメニュー.取り込み_Click` builds the statement as
+the import button's click handler builds the statement as
 `"INSERT INTO " & マスタ名 & " SELECT * FROM 元" & マスタ名`, so the destination never
 appears as a literal and no reader can resolve it. Nor does it answer encoding.
 `MSysIMEXSpecs.FileType` was 0 for all eight specifications of one application, so that corpus
@@ -318,10 +318,10 @@ def specification_name(connect: str) -> str:
 
     A42. An ODBC connect string also carries `DSN=`, and there it is an ODBC data
     source, not an Access import/export specification. Reading it as one made one project's
-    three SQL Server links its only three "file feeds" - `dbo.仕入商品マスタ` reported as
+    three SQL Server links its only three "file feeds" - a `dbo.`-qualified table name reported as
     a file whose layout is declared nowhere, so a FORMAT claim about a database table
     was told to go find a sample of it (EC-02). It also filled the catalogue's
-    `Declared columns` cell with `SALESIIS_Target` **not in the database**, a finding
+    `Declared columns` cell with `ORDERSDW_Target` **not in the database**, a finding
     about a specification nobody ever declared.
 
     A text or Excel link names its driver - `Text;DSN=spec;FMT=Delimited;...` - and an
@@ -434,8 +434,8 @@ def _output_to_feeds(records: Iterable[dict]) -> list[Feed]:
     """Every `DoCmd.OutputTo` call: Access's third way of writing a file.
 
     A64. The scan knew `TransferText` and `TransferSpreadsheet` and Access has three
-    verbs, so one project's `電算データ作成画面` wrote an Excel file that appeared in no boundary
-    list, and `共通関数` held a generic exporter whose every argument is a variable.
+    verbs, so one project's data-export form wrote an Excel file that appeared in no boundary
+    list, and a shared-functions module held a generic exporter whose every argument is a variable.
 
     Always outbound - there is no direction argument, and that is the whole difference
     from the transfer verbs. The file argument is optional, so a call is kept without

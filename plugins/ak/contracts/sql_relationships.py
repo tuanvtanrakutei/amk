@@ -81,7 +81,7 @@ OBJECT_REF = re.compile(
 # A table this SQL creates, so naming it is not a dangling reference.
 CREATES = re.compile(r"\b(?:INTO|CREATE\s+TABLE)\s+(\[[^\]]+\]|[^\s,();]+)", re.IGNORECASE)
 
-# `... FROM x IN "L:\path\other.mdb"` - Access runs the query against another database
+# `... FROM x IN "C:\example\other.mdb"` - Access runs the query against another database
 # file named by absolute path, so a table absent from the acquired copy is not missing;
 # it is expected somewhere this run never opened.
 #

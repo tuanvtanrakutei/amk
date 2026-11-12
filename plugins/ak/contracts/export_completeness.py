@@ -3,7 +3,7 @@
 The imported-sources adapter verifies every file against the SHA-256 the export
 manifest declares, and the manifest against the source database's own digest. On one project
 all of it passed, and the definition text was still materially incomplete:
-`メインメニュー` arrived with 21 of its 45 procedures, 45 of its 114 control blocks and
+A startup form arrived with 21 of its 45 procedures, 45 of its 114 control blocks and
 1,642 of its 4,886 lines. Ten errata followed from that gap, and the largest was a
 third of the reachability figure.
 
@@ -34,7 +34,7 @@ What is reportable is that two observations of one object disagree, and which of
 is smaller.
 
 Unbalanced nesting is reported outright, because that one *is* decidable from a single
-file. It would not have caught that case - the truncated `メインメニュー` balanced - and it is
+file. It would not have caught that case - the truncated startup form balanced - and it is
 worth having anyway, for the ordinary truncation: a transfer that stopped early, a
 file cut at a byte boundary, a disk that filled.
 """

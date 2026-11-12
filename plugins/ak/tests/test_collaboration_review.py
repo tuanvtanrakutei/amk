@@ -3470,7 +3470,7 @@ def test_projected_task_is_revalidated_against_canonical_package(
         + "module-orders"
         + chr(92)
         + "result.json",
-        "D:/work/sql_data/module-orders/result.json",
+        "C:/example/work/sql_data/module-orders/result.json",
     ],
 )
 def test_artifact_paths_must_be_canonical(

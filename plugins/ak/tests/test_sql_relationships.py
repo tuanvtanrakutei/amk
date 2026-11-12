@@ -20,8 +20,8 @@ sys.path.insert(0, str(PACKAGE / "contracts"))
 
 import sql_relationships as sql  # noqa: E402
 
-TABLES = {"受注データ", "商品マスタ", "商品マスタ本", "店舗マスタ", "WK集計"}
-QUERIES = {"q受注データ"}
+TABLES = {"受注データ", "商品マスタ", "商品マスタ副", "店舗マスタ", "WK集計"}
+QUERIES = {"q受注明細"}
 
 
 def analyse(**sources: str):
@@ -68,21 +68,21 @@ def test_a_join_keyword_is_not_mistaken_for_an_alias() -> None:
 
 
 def test_a_column_joined_on_a_different_name_is_kept_as_written() -> None:
-    """`DPマスタ.DPコード = コースマスタ.ＤＰコード` differs by width. Both are real."""
-    tables = {"DPマスタ", "コースマスタ"}
+    """`ZKマスタ.ZKコード = コースマスタ.ＺＫコード` differs by width. Both are real."""
+    tables = {"ZKマスタ", "コースマスタ"}
     result = sql.analyse(
-        {"one": "SELECT * FROM DPマスタ JOIN コースマスタ "
-                "ON DPマスタ.DPコード = コースマスタ.ＤＰコード;"}, tables, set())
+        {"one": "SELECT * FROM ZKマスタ JOIN コースマスタ "
+                "ON ZKマスタ.ZKコード = コースマスタ.ＺＫコード;"}, tables, set())
     relationship = result.relationships[0]
     assert not relationship.same_column_name
-    assert {relationship.left_column, relationship.right_column} == {"DPコード", "ＤＰコード"}
+    assert {relationship.left_column, relationship.right_column} == {"ZKコード", "ＺＫコード"}
 
 
 def test_a_join_onto_a_saved_query_is_not_a_table_relationship() -> None:
-    result = analyse(one="SELECT * FROM 受注データ JOIN q受注データ "
-                         "ON 受注データ.商品コード = q受注データ.商品コード;")
+    result = analyse(one="SELECT * FROM 受注データ JOIN q受注明細 "
+                         "ON 受注データ.商品コード = q受注明細.商品コード;")
     assert result.relationships == []
-    assert result.joined_through_query == {"q受注データ": 1}
+    assert result.joined_through_query == {"q受注明細": 1}
     assert result.unresolved_aliases == {}
 
 
@@ -99,7 +99,7 @@ def test_an_unbindable_alias_is_reported_not_guessed() -> None:
 def test_the_most_joined_column_is_the_candidate_key() -> None:
     result = analyse(
         a="SELECT * FROM 受注データ JOIN 商品マスタ ON 受注データ.商品コード = 商品マスタ.商品コード;",
-        b="SELECT * FROM 受注データ JOIN 商品マスタ本 ON 受注データ.商品コード = 商品マスタ本.商品コード;",
+        b="SELECT * FROM 受注データ JOIN 商品マスタ副 ON 受注データ.商品コード = 商品マスタ副.商品コード;",
         c="SELECT * FROM 受注データ JOIN 店舗マスタ ON 受注データ.店舗コード = 店舗マスタ.店舗コード;",
     )
     assert result.candidate_keys["受注データ"][0] == ("商品コード", 2)
@@ -109,7 +109,7 @@ def test_the_most_joined_column_is_the_candidate_key() -> None:
 def test_a_work_table_is_named_as_one() -> None:
     """A work table with no key is normal; saying otherwise cries wolf 76 times."""
     assert sql.is_work_table("WK集計")
-    assert sql.is_work_table("ＢＫ受注データ")
+    assert sql.is_work_table("ＢＫ請求データ")
     assert not sql.is_work_table("受注データ")
     assert not sql.is_work_table("商品マスタ")
 
@@ -124,8 +124,8 @@ def test_a_table_created_by_the_statement_is_not_dangling() -> None:
 
 def test_a_missing_table_in_a_record_source_is_reported() -> None:
     """A screen whose record source names nothing cannot open."""
-    result = analyse(**{"form 集計分類設定": "select * from 集計分類マスタ"})
-    assert result.dangling == {"form 集計分類設定": ["集計分類マスタ"]}
+    result = analyse(**{"form 集約区分設定": "select * from 集約区分マスタ"})
+    assert result.dangling == {"form 集約区分設定": ["集約区分マスタ"]}
 
 
 def test_a_query_naming_only_real_objects_is_not_reported() -> None:

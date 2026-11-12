@@ -396,7 +396,7 @@ def test_every_output_language_the_kit_offers_has_signals() -> None:
 # --- A52: a column name shaped like an identifier -----------------------------------
 
 def test_a_column_name_in_backticks_is_not_an_identifier(tmp_path: Path) -> None:
-    """A Phase 1 once named the SQL Server table 受注年月商品, whose columns are `d1` …
+    """A Phase 1 once named the SQL Server table 注文年月品目, whose columns are `d1` …
     `d31` - and `d31` is exactly the shape of the `d-` namespace. The checker reported a
     dangling identifier against a document that had allocated everything it cited.
 
@@ -586,7 +586,7 @@ def test_an_identifier_from_the_same_phase_is_not_carried() -> None:
 # --- A67: a correction announced in the prose and registered nowhere ----------
 #
 # A Phase 3 corrected two published Phase 1 risks - the actor behind the `99`
-# placeholders, and what destroys 準備数 - wrote `**corrected**` in its carried-forward
+# placeholders, and what destroys 仕込数 - wrote `**corrected**` in its carried-forward
 # table, and registered neither. Errata was checked in Phase 6 only, and `E-` was owned
 # by Phase 6 alone, so the remedy could not be carried out at the phase that found it.
 

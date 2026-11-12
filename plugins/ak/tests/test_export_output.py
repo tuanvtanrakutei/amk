@@ -19,8 +19,8 @@ for _path in (PACKAGE / "contracts", PACKAGE / "scripts"):
 import capture_export_output as export  # noqa: E402
 
 PATHS = '''Option Compare Database
-Public Const ListPath = "C:\\work\\order-list0.xls"
-'Public Const ListPath = "C:\\test\\order-list0.xls"
+Public Const ListPath = "C:\\work\\item-list0.xls"
+'Public Const ListPath = "C:\\test\\item-list0.xls"
 Public Const CsvPath = "C:\\work\\"
 '''
 
@@ -91,8 +91,8 @@ def test_the_steps_run_in_the_order_the_code_writes_them() -> None:
 
 def test_a_path_resolves_through_a_constant_of_another_module() -> None:
     out = _by_name()["ExportList"].exports[0]
-    assert out["path_literal"] and out["path_expression"] == "C:\\work\\order-list0.xls"
-    assert export.target_name(out) == "order-list0.xls"
+    assert out["path_literal"] and out["path_expression"] == "C:\\work\\item-list0.xls"
+    assert export.target_name(out) == "item-list0.xls"
 
 
 def test_lines_left_out_of_the_replay_are_kept() -> None:
@@ -138,12 +138,12 @@ def test_a_constant_declared_twice_with_different_values_resolves_to_nothing() -
 def test_a_supplied_workbook_is_found_by_name_or_without_its_trailing_digits(tmp_path: Path) -> None:
     documents = tmp_path / "input" / "documents"
     documents.mkdir(parents=True)
-    plain = documents / "order-list.xls"
+    plain = documents / "item-list.xls"
     plain.write_bytes(b"x")
-    assert export.find_template(tmp_path, "order-list0.xls", []) == plain
-    exact = documents / "order-list0.xls"
+    assert export.find_template(tmp_path, "item-list0.xls", []) == plain
+    exact = documents / "item-list0.xls"
     exact.write_bytes(b"y")
-    assert export.find_template(tmp_path, "order-list0.xls", []) == exact
+    assert export.find_template(tmp_path, "item-list0.xls", []) == exact
     assert export.find_template(tmp_path, "other.xls", []) is None
     given = tmp_path / "given" / "other.xls"
     given.parent.mkdir()
@@ -152,10 +152,10 @@ def test_a_supplied_workbook_is_found_by_name_or_without_its_trailing_digits(tmp
 
 
 def test_an_earlier_capture_is_never_taken_for_a_workbook(tmp_path: Path) -> None:
-    captured = tmp_path / export.SAMPLES / "export-001" / "order-list0.xls"
+    captured = tmp_path / export.SAMPLES / "export-001" / "item-list0.xls"
     captured.parent.mkdir(parents=True)
     captured.write_bytes(b"x")
-    assert export.find_template(tmp_path, "order-list0.xls", []) is None
+    assert export.find_template(tmp_path, "item-list0.xls", []) is None
 
 
 def test_replaying_needs_the_authorization(capsys: pytest.CaptureFixture[str]) -> None:

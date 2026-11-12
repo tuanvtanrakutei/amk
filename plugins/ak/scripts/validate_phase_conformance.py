@@ -226,13 +226,13 @@ def read(path: Path) -> str:
 
 CONFORMANCE_SIGNALS = load_conformance_signals()
 
-# `A06_Phase1_DataUnderstanding_VI.md`. The kit names its own variants this way, and a
+# `A99_Phase1_DataUnderstanding_VI.md`. The kit names its own variants this way, and a
 # document with no suffix is the EN one.
 LANGUAGE_SUFFIX = re.compile(r"_([A-Z]{2})(?:\.[^.]+)?$")
 
 
 # An identifier is prose; a column name is code. A52: one Phase 1 named the SQL Server
-# table `受注年月商品`, whose columns are `d1` … `d31`, and `d31` is exactly the shape of
+# table `注文年月品目`, whose columns are `d1` … `d31`, and `d31` is exactly the shape of
 # the `d-` namespace - so the checker reported a dangling identifier against a document
 # that had allocated everything it cited.
 #
@@ -939,7 +939,7 @@ def apparatus_checks(phase: int, text: str, registers: dict[str, Any],
 
     # A67. Errata was checked in Phase 6 only, and corrections do not wait for Phase 6.
     # One Phase 3 corrected two published Phase 1 risks - the actor behind the `99`
-    # placeholders, and what destroys `準備数` - wrote **corrected** in its
+    # placeholders, and what destroys `仕込数` - wrote **corrected** in its
     # carried-forward table, and registered neither. The contract already allows this
     # (ER-06: an entry may correct a claim in any phase); nothing enforced it, and `E-`
     # was owned by Phase 6 alone, so the remedy could not be carried out before Phase 6

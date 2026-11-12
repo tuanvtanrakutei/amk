@@ -40,8 +40,8 @@ composition:
   index_suffix: "_{n}"
   case: lower_snake
   # Japanese word order is kept, not rearranged into idiomatic English.
-  # `酒アイテム別確認表` becomes `liquor_item_by_confirmation_report`, not
-  # `liquor_confirmation_report_by_item`. Reordering reads better and breaks the one
+  # `雑貨アイテム別確認表` becomes `sundries_item_by_confirmation_report`, not
+  # `sundries_confirmation_report_by_item`. Reordering reads better and breaks the one
   # property that makes these names safe: a composed name maps back to exactly one
   # production name, term for term, in order. For a migration mapping that
   # reversibility is worth more than fluency.
@@ -63,8 +63,6 @@ terms:
 
   # --- identifiers and labels --------------------------------------------------
   コード: {en: cd, provenance: reference}
-  ＤＰコード: {en: dp_cd, provenance: analysis}
-  DPコード: {en: dp_cd, provenance: analysis}
   番号: {en: number, provenance: reference}
   名称: {en: name, provenance: analysis}
   名: {en: name, provenance: reference}
@@ -108,8 +106,6 @@ terms:
   金曜日: {en: friday, provenance: analysis}
   土曜日: {en: saturday, provenance: analysis}
   日曜日: {en: sunday, provenance: analysis}
-  月木土: {en: mon_thu_sat, provenance: analysis}
-  火金日: {en: tue_fri_sun, provenance: analysis}
 
   # --- classification and ordering ---------------------------------------------
   分類: {en: category, provenance: reference}
@@ -170,7 +166,6 @@ terms:
   雑貨: {en: sundries, provenance: analysis}
   常温品: {en: ambient_goods, provenance: analysis}
   冷凍品: {en: frozen_goods, provenance: analysis}
-  銀ケース: {en: silver_case, provenance: analysis}
   備品: {en: supplies, provenance: analysis}
   米: {en: rice, provenance: analysis}
   缶: {en: can, provenance: analysis}
@@ -242,12 +237,10 @@ terms:
   受注課: {en: order_section, provenance: analysis, proper_noun: true}
 
   # --- codes that are already Latin in the source -----------------------------
-  ＣＲＢ: {en: crb, provenance: analysis}
   ＤＰ: {en: dp, provenance: analysis}
   DP: {en: dp, provenance: analysis}
   Ｐ: {en: p, provenance: analysis}
   Ｆカル: {en: f_cal, provenance: analysis}
-  Fカル: {en: f_cal, provenance: analysis}
   SOP: {en: sop, provenance: analysis}
   ＷＫ: {en: wk, provenance: analysis}
   WK: {en: wk, provenance: analysis}

@@ -313,10 +313,10 @@ def test_root_in_the_command_is_the_scratch_copy_never_the_real_code(tmp_path):
 def test_the_break_can_come_from_a_spec_file_so_japanese_text_survives_the_command_line(tmp_path):
     nl = chr(10)
     root = project(tmp_path,
-                   module=nl.join(["def label():", '    return "受注店舗"', ""]),
-                   tests=nl.join(["from mod import label", "", "", "def test_label():", '    assert label() == "受注店舗"', ""]))
+                   module=nl.join(["def label():", '    return "注文拠点"', ""]),
+                   tests=nl.join(["from mod import label", "", "", "def test_label():", '    assert label() == "注文拠点"', ""]))
     spec = tmp_path / "spec.json"
-    spec.write_text(json.dumps({"root": str(root), "file": "mod.py", "find": "受注店舗", "replace": "受注店舗X",
+    spec.write_text(json.dumps({"root": str(root), "file": "mod.py", "find": "注文拠点", "replace": "注文拠点X",
                                 "cmd": CMD, "out": str(tmp_path / "CANARY.json")}, ensure_ascii=False), encoding="utf-8")
 
     proc = subprocess.run([sys.executable, str(SCRIPT), "--spec", str(spec)], capture_output=True, text=True, encoding="utf-8")

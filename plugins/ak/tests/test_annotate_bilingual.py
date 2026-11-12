@@ -186,8 +186,8 @@ def test_a_name_containing_a_dot_is_not_annotated_twice() -> None:
 def test_a_long_english_name_is_not_annotated_twice() -> None:
     """The check peeked at 40 characters; this annotation is longer than that."""
     naming = Naming()
-    once, _ = annotator.annotate("See `青果集計商品マスタフッタ`.", naming)
-    english = Naming().of("青果集計商品マスタフッタ").english
+    once, _ = annotator.annotate("See `雑貨集計商品一覧フッタ`.", naming)
+    english = Naming().of("雑貨集計商品一覧フッタ").english
     # What overflowed the old window was the whole annotation, not the name: a space,
     # a bracket, the name, the `?` and the closing bracket.
     assert len(f" ({english}?)") > 40, "the fixture must exceed the old peek window"
@@ -201,9 +201,9 @@ def test_no_annotation_is_ever_repeated_across_the_whole_term_dictionary() -> No
     import re
 
     naming = Naming()
-    names = ["受注データ", "在庫支援DATA.MDB", "青果集計商品マスタフッタ",
-             "日用品Ⅱアイテム別確認表フッタ2", "配送コースマスタ20241231バックアップ",
-             "店舗ピッキングライン表示情報"]
+    names = ["受注データ", "在庫支援DATA.MDB", "雑貨集計商品一覧フッタ",
+             "日用品Ⅱアイテム別確認表フッタ2", "商品マスタ20241231バックアップ",
+             "倉庫ピッキングライン表示情報"]
     body = " ".join(f"`{n}`" for n in names)
     once, _ = annotator.annotate(body, naming)
     twice, added = annotator.annotate(once, Naming())
@@ -215,11 +215,11 @@ def test_no_annotation_is_ever_repeated_across_the_whole_term_dictionary() -> No
 def test_the_appendix_distinguishes_the_three_states() -> None:
     """accepted / reference precedent / proposed. A `?` on all three signals nothing."""
     naming = Naming({"店舗マスタ": "shop_master"})
-    body = "`店舗マスタ` and `受注データ` and `ＤＰコード`."
+    body = "`店舗マスタ` and `受注データ` and `在庫数`."
     text = annotator.appendix(body, naming)
     assert "| `店舗マスタ` | `shop_master` | accepted |" in text
     assert "| `受注データ` | `order_data` | reference precedent |" in text
-    assert "| `ＤＰコード` | `dp_cd` | proposed |" in text
+    assert "| `在庫数` | `stock_count` | proposed |" in text
 
 
 def test_an_annotation_from_the_older_marked_form_is_still_recognised() -> None:
@@ -241,7 +241,7 @@ def test_an_annotation_from_the_older_marked_form_is_still_recognised() -> None:
 
 
 def test_a_path_is_not_a_name() -> None:
-    for span in (r"forms/受注データ取込画面.txt",
+    for span in (r"forms/請求書発行画面.txt",
                  "\\\\dbserver\\data\\業務支援\\０１受注.CSV",
                  "C:\\０１受注.CSV"):
         assert not annotator.is_a_name(span), span
@@ -255,7 +255,7 @@ def test_a_phrase_or_a_range_is_not_a_name() -> None:
 
 
 def test_code_is_not_a_name() -> None:
-    for span in ('Format(受注日,"yyyymmdd") & ".csv"', "棚卸除外ＦＬＧ = 0",
+    for span in ('Format(受注日,"yyyymmdd") & ".csv"', "在庫除外ＦＬＧ = 0",
                  "担当者:10"):
         assert not annotator.is_a_name(span), span
 
@@ -275,8 +275,8 @@ def test_a_vba_procedure_keeps_its_empty_parentheses_and_is_still_a_name() -> No
 
 
 def test_an_ordinary_object_name_is_still_a_name() -> None:
-    for span in ("受注情報", "商品マスタ", "出荷数確認リスト1", "業務支援商品マスタ.csv",
-                 "chkEDI受注", "取込開始ボタン_Click"):
+    for span in ("受注情報", "商品マスタ", "入庫検品リスト1", "業務支援商品マスタ.csv",
+                 "chkEDI受注", "登録開始ボタン_Click"):
         assert annotator.is_a_name(span), span
 
 

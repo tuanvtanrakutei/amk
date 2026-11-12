@@ -143,7 +143,7 @@ def test_a_form_and_a_report_sharing_a_name_are_two_questions(
     """
     text = run(workspace)
     screens = text.split("screens:", 1)[1]
-    assert '"form メインメニュー":' in screens
+    assert '"form ホーム画面":' in screens
     assert '"form 商品検索":' in screens
     # Same name in two databases is one question, the same rule tables follow.
     assert screens.count('"report ピッキングリスト":') == 1
@@ -161,11 +161,11 @@ def test_a_screen_note_carries_what_the_definition_already_says(
     not disuse.
     """
     screens = run(workspace).split("screens:", 1)[1]
-    assert "record source `select * from 集計商品マスタ`" in screens
+    assert "record source `select * from 取扱商品マスタ`" in screens
     assert "2 bound field(s); 1 event procedure(s); opened by 0 object(s)" in screens
     assert "unreachability and not disuse" in screens
     # And nothing is proposed: every added entry is blank, screens included.
-    body = screens.split('"form メインメニュー":', 1)[1]
+    body = screens.split('"form ホーム画面":', 1)[1]
     assert body.lstrip().startswith('meaning: ""')
 
 
@@ -205,7 +205,7 @@ def test_a_boundary_note_carries_the_declaration_and_names_what_it_omits(
     boundaries = run(workspace).split("boundaries:", 1)[1]
     assert "inbound; format `Delimited;HDR=NO`" in boundaries
     assert "outbound; no format declared" in boundaries
-    assert "declared at `L:/out/shipping.dat`" in boundaries
+    assert "declared at `C:/example/out/shipping.dat`" in boundaries
     # The note says what a declaration cannot cover, which is the question to ask.
     assert "who sends it, how often" in boundaries
 

@@ -137,9 +137,9 @@ def test_a_risk_row_is_read_by_where_its_identifier_is() -> None:
     with_evidence = ["**RA-01**", "Built names", "HIGH", "Nothing found", "Make it explicit", "[E]"]
     assert dq.risk_cells(with_evidence, "RA-01")["mitigation"] == "Make it explicit"
     # A real Phase 1, in English and in Vietnamese: no ID column, everything one to the left.
-    phase1 = ["RD-05 — `準備数` lost during recovery (**E-02**)", "CAO", "Lost", "Give it a path"]
+    phase1 = ["RD-05 — `梱包数` lost during recovery (**E-02**)", "CAO", "Lost", "Give it a path"]
     assert dq.risk_cells(phase1, "RD-05") == {
-        "title": "`準備数` lost during recovery (**E-02**)", "severity": "CAO",
+        "title": "`梱包数` lost during recovery (**E-02**)", "severity": "CAO",
         "detail": "Lost", "mitigation": "Give it a path"}
     assert dq.risk_cells(["RD-05 — short", "HIGH", "x"], "RD-05") is None
 

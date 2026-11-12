@@ -29,7 +29,7 @@ def source_data() -> dict:
         "source": "Notion database Q&A, read through a connector on 2026-10-27",
         "rows": [
             {"ID": "7", "Status": "Answered", "Asker": "Asker One", "Respondent": "Respondent One",
-             "Question date": "2026/08/30", "Answer date": "2026/09/02", "Screen": "受注登録",
+             "Question date": "2026/08/30", "Answer date": "2026/09/02", "Screen": "注文登録",
              "Title": "Is deletion used?", "URL": "https://example.invalid/7"},
             {"ID": "8", "Status": "Answered", "Asker": "Asker Two", "Respondent": "Respondent Two",
              "Question date": "2026/09/03", "Answer date": "2026/09/04", "Screen": "",
@@ -118,7 +118,7 @@ def test_the_register_carries_the_columns_the_checker_matches(tmp_path: Path) ->
     assert row == {
         "id": "7", "title": "Is deletion used?", "status": "Answered", "asker": "Asker One",
         "respondent": "Respondent One", "ask_date": "2026/08/30", "answer_date": "2026/09/02",
-        "screen": "受注登録",
+        "screen": "注文登録",
     }
     header = (register_dir(root) / "register.csv").read_text(encoding="utf-8").splitlines()[0]
     assert header.split(",")[0] == "ID"
@@ -400,7 +400,7 @@ def test_files_are_lf_utf8_with_a_trailing_newline(tmp_path: Path) -> None:
             assert b"\r" not in raw, path.name
             assert raw.endswith(b"\n") and not raw.startswith(b"\xef\xbb\xbf")
             raw.decode("utf-8")
-    assert "受注登録" in (register_dir(root) / "register.csv").read_text(encoding="utf-8")
+    assert "注文登録" in (register_dir(root) / "register.csv").read_text(encoding="utf-8")
 
 
 def test_a_legacy_workspace_is_written_where_the_checker_looks(tmp_path: Path) -> None:

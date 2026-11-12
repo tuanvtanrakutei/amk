@@ -249,11 +249,11 @@ def test_newest_session_wins_over_alphabetical_order(tmp_path: Path, monkeypatch
 # reaches only the tables array leaves every boundary record without a target.
 def test_linked_table_connect_survives_into_the_index(tmp_path: Path, monkeypatch) -> None:
     app = _app(tmp_path)
-    _staging_index(app, "SYN_DB", "acq-01", [_table("操作履歴", r";DATABASE=L:\share\data.mdb")])
+    _staging_index(app, "SYN_DB", "acq-01", [_table("操作履歴", r";DATABASE=C:\example\share\data.mdb")])
     monkeypatch.setattr("sys.argv", ["build_component_index", "--app-root", str(app)])
     build_component_index.main()
     index = json.loads((app / "extracted" / "component-index.json").read_text(encoding="utf-8"))
-    assert index["components"][0]["metadata"]["connect"] == r";DATABASE=L:\share\data.mdb"
+    assert index["components"][0]["metadata"]["connect"] == r";DATABASE=C:\example\share\data.mdb"
 
 
 # The extractor captures connect for every table; both Add-Component call sites - the

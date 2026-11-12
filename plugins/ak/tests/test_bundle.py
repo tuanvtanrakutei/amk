@@ -27,7 +27,7 @@ BASE = {
 
 
 def test_id_ignores_paths_and_timestamps() -> None:
-    noisy = dict(BASE, _absolute_path="D:/machine", _generated_at="2026-07-27T00:00:00Z")
+    noisy = dict(BASE, _absolute_path="C:/example/machine", _generated_at="2026-07-27T00:00:00Z")
     assert compute_bundle_id(noisy) == compute_bundle_id(BASE)
 
 
@@ -117,7 +117,7 @@ def test_legacy_lock_remains_valid() -> None:
         "c" * 64,
         "1.0",
         {"topology": "split_file"},
-        "D:/legacy/bundles/a99",
+        "C:/example/legacy/bundles/a99",
         "AP-1",
     )
 
@@ -153,8 +153,8 @@ def test_enriched_lock_requires_complete_authority(field: str) -> None:
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"artifact_reference": "D:/bundles/a99"},
-        {"approved_location": "D:/bundles/a99"},
+        {"artifact_reference": "C:/example/bundles/a99"},
+        {"approved_location": "C:/example/bundles/a99"},
         {"artifact_reference": "artifact_store://user:secret@store/a99"},
         {"artifact_reference": "artifact_store://store/a99?token=secret"},
         {

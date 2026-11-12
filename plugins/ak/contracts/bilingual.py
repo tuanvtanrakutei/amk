@@ -107,7 +107,7 @@ def load_terms(package_root: Path, glossary_path: Path | None = None) -> dict[st
 
     It matters beyond coverage, because a vocabulary with a hole in it does not return
     nothing - it returns the best match it has. An application with seven columns named for a
-    weekday (`月出荷` … `土出荷`) needs `月` and `金` as single-character terms, and
+    weekday (one weekday character plus a common word) needs `月` and `金` as single-character terms, and
     without `月初` and `金額` above them the composer read `月初在庫` as `monday_stock`
     and `合計金額` as `total_friday`. Both were labelled `_partial_`, which a reader
     takes for *unfinished* rather than *wrong*.
@@ -150,7 +150,7 @@ def project_terms(glossary_path: Path | None) -> dict[str, dict[str, Any]]:
 def _is_separator(char: str) -> bool:
     """Punctuation, symbols and spacing - characters a term dictionary cannot hold.
 
-    `・` in `入荷・実績更新` and `常温・保冷切替` is the case that found this. Deciding by
+    `・` in `受付・結果更新` and `店頭・倉庫切替` is the case that found this. Deciding by
     Unicode category rather than a list, because the next application will separate its
     words with something this one does not use.
     """
@@ -163,7 +163,7 @@ def _whole_latin_word(target: str, at: int, length: int) -> bool:
     `Ｐ` is a term, and NFKC makes it `P`, so it matched the first letter of a column
     called `PaperSize` and the name came out `p`, 11% covered. A name already in Latin
     letters is its own translation; a short code may not be carved out of it. The edge
-    rule leaves `DPコード` and `C品` matching, because their other side is Japanese.
+    rule leaves `SKコード` and `C品` matching, because their other side is Japanese.
     """
     end = at + length
     if _is_ascii_alnum(target[at]) and at > 0 and _is_ascii_alnum(target[at - 1]):
@@ -181,7 +181,7 @@ def normalise(text: str) -> str:
     """NFKC, because `ＦＬＧ` and `FLG` are the same term written two ways.
 
     Access names differ by width freely - a most-joined column pair can be
-    `DPコード` against `ＤＰコード` - so matching without normalising would translate
+    `SKコード` against `ＳＫコード` - so matching without normalising would translate
     one and miss the other.
     """
     return unicodedata.normalize("NFKC", text)
@@ -206,7 +206,7 @@ def compose(
         english = accepted[stem] + (f"_{index}" if index else "")
         return Rendered(name, english, ["(accepted)"], 1.0, "accepted", True)
 
-    # Normalised lookup, longest first, so `移動元` wins over `元` and `ＤＰコード`
+    # Normalised lookup, longest first, so `移動元` wins over `元` and `ＳＫコード`
     # over `コード`.
     lookup = {normalise(k): (k, v) for k, v in terms.items()}
     ordered = sorted(lookup, key=len, reverse=True)
@@ -228,7 +228,7 @@ def compose(
             start = at + 1
 
     # Anything already Latin is its own translation. Digits and letters are taken as
-    # runs rather than character by character: `配送コースマスタ20241231バックアップ`
+    # runs rather than character by character: `商品マスタ20241231バックアップ`
     # rendered as `..._2_0_2_4_1_2_3_1` before this, which is not a name anyone would
     # accept and buried the real problem - a date in a table name.
     for run in LATIN_RUN.finditer(target):
@@ -245,7 +245,7 @@ def compose(
         english = f"{english}_{index}"
 
     # A53. Coverage asks how much of the *name* a term accounted for, and a separator is
-    # not part of the name. `入荷・実績更新` composed as `receiving_actual_update` - correct
+    # not part of the name. `受付・結果更新` composed as `reception_result_update` - correct
     # and complete - and still read `_partial_`, because the katakana middle dot matched no
     # term and never will. A reader chasing that marker goes looking for a missing word
     # that does not exist, which is worse than no marker at all.

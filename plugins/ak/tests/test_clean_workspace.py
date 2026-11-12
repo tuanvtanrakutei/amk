@@ -51,7 +51,7 @@ def space(tmp_path: Path) -> Workspace:
     """A current-layout workspace with one artifact and one published register."""
     write(tmp_path / "manifest.yaml", MANIFEST)
     write(tmp_path / "input" / "access" / "frontend.mdb")
-    write(tmp_path / "output" / "registers" / "A05_Evidence.json", json.dumps({
+    write(tmp_path / "output" / "registers" / "A97_Evidence.json", json.dumps({
         "items": [{"id": "E-1", "source": ".ak/staging/FRONTEND/fresh-01/forms/menu.txt"}],
     }))
     return Workspace(tmp_path)

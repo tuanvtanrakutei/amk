@@ -29,3 +29,5 @@ outputs/render-cache/
 
 # Local agent/MCP config (per-machine; references secrets via env vars)
 .mcp.json
+# Claude Code permissions accumulate local paths and project names; keep them per machine.
+.claude/settings.json

@@ -108,7 +108,7 @@ CITING_GLOBS: tuple[str, ...] = (
 )
 
 # A cited path is recognised by the workspace-relative root it starts from, so an
-# absolute citation (`D:\work\<APP>\.ak\staging\…`) and a relative one
+# absolute citation (`C:\example\<APP>\.ak\staging\…`) and a relative one
 # reduce to the same key.
 TOP_SEGMENTS: tuple[str, ...] = (
     ".ak/", "input/", "output/", "sources/", "acquired/",

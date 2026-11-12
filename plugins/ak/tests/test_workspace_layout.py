@@ -148,12 +148,12 @@ def test_a_plan_without_a_snapshot_root_still_writes_inside_the_workspace(tmp_pa
 def test_a_japanese_object_name_survives_into_its_filename() -> None:
     """The sanitiser this kit already had to fix once, arriving in newer code.
 
-    `re.sub(r"[^A-Za-z0-9_.-]+", "_", name)` turns 各種アイス個数表 into nothing and
+    `re.sub(r"[^A-Za-z0-9_.-]+", "_", name)` turns 各種菓子数量表 into nothing and
     leaves a filename that is a database id and a hash - in a kit whose whole target
     population is Japanese.
     """
     derive = _derive_module()
-    assert derive.fact_filename("DATA_1", "各種アイス個数表") == "DATA_1-各種アイス個数表.md"
+    assert derive.fact_filename("DATA_1", "各種菓子数量表") == "DATA_1-各種菓子数量表.md"
 
 
 def test_an_altered_name_always_carries_a_digest_so_it_cannot_silently_collide() -> None:
@@ -345,8 +345,8 @@ def test_a_form_and_a_report_sharing_a_name_are_two_objects() -> None:
     application.
     """
     derive = _derive_module()
-    form = derive.fact_filename("FE", "酒アイテム別確認表", "form")
-    report = derive.fact_filename("FE", "酒アイテム別確認表", "report")
+    form = derive.fact_filename("FE", "雑貨品目別点検表", "form")
+    report = derive.fact_filename("FE", "雑貨品目別点検表", "report")
     assert form != report
     assert "form" in form and "report" in report
 

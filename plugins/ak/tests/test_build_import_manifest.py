@@ -17,7 +17,7 @@ CLASSIFICATION = {
 def _args(**overrides) -> argparse.Namespace:
     defaults = {
         "producer_id": "ExportAccessObjects.bas", "producer_version": "2026-07",
-        "logical_id_prefix": "A05_FRONTEND", "output": None,
+        "logical_id_prefix": "A97_FRONTEND", "output": None,
         "allow_unclassified": False, "dry_run": False, "source_database": None,
     }
     return argparse.Namespace(**{**defaults, **overrides})
@@ -31,7 +31,7 @@ def _export(root: Path) -> Path:
     # Genuinely cp932: Access 2003 exports its object text in the console codepage,
     # and only non-ASCII bytes distinguish that from utf-8.
     (root / "forms" / "F受注入力.txt").write_text('Version =20\nCaption = "受注入力"\n', encoding="cp932")
-    (root / "queries" / "q受注データ.sql").write_text("SELECT 1;\n", encoding="utf-8")
+    (root / "queries" / "q注文ファイル.sql").write_text("SELECT 1;\n", encoding="utf-8")
     (root / "modules" / "共通ルーチン.bas").write_text("Option Explicit\n", encoding="utf-8")
     return root
 
@@ -43,13 +43,13 @@ def test_export_tree_is_classified_by_container_directory(tmp_path: Path) -> Non
     assert kinds == {
         "forms/F受注入力.txt": "form",
         "modules/共通ルーチン.bas": "vba",
-        "queries/q受注データ.sql": "access_sql",
+        "queries/q注文ファイル.sql": "access_sql",
     }
     # The declared encoding has to be the one that actually decodes the bytes, or the
     # adapter rejects the file with ENCODING_REQUIRED_OR_INVALID much later.
     encodings = {item["path"]: item["encoding"] for item in manifest["files"]}
     assert encodings["forms/F受注入力.txt"] == "cp932"
-    assert encodings["queries/q受注データ.sql"] == "utf-8"
+    assert encodings["queries/q注文ファイル.sql"] == "utf-8"
 
 
 def test_unrecognized_directory_is_reported_not_mislabelled(tmp_path: Path) -> None:
@@ -77,7 +77,7 @@ def test_logical_ids_are_stable_across_runs(tmp_path: Path) -> None:
     first, _ = bim.build_manifest(root, _args())
     second, _ = bim.build_manifest(root, _args())
     assert [item["logical_id"] for item in first["files"]] == [item["logical_id"] for item in second["files"]]
-    assert all(item["logical_id"].startswith("A05_FRONTEND:") for item in first["files"])
+    assert all(item["logical_id"].startswith("A97_FRONTEND:") for item in first["files"])
 
 
 # The whole point of the generator: what it writes must satisfy the adapter that
@@ -124,16 +124,16 @@ def test_source_database_digest_is_recorded_for_drift_detection(tmp_path: Path) 
 
 
 def test_generated_manifest_is_accepted_by_the_imported_adapter(tmp_path: Path) -> None:
-    root = _export(tmp_path / "A05_FRONTEND")
+    root = _export(tmp_path / "A97_FRONTEND")
     manifest, unclassified = bim.build_manifest(root, _args())
     assert unclassified == []
     (root / bim.MANIFEST_NAME).write_text(
         yaml.safe_dump(manifest, sort_keys=False, allow_unicode=True), encoding="utf-8"
     )
     artifact = {
-        "id": "A05_FRONTEND", "kind": "source_export", "role": "frontend",
+        "id": "A97_FRONTEND", "kind": "source_export", "role": "frontend",
         "acquisition": "imported", "required": True, "format": "directory",
-        "source_ref": {"type": "local_path", "value": "A05_FRONTEND"},
+        "source_ref": {"type": "local_path", "value": "A97_FRONTEND"},
     }
     adapter = ImportedSourcesAdapter()
     result = adapter.acquire(adapter.plan(AcquisitionRequest("SYN", CLASSIFICATION, (artifact,), tmp_path)))

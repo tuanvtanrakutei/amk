@@ -70,4 +70,4 @@ def test_fixture_contains_no_prohibited_binary_or_secret() -> None:
     assert not [path for path in files if path.suffix.lower() in prohibited]
     text = "\n".join(path.read_text(encoding="utf-8") for path in files)
     assert "password=" not in text.lower()
-    assert "D:\\" not in text
+    assert "C:\\" not in text

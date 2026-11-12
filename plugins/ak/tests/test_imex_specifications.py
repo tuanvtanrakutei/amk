@@ -97,7 +97,7 @@ def test_an_unread_table_contributes_nothing(status: str) -> None:
 
 # --- what the catalogue says about a link -----------------------------------
 
-DSN_CONNECT = "Text;FMT=Delimited;HDR=NO;IMEX=2;DSN=order_spec;DATABASE=L:/in"
+DSN_CONNECT = "Text;FMT=Delimited;HDR=NO;IMEX=2;DSN=order_spec;DATABASE=C:/in"
 
 
 def test_a_link_naming_a_specification_shows_its_column_count() -> None:
@@ -116,7 +116,7 @@ def test_a_link_naming_a_specification_the_database_lacks_says_so() -> None:
 
 
 def test_a_link_with_no_dsn_claims_nothing() -> None:
-    assert catalogues.declared_layout("Text;DATABASE=L:/in", {"order_spec": ["a"]}) == ""
+    assert catalogues.declared_layout("Text;DATABASE=C:/in", {"order_spec": ["a"]}) == ""
     assert catalogues.declared_layout("", {}) == ""
 
 
@@ -247,20 +247,20 @@ def test_an_odbc_data_source_is_not_an_import_specification() -> None:
     Both routes now read the specification tables unconditionally (A44), so no gate
     inspects a connect string for `DSN=` any more. What must not happen is an ODBC
     link being *reported* as naming a specification: one application's three SQL Server
-    links were its only three "file feeds", `dbo.仕入商品マスタ` among them, each told to go find a
+    links were its only three "file feeds", `dbo.購入品目マスタ` among them, each told to go find a
     sample of a database table.
     """
     import feed_samples
 
-    odbc = ("ODBC;DSN=SALESIIS_Target;UID=<REDACTED>;APP=Microsoft (R) Access;"
-            "WSID=SYSTEM01;DATABASE=SalesTarget;Trusted_Connection=Yes")
+    odbc = ("ODBC;DSN=ORDERSDW_Target;UID=<REDACTED>;APP=Microsoft (R) Access;"
+            "WSID=WS01;DATABASE=OrdersWarehouse;Trusted_Connection=Yes")
     assert feed_samples.specification_name(odbc) == ""
-    assert feed_samples.feeds([{"database_id": "FE", "name": "仕入商品マスタ",
-                                "source_table_name": "dbo.仕入商品マスタ",
+    assert feed_samples.feeds([{"database_id": "FE", "name": "購入品目マスタ",
+                                "source_table_name": "dbo.購入品目マスタ",
                                 "connect": odbc}]) == []
-    text = (r"Text;DSN=DPSHOHIN " + "ﾘﾝｸの定義" + r";FMT=Delimited;HDR=NO;IMEX=2;"
+    text = (r"Text;DSN=ITEMFEED " + "ﾘﾝｸの定義" + r";FMT=Delimited;HDR=NO;IMEX=2;"
             r"CharacterSet=932;DATABASE=C:\feeds")
-    assert feed_samples.specification_name(text) == "DPSHOHIN ﾘﾝｸの定義"
+    assert feed_samples.specification_name(text) == "ITEMFEED ﾘﾝｸの定義"
 
 
 # --- the two routes have to agree, and one of them cannot be run here ---------
@@ -450,7 +450,7 @@ def test_the_gate_fires_on_connect_strings_shaped_like_real_ones() -> None:
     real = [
         "Text;DSN=Order ﾘﾝｸの定義2;FMT=Delimited;HDR=NO;IMEX=2;DATABASE=L:" + chr(92) + "業務システム",
         "Text;DSN=取引先A受注 ﾘﾝｸの定義;FMT=Delimited;HDR=NO;IMEX=2;DATABASE=L:" + chr(92) + "業務システム",
-        "Text;DSN=DPTENPO ﾘﾝｸの定義;FMT=Delimited;HDR=NO;IMEX=2;DATABASE=L:" + chr(92) + "業務システム",
+        "Text;DSN=SHOPFEED ﾘﾝｸの定義;FMT=Delimited;HDR=NO;IMEX=2;DATABASE=L:" + chr(92) + "業務システム",
     ]
     for connect in real:
         # The exporter's gate, evaluated as VBA evaluates it.

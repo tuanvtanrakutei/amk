@@ -69,7 +69,7 @@ def workspace(tmp_path: Path) -> Path:
     # reading: with HDR=NO the columns are positional and the spec is the only
     # declaration of what those positions mean.
     write(bundle / "interfaces" / "linked-tables.json", [
-        {"database_id": BE, "name": "元受注データ", "connect": "Text;FMT=Delimited;HDR=NO;IMEX=2;DSN=order_spec;DATABASE=L:\\x"},
+        {"database_id": BE, "name": "元受注データ", "connect": "Text;FMT=Delimited;HDR=NO;IMEX=2;DSN=order_spec;DATABASE=C:\\example"},
     ])
     # Every field of every row, the way the extractor emits them.
     write(bundle / "interfaces" / "imex-specs.json", [
@@ -84,13 +84,13 @@ def workspace(tmp_path: Path) -> Path:
     # Two boundary files, one each way. The outbound one declares no format, which is
     # the normal state: a declaration says where a file goes, not what is in it.
     write(bundle / "interfaces" / "file-interfaces.json", [
-        {"database_id": FE, "name": "order.txt", "path": "L:/in/order.txt",
+        {"database_id": FE, "name": "order.txt", "path": "C:/example/in/order.txt",
          "direction": "inbound", "format": "Delimited;HDR=NO"},
-        {"database_id": FE, "name": "shipping.dat", "path": "L:/out/shipping.dat",
+        {"database_id": FE, "name": "shipping.dat", "path": "C:/example/out/shipping.dat",
          "direction": "outbound"},
     ])
     write(bundle / "ui" / "forms" / "inventory.json", [
-        {"database_id": FE, "name": "メインメニュー", "kind": "form"},
+        {"database_id": FE, "name": "ホーム画面", "kind": "form"},
         {"database_id": FE, "name": "商品検索", "kind": "form"},
     ])
     write(bundle / "ui" / "reports" / "inventory.json", [
@@ -101,12 +101,12 @@ def workspace(tmp_path: Path) -> Path:
         {"database_id": FE, "name": "AutoExec", "kind": "macro"},
     ])
     write(bundle / "code" / "access-sql" / "inventory.json", [
-        {"database_id": BE, "name": "q受注データ", "kind": "query", "path": "aaa.txt",
+        {"database_id": BE, "name": "q出荷データ", "kind": "query", "path": "aaa.txt",
          "metadata": {"returns_records": True}},
-        {"database_id": BE, "name": "カクテキ倍数", "kind": "query", "path": "bbb.txt",
+        {"database_id": BE, "name": "パスタ倍数", "kind": "query", "path": "bbb.txt",
          # True even though the SQL is an UPDATE. This is what the real bundle records.
          "metadata": {"returns_records": True}},
-        {"database_id": BE, "name": "配送コースマスタ追加", "kind": "query",
+        {"database_id": BE, "name": "仕入先マスタ追加", "kind": "query",
          "path": "ccc.txt", "metadata": {"returns_records": True}},
     ])
     sql = bundle / "code" / "access-sql"
@@ -114,7 +114,7 @@ def workspace(tmp_path: Path) -> Path:
     io.open(sql / "bbb.txt", "w", encoding="utf-8").write(
         'UPDATE 受注データ SET 出荷数量 = Format(([出荷数量]*1.5),"0");')
     io.open(sql / "ccc.txt", "w", encoding="utf-8").write(
-        "INSERT INTO 配送コースマスタ SELECT * FROM 店舗マスタ;")
+        "INSERT INTO 仕入先マスタ SELECT * FROM 店舗マスタ;")
     write(bundle / "code" / "vba" / "inventory.json", [
         {"database_id": FE, "name": "AutoExec", "kind": "module"},
         {"database_id": FE, "name": "印刷設定", "kind": "module"},
@@ -124,23 +124,23 @@ def workspace(tmp_path: Path) -> Path:
     extracted = root / ".ak" / "extracted"
     write(extracted / "derived-extraction.json", {
         "nodes": [
-            {"id": "form_front_1111_a_1111", "label": "メインメニュー",
-             "source_file": f"{FE}:.ak/staging/{FE}/fresh-01/forms/メインメニュー.txt"},
+            {"id": "form_front_1111_a_1111", "label": "ホーム画面",
+             "source_file": f"{FE}:.ak/staging/{FE}/fresh-01/forms/ホーム画面.txt"},
             {"id": "form_front_1111_b_2222", "label": "商品検索",
              "source_file": f"{FE}:.ak/staging/{FE}/fresh-01/forms/商品検索.txt"},
             {"id": "report_front_1111_c_3333", "label": "ピッキングリスト",
              "source_file": f"{FE}:.ak/staging/{FE}/fresh-01/reports/ピッキングリスト.txt"},
             {"id": "report_back_2222_d_4444", "label": "ピッキングリスト",
              "source_file": f"{BE}:.ak/staging/{BE}/fresh-01/reports/ピッキングリスト.txt"},
-            {"id": "query_back_2222_e_5555", "label": "q受注データ",
-             "source_file": f"{BE}:.ak/staging/{BE}/fresh-01/queries/q受注データ.sql"},
+            {"id": "query_back_2222_e_5555", "label": "q出荷データ",
+             "source_file": f"{BE}:.ak/staging/{BE}/fresh-01/queries/q出荷データ.sql"},
             {"id": "module_front_1111_f_6666", "label": "印刷設定",
              "source_file": f"{FE}:.ak/staging/{FE}/fresh-01/vba/印刷設定.txt"},
             {"id": "table_back_2222_g_7777", "label": "受注データ",
              "source_file": f"{BE}:schema/tables.json"},
         ],
         "edges": [
-            # メインメニュー opens 商品検索, and both copies of the shared report name.
+            # ホーム画面 opens 商品検索, and both copies of the shared report name.
             {"source": "form_front_1111_a_1111", "target": "form_front_1111_b_2222",
              "relation": "references"},
             {"source": "form_front_1111_b_2222", "target": "report_front_1111_c_3333",
@@ -154,8 +154,8 @@ def workspace(tmp_path: Path) -> Path:
     facts = extracted / "ui-facts"
     facts.mkdir(parents=True, exist_ok=True)
     io.open(facts / "a.md", "w", encoding="utf-8", newline="\n").write(
-        "# メインメニュー\n\n- database: FRONT_1111\n- kind: form\n"
-        "- record source: select * from 集計商品マスタ\n"
+        "# ホーム画面\n\n- database: FRONT_1111\n- kind: form\n"
+        "- record source: select * from 取扱商品マスタ\n"
         "- bound fields:\n  - 商品コード\n  - 商品名\n"
         "- event procedures:\n  - 終了_Click\n"
         "- embedded controls:\n  - BARCODE.BarCodeCtrl.1\n")
@@ -206,7 +206,7 @@ def test_reference_counts_resolve_against_slug_node_ids(workspace: Path) -> None
     assert counts[("FRONT_1111", "report", "ピッキングリスト")] == 1
     assert counts[("BACK_2222", "report", "ピッキングリスト")] == 1
     assert counts[("BACK_2222", "table", "受注データ")] == 1
-    assert ("FRONT_1111", "form", "メインメニュー") not in counts
+    assert ("FRONT_1111", "form", "ホーム画面") not in counts
 
 
 def test_a_shared_name_is_counted_per_object_not_per_name(workspace: Path) -> None:
@@ -300,9 +300,9 @@ def test_every_table_and_every_column_appears(workspace: Path) -> None:
 def test_every_form_report_query_and_module_appears(workspace: Path) -> None:
     built = build(workspace)
     screens, logic = built["T01_ScreenCatalogue.md"], built["T01_LogicCatalogue.md"]
-    for name in ("メインメニュー", "商品検索", "ピッキングリスト"):
+    for name in ("ホーム画面", "商品検索", "ピッキングリスト"):
         assert f"`{name}`" in screens
-    for name in ("q受注データ", "カクテキ倍数", "配送コースマスタ追加", "印刷設定"):
+    for name in ("q出荷データ", "パスタ倍数", "仕入先マスタ追加", "印刷設定"):
         assert f"`{name}`" in logic
 
 
@@ -382,7 +382,7 @@ def test_tables_without_a_primary_key_are_counted(workspace: Path) -> None:
 def test_the_unreferenced_list_says_it_is_not_a_list_of_dead_objects(
     workspace: Path,
 ) -> None:
-    """メインメニュー is unreferenced and is the startup form. Both are true."""
+    """ホーム画面 is unreferenced and is the startup form. Both are true."""
     screens = build(workspace)["T01_ScreenCatalogue.md"]
     assert "referenced by nothing (1)" in screens
     assert "startup form belongs in this list and is not dead" in screens
@@ -462,8 +462,8 @@ def test_a_screen_record_source_is_checked_too(workspace: Path) -> None:
     existed nowhere - so neither screen could open, and nothing said so.
     """
     logic = build(workspace)["T01_LogicCatalogue.md"]
-    assert "form メインメニュー" in logic
-    assert "`集計商品マスタ`" in logic
+    assert "form ホーム画面" in logic
+    assert "`取扱商品マスタ`" in logic
     assert "cannot open" in logic
 
 
@@ -473,7 +473,7 @@ def test_a_clean_application_says_so_rather_than_showing_an_empty_table(
     bundle = workspace / ".ak" / "bundles" / "bundle-abc"
     tables = bundle / "databases" / "tables.json"
     rows = json.loads(tables.read_text(encoding="utf-8"))
-    rows.append({"database_id": FE, "name": "集計商品マスタ",
+    rows.append({"database_id": FE, "name": "取扱商品マスタ",
                  "kind": "table", "metadata": {}})
     write(tables, rows)
     io.open(bundle / "code" / "access-sql" / "ccc.txt", "w", encoding="utf-8").write(
@@ -499,7 +499,7 @@ def test_a_recorded_screen_meaning_reaches_the_catalogue(workspace: Path) -> Non
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("""
 screens:
-  "form メインメニュー":
+  "form ホーム画面":
     meaning: The startup form; every day's work begins by choosing a task here.
     evidence_class: INTERVIEW
     source: 業務課 (Respondent One), 2026-09-07, asked by Asker One
@@ -572,7 +572,7 @@ tables:
 # --- the figure has to travel with the corpus (A15) -------------------------
 
 TRUNCATED_MAIN_MENU = {
-    "database_id": FE, "kind": "form", "name": "メインメニュー",
+    "database_id": FE, "kind": "form", "name": "ホーム画面",
     # The corrected export, in the bundle.
     "bundle": {"lines": 4886, "characters": 200000, "blocks": 114,
                "block_ends": 114, "procedures": 45, "procedure_ends": 45},
@@ -615,7 +615,7 @@ def test_a_disagreement_is_named_in_the_headline_and_in_the_row(
 
     assert "1 of 2 object(s) have a definition text" in screens
     row = next(line for line in screens.splitlines()
-               if line.startswith("|") and "メインメニュー" in line and "form" not in line[:6])
+               if line.startswith("|") and "ホーム画面" in line and "form" not in line[:6])
     # Block balance fires even though the file ends cleanly, which is the whole point.
     assert "77 Begin against 68 End" in row
     # And both routes' readings are compared, in the direction a real export moved: the
@@ -703,9 +703,9 @@ def test_every_generated_row_has_as_many_cells_as_its_header(workspace: Path) ->
 def test_an_empty_on_click_is_not_read_as_a_removed_handler(tmp_path: Path) -> None:
     """The legend said an empty `On click` is how a button whose handler was removed looks.
 
-    A real `発注点更新ボタン` showed the other case. Its definition has no `OnClick`, so the
-    cell is empty, and the form's module still holds `発注点更新ボタン_Click`, which opens
-    `発注点更新画面`: the handler was never connected, not removed. Phase 2 took the legend's
+    A real `在庫補充ボタン` showed the other case. Its definition has no `OnClick`, so the
+    cell is empty, and the form's module still holds `在庫補充ボタン_Click`, which opens
+    `在庫補充画面`: the handler was never connected, not removed. Phase 2 took the legend's
     one reading as fact and asked a customer what a deleted function used to do (E-13).
 
     The legend now says what an empty cell is - an empty property, so nothing runs - and
@@ -856,7 +856,7 @@ def _form_and_report_sharing_a_name(workspace: Path) -> None:
     """A form and a report both named `OrderSlip`, each with its own `F-` in Phase 2."""
     bundle = workspace / ".ak" / "bundles" / "bundle-abc"
     write(bundle / "ui" / "forms" / "inventory.json", [
-        {"database_id": FE, "name": "メインメニュー", "kind": "form"},
+        {"database_id": FE, "name": "ホーム画面", "kind": "form"},
         {"database_id": FE, "name": "OrderSlip", "kind": "form"},
     ])
     write(bundle / "ui" / "reports" / "inventory.json", [
@@ -875,7 +875,7 @@ def _form_and_report_sharing_a_name(workspace: Path) -> None:
         ]},
     ])
     write(workspace / "output" / "registers" / "T01_Identifiers.json", {"entries": [
-        {"id": "F-001", "namespace": "F-", "title": "メインメニュー"},
+        {"id": "F-001", "namespace": "F-", "title": "ホーム画面"},
         {"id": "F-002", "namespace": "F-", "title": "OrderSlip"},
         {"id": "F-003", "namespace": "F-", "title": "OrderSlip (report)"},
     ]})
@@ -892,7 +892,7 @@ def test_a_report_sharing_a_forms_name_keeps_its_own_phase2_id(workspace: Path) 
     assert "**F-002**" in form_row
     assert "**F-003**" in report_row
     # A title with no suffix still answers for the one object carrying that name.
-    assert catalogues.object_indices(workspace / "output")[("form", "メインメニュー")] == "F-001"
+    assert catalogues.object_indices(workspace / "output")[("form", "ホーム画面")] == "F-001"
     assert catalogues.screen_indices(workspace / "output")["OrderSlip"] == "F-002"
 
 
@@ -955,7 +955,7 @@ def _with_context(workspace: Path) -> Path:
          "reason": "linked table: not counted unless the exporter is run with CountLinkedRows True"},
     ])
     write(bundle / "databases" / "project-context.json", [
-        {"database_id": FE, "startup_form": "メインメニュー", "startup_show_db_window": False,
+        {"database_id": FE, "startup_form": "ホーム画面", "startup_show_db_window": False,
          "autoexec_present": True,
          "references": [
              {"name": "VBA", "guid": "{000204EF-0000-0000-C000-000000000046}", "major": 4, "minor": 0,
@@ -1002,10 +1002,10 @@ def test_entry_points_and_the_startup_form_in_the_unreferenced_list(workspace: P
     pages = build(_with_context(workspace))
     screens = next(text for name, text in pages.items() if "Screen" in name)
     assert "## Entry points" in screens
-    assert f"| {FE} | `メインメニュー` | present | False |" in screens
+    assert f"| {FE} | `ホーム画面` | present | False |" in screens
     assert f"| {BE} | **none declared** | absent | — |" in screens
-    # メインメニュー is opened by nothing in code, and the property says why that is fine.
-    assert f"| `メインメニュー` | {FE} | form (startup form) |" in screens
+    # ホーム画面 is opened by nothing in code, and the property says why that is fine.
+    assert f"| `ホーム画面` | {FE} | form (startup form) |" in screens
 
 
 def test_a_bundle_without_a_project_context_says_not_collected(workspace: Path) -> None:

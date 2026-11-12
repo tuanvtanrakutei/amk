@@ -216,7 +216,7 @@ a translation reads like a definition and is not one.
      Include here any object the application addresses by a name it BUILDS AT RUN
      TIME. One application has three: a staging table named `"受" & Format(date,"yyyymmdd")`, a
      query deleted and recreated each run, and four reports opened as
-     `"出荷数確認リスト" & <option group>`. None of those names is written down
+     `"入庫検品リスト" & <option group>`. None of those names is written down
      anywhere, so no reference search can find them and every one of them appears in
      the catalogue's "referenced by nothing" list while being in daily use. Where
      this pattern exists, say so here and quote the line - it is the sharpest case of

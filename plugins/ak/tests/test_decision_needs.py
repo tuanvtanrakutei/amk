@@ -707,7 +707,7 @@ def reviewed(root: Path) -> None:
     path = root / "input" / "decisions" / "needs-proposal.yaml"
     proposal = yaml.safe_load(path.read_text(encoding="utf-8"))
     proposal["needs"]["Q117"].update(default="AS-32", gap="UK-W01")
-    proposal["needs"]["Q118"].update(blocks=["object:商品情報入力表"], default=None)
+    proposal["needs"]["Q118"].update(blocks=["object:品目情報入力表"], default=None)
     del proposal["needs"]["UK-W01"]            # asked by Q117, so it needs no block of its own
     proposal["close"]["Q120"] = "A99-P4-CODE-003"
     path.write_text(yaml.safe_dump(proposal, allow_unicode=True, sort_keys=False), encoding="utf-8")

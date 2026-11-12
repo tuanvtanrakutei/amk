@@ -56,7 +56,7 @@ function Format-FieldShape($Fields) {
 # The three field names Access gives an ImportErrors table, in the UI language that
 # created it. Measured on one backend where both spellings exist: its two genuine
 # error tables read `エラー / フィールド / 行` and its two business masters caught by
-# the same shape read `集計分類コード / 集計分類名 / 配送分類コード`.
+# the same shape read `<code> / <name> / <class code>`.
 #
 # The field names, not the table name. The table name is user-editable and localized,
 # and this corpus already has a legitimate table matching the Japanese word for
@@ -288,7 +288,7 @@ $skippedQueries = 0
 # One line per table the shape rule drops, carrying its three field names. An
 # exclusion whose evidence is destroyed by the exclusion can only be trusted, never
 # reviewed: with the name alone nobody can tell `Error / Field / Row`, which is
-# Access's own bookkeeping, from `Ｐ分類 / Ｐ分類名 / 件数`, which is a business master.
+# Access's own bookkeeping, from `<code> / <name> / <count>`, which is a business master.
 # Backlog A22.
 $excludedByShape = [System.Collections.ArrayList]::new()
 # And one line per table the shape rule *would* have dropped before it had a second
@@ -489,7 +489,7 @@ function Read-JetLayer($Database) {
     # A saved specification declares the column layout of a headerless feed, and it can
     # be named by CODE as easily as by a link: one application had NO text links and six saved
     # specifications, four of them called by name from VBA -
-    # `TransferText acImportDelim, "受注データ定義", ...` and three more - declaring the
+    # `TransferText acImportDelim, "<specification name>", ...` and three more - declaring the
     # layout of four inbound CSV feeds. The DAO tier cannot see a TransferText call at
     # all when `skip_object_export` is set, so the condition was never answerable here.
     #

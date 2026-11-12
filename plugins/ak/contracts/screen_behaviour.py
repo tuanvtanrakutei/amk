@@ -10,15 +10,15 @@ Each of the three exists because reading a real application without it produced 
   `opens`      the navigation, as the application states it rather than as a plausible
                hierarchy. 39 edges in one application, and ten objects that open anything at all.
 
-  `built_opens` an open call whose target is CONCATENATED - `"出荷数確認リスト" & Me.fraレポート`.
+  `built_opens` an open call whose target is CONCATENATED - `"入庫検品リスト" & Me.fraタイプ`.
                The name is never written down, so no reference search can find it, and
                four of one application's nine "referenced by nothing" reports are opened this way and
                in daily use. Without this column that list reads as a deletion list.
 
-  `writes`     which tables a screen writes. One `入荷実績入力` wrote eleven - nearly
+  `writes`     which tables a screen writes. One `納入記録入力` wrote eleven - nearly
                every transaction table - and the phase document had recorded its purpose
                as "not established beyond the name" because nobody had counted. The
-               hidden `臨時受注取込画面` writes the same four as the live daily
+               hidden `臨時注文読込画面` writes the same four as the live daily
                import, which is the difference between "what is this button" and "is this
                the import that was replaced".
 
@@ -32,16 +32,16 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
-# `DoCmd.OpenForm "受注登録"` / `DoCmd.OpenReport "在庫表", acViewPreview`
+# `DoCmd.OpenForm "注文登録"` / `DoCmd.OpenReport "在庫表", acViewPreview`
 # The closing quote must END the name. The lookahead spans the whitespace on purpose:
 # written as `\s*(?![&\w])` the engine backtracks `\s*` to zero and the test passes on
 # the space. Without it this also matches the
 # literal half of a CONCATENATED call, inventing an edge to an object that does not
-# exist: one application opens `"出荷数確認リスト" & Me.fraレポート`, and the objects are
-# `出荷数確認リスト1` and `2` - there is no `出荷数確認リスト`.
+# exist: one application opens `"入庫検品リスト" & Me.fraタイプ`, and the objects are
+# `入庫検品リスト1` and `2` - there is no `入庫検品リスト`.
 OPEN_LITERAL = re.compile(
     r'(?i)DoCmd\.Open(Form|Report)\s+"([^"]+)"(?!\s*&)')
-# `DoCmd.OpenReport "出荷数確認リスト" & Me.fraレポート` - the name continues past the quote.
+# `DoCmd.OpenReport "入庫検品リスト" & Me.fraタイプ` - the name continues past the quote.
 OPEN_BUILT = re.compile(r'(?i)DoCmd\.Open(Form|Report)\s+("?[^,\n]*?"?\s*&[^,\n]+)')
 # Access SQL written into a string. The target is whatever follows the verb.
 WRITE = re.compile(
@@ -149,11 +149,11 @@ def option_choices(text: str, controls: Iterable[dict]) -> list[dict]:
     """Every option group, with the value and label of each choice it offers.
 
     The sharpest thing a control inventory can settle. One Phase 2 asked an operator
-    `What are the option-group values behind 出荷数確認リスト and 在庫数記入リスト?` and
-    routed it to warehouse operations as Q109 - while `fraレポート` sat in the bundle
+    `What are the option-group values behind 入庫検品リスト and 棚数記入リスト?` and
+    routed it to warehouse operations as Q109 - while `fraタイプ` sat in the bundle
     offering exactly two choices, `バラのみ` at value 1 and `ケースとバラ` at value 2,
-    defaulting to 2. `DoCmd.OpenReport "出荷数確認リスト" & Me.fraレポート` therefore opens
-    `出荷数確認リスト1` or `出荷数確認リスト2` and nothing else, and the four reports that
+    defaulting to 2. `DoCmd.OpenReport "入庫検品リスト" & Me.fraタイプ` therefore opens
+    `入庫検品リスト1` or `入庫検品リスト2` and nothing else, and the four reports that
     look referenced by nothing are named, bounded and explained.
 
     A question put to a person that the evidence already answers spends the one thing
@@ -215,17 +215,17 @@ def caption(text: str) -> str:
 
     An object name is what code and the catalogue use; a caption is what the person at
     the screen sees, and an interview or an operating procedure names the caption. One phase
-    published a screen called `受注登録` for that reason - a name no object in the
+    published a screen called `注文登録` for that reason - a name no object in the
     application carries. It is the caption on `受注入力画面`.
 
     The three captions this recovered from one application are each a finding on their own:
 
-      `メイン画面`               -> `メニュー`
-      `臨時受注取込画面`          -> `受注データ取込`, character for character the caption on
-                                 the live daily import `受注データ取込画面`. The hidden
+      `メイン画面`               -> `ホーム`
+      `臨時注文読込画面`          -> `注文ファイル読込`, character for character the caption on
+                                 the live daily import `注文ファイル読込画面`. The hidden
                                  screen does not merely write the same four tables; it
                                  presents itself to the operator as the same screen.
-      `翌日準備リスト`            -> `出荷差分リスト`, so the report an operator would ask for
+      `前日仕分リスト`            -> `仕分差分リスト`, so the report an operator would ask for
                                  by name is filed under a different one.
 
     An object may declare none, and Access then shows the object name. Returns "" there
@@ -236,7 +236,7 @@ def caption(text: str) -> str:
         # Form-level properties sit at exactly four spaces; a section or control opens
         # its own `Begin` at that depth and carries its properties deeper. Matching on
         # depth is what keeps a button's caption - one switchboard had one reading
-        # `受注登録` - from being read as the form's.
+        # `注文登録` - from being read as the form's.
         if line.startswith('    Caption =') and not line.startswith('     '):
             return line.split("=", 1)[1].strip().strip('"')
     return ""

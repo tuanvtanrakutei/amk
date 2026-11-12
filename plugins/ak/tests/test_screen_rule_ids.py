@@ -21,7 +21,7 @@ PACKAGE = Path(__file__).resolve().parents[1]
 SCRIPT = PACKAGE / "modernize" / "scripts" / "screen_rule_ids.py"
 RULE_TESTS = PACKAGE / "modernize" / "scripts" / "screen_rule_tests.py"
 
-SCREEN = "受注データ取込画面"
+SCREEN = "注文ファイル読込画面"
 
 
 def registry(*rows: tuple[str, str, str]) -> str:
@@ -67,7 +67,7 @@ def run(tmp_path: Path, reg: str, plan_text: str | None = None, register: list[s
     return proc.returncode, (json.loads(proc.stdout) if proc.stdout.strip().startswith("{") else None), proc.stderr
 
 
-REG = registry((SCREEN, "import-order-data", "IMP"), ("出荷数確認リスト印刷画面", "shipping-check-list", "SHP"))
+REG = registry((SCREEN, "import-order-data", "IMP"), ("入庫検品リスト印刷画面", "shipping-check-list", "SHP"))
 
 
 def kinds(report: dict) -> list[str]:
@@ -121,7 +121,7 @@ def test_a_duplicate_id_is_a_finding(tmp_path):
 
 def test_another_screens_prefix_is_a_finding(tmp_path):
     code, report, _ = run(tmp_path, REG, plan("BR-SHP-01 not ours"))
-    assert code == 1 and kinds(report) == ["other-screen"] and "出荷数確認リスト印刷画面" in report["findings"][0]
+    assert code == 1 and kinds(report) == ["other-screen"] and "入庫検品リスト印刷画面" in report["findings"][0]
 
 
 def test_an_unknown_scope_is_a_finding_not_a_pass(tmp_path):
@@ -142,7 +142,7 @@ def test_a_malformed_id_is_a_finding(tmp_path):
 
 
 def test_an_undeclared_prefix_is_proposed_not_assumed(tmp_path):
-    reg = registry((SCREEN, "import-order-data", ""), ("出荷数確認リスト印刷画面", "shipping-check-list", "SHP"))
+    reg = registry((SCREEN, "import-order-data", ""), ("入庫検品リスト印刷画面", "shipping-check-list", "SHP"))
     code, report, _ = run(tmp_path, reg, plan("BR-01 a"))
     assert code == 1 and report["prefix_state"] == "proposed" and report["prefix"] == "IOD"
     assert any("no rule_prefix is declared" in f for f in report["findings"])
@@ -176,7 +176,7 @@ def test_a_prefix_option_overrides_the_registry(tmp_path):
 
 
 def test_a_registry_without_the_column_still_works(tmp_path):
-    reg = "| # | screen | screen_key | status_be | status_fe |\n|---|---|---|---|---|\n| 1 | `受注データ取込画面` | `import-order-data` | `implemented` | `implemented` |\n"
+    reg = "| # | screen | screen_key | status_be | status_fe |\n|---|---|---|---|---|\n| 1 | `注文ファイル読込画面` | `import-order-data` | `implemented` | `implemented` |\n"
     code, report, _ = run(tmp_path, reg, plan("BR-01 a"))
     assert code == 1 and report["prefix_state"] == "proposed" and report["rows"][0]["propose"] == "BR-IOD-01"
 
@@ -266,7 +266,7 @@ def test_without_ak_the_register_named_in_the_project_config_is_read(tmp_path):
 
 
 def test_a_missing_rule_prefix_is_a_finding_only_when_a_row_needs_one(tmp_path):
-    reg = registry((SCREEN, "import-order-data", ""), ("出荷数確認リスト印刷画面", "shipping-check-list", "SHP"))
+    reg = registry((SCREEN, "import-order-data", ""), ("入庫検品リスト印刷画面", "shipping-check-list", "SHP"))
     code, report, _ = run(tmp_path, reg, plan("BR-ORD-01 real"), ["BR-ORD-01"])
     assert code == 0 and report["findings"] == [] and report["prefix_state"] == "proposed"
 

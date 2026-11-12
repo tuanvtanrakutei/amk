@@ -99,7 +99,7 @@ def test_distinct_japanese_names_do_not_conflict() -> None:
     """
     assert detect_record_conflicts([
         {"logical_id": "FORM_A", "kind": "form", "object_name": "受注入力", "sha256": "a" * 64},
-        {"logical_id": "FORM_B", "kind": "form", "object_name": "在庫照会", "sha256": "b" * 64},
+        {"logical_id": "FORM_B", "kind": "form", "object_name": "残高確認", "sha256": "b" * 64},
     ]) == []
 
 
@@ -115,14 +115,14 @@ def test_same_object_name_in_two_packages_does_not_conflict(tmp_path: Path) -> N
         root = tmp_path / package
         (root / "queries").mkdir(parents=True)
         raw = body.encode("utf-8")
-        (root / "queries" / "q受注データ.sql").write_bytes(raw)
+        (root / "queries" / "q注文ファイル.sql").write_bytes(raw)
         (root / "import-source-manifest.yaml").write_text(yaml.safe_dump({
             "version": "1.0",
             "producer": {"id": "synthetic", "version": "1.0.0"},
             "files": [{
-                "logical_id": f"{package}_Q_JUCHU", "path": "queries/q受注データ.sql",
+                "logical_id": f"{package}_Q_JUCHU", "path": "queries/q注文ファイル.sql",
                 "kind": "access_sql", "role": "frontend" if package == "FRONTEND" else "backend",
-                "sha256": sha256_bytes(raw), "encoding": "utf-8", "object_name": "q受注データ",
+                "sha256": sha256_bytes(raw), "encoding": "utf-8", "object_name": "q注文ファイル",
             }],
         }, allow_unicode=True), encoding="utf-8")
         artifacts.append({

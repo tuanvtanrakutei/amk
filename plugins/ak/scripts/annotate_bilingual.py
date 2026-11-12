@@ -63,10 +63,10 @@ ALREADY = re.compile(r"\s*\([a-z0-9_.\-]+\??(?:\s+partial)?\)")
 #
 # Four shapes are refused, each from a real defect in that run:
 NOT_A_NAME = (
-    ("/", "a path"),          # forms/受注データ取込画面.txt
+    ("/", "a path"),          # forms/請求書発行画面.txt
     ("\\", "a path"),         # \\server\data\受注.CSV
     (" ", "a phrase"),        # 店舗コード between 127000 and 127999
-    ("=", "code"),            # 棚卸除外ＦＬＧ = 0
+    ("=", "code"),            # 在庫除外ＦＬＧ = 0
     (":", "a column and a value"),   # 担当者:10 - `employee_10` names nothing
 )
 # Parentheses with something between them are a call or an alias already printed:

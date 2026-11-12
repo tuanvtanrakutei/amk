@@ -1051,7 +1051,7 @@ def definition_shapes(space: Any) -> dict[tuple[str, str, str], dict]:
     Read here because a figure nobody reads is not a signal. `check_export_completeness`
     writes `.ak/extracted/object-shapes.json` and, until now, nothing consumed it - so a
     reader tracing a screen's consumers over an incomplete corpus got absence with no
-    way to tell it from absence over a complete one. One project's `メインメニュー` sat in the
+    way to tell it from absence over a complete one. One project's startup form sat in the
     workspace twice, at 1,642 lines and at 4,886, and the two handlers that import every
     inbound file begin past line 4,000. Backlog A15: the figure has to travel with the
     corpus.
@@ -1214,7 +1214,7 @@ def object_indices(output: Path) -> dict[tuple[str, str], str]:
     """`F-nnn` per (kind, object name), read from the phase register.
 
     The catalogue and Phase 2 had no shared key. Phase 2 calls a screen `F-006` and the
-    catalogue listed it under `入荷実績入力` with a `No.` column that is a display row
+    catalogue listed it under its Japanese name with a `No.` column that is a display row
     number and changes when the bundle does - so a reader holding an `F-nnn` could not
     find the row, and a reader holding a row could not find the analysis. The index is
     allocated by the phase, so the catalogue reads it rather than inventing one.
@@ -1263,7 +1263,7 @@ def _interactive_controls(bundle: Path, forms: list, reports: list,
 
     `ui/controls.json` reached the bundle in A55 and only counts were ever read out of
     it. The cost was concrete: Phase 2 asked an operator `What are the option-group
-    values behind 出荷数確認リスト?` and routed it to warehouse operations, while the
+    values behind 入庫検品リスト?` and routed it to warehouse operations, while the
     answer sat in the bundle - two choices, `バラのみ` at 1 and `ケースとバラ` at 2.
 
     Decoration is counted and not listed. 448 labels, 135 lines and 87 rectangles
@@ -1545,8 +1545,8 @@ def _per_object_behaviour(bundle: Path, forms: list[dict], reports: list[dict],
 
     Every column here answers a question one project got wrong without it. `Opens a built name`
     is why "referenced by nothing" is not a deletion list - four of one project's nine were
-    opened as `"出荷数確認リスト" & Me.fraレポート`, a name no search can find. `Writes`
-    is how `入荷実績入力` turned out to write eleven tables while its recorded purpose
+    opened as `"在庫確認リスト" & Me.fraMode`, a name no search can find. `Writes`
+    is how an entry form turned out to write eleven tables while its recorded purpose
     was "not established beyond the name".
     """
     tables = {str(row.get("name") or "")

@@ -24,7 +24,7 @@ import pytest
 PACKAGE = Path(__file__).resolve().parents[1]
 SCRIPT = PACKAGE / "modernize" / "scripts" / "screen_record.py"
 
-SCREEN = "受注データ取込画面"
+SCREEN = "注文ファイル読込画面"
 KEY = "import-order-data"
 RECORDS = ("Coding_Records", "Test_Instruction", "Final_Acceptance")
 

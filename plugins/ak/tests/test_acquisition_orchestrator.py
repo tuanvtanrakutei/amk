@@ -38,18 +38,18 @@ def _drift_contribution(adapter_id: str, provenance: dict) -> dict:
 # export. That is legitimate; doing it silently is not. If the database has changed since
 # the export, the bundle mixes current schema with stale definitions and says nothing.
 def test_export_from_a_different_database_is_reported() -> None:
-    managed = _drift_contribution("managed_access", {"producer": "ak-managed-access", "source_hashes": {"A05_FRONTEND": "a" * 64}})
+    managed = _drift_contribution("managed_access", {"producer": "ak-managed-access", "source_hashes": {"A97_FRONTEND": "a" * 64}})
     imported = _drift_contribution("imported_sources", {
         "producer": "declared_import", "source_hashes": {"PKG:form:forms/F.txt": "c" * 64},
         "exported_from": {"PKG:form:forms/F.txt": {"sha256": "b" * 64, "path": "old.mdb"}},
     })
     _flag_export_drift([managed, imported])
     assert [failure["reason"] for failure in imported["failures"]] == ["EXPORT_SOURCE_DRIFT"]
-    assert "A05_FRONTEND" in imported["failures"][0]["detail"]
+    assert "A97_FRONTEND" in imported["failures"][0]["detail"]
 
 
 def test_export_from_the_acquired_database_is_not_reported() -> None:
-    managed = _drift_contribution("managed_access", {"producer": "ak-managed-access", "source_hashes": {"A05_FRONTEND": "a" * 64}})
+    managed = _drift_contribution("managed_access", {"producer": "ak-managed-access", "source_hashes": {"A97_FRONTEND": "a" * 64}})
     imported = _drift_contribution("imported_sources", {
         "producer": "declared_import", "source_hashes": {"PKG:form:forms/F.txt": "c" * 64},
         "exported_from": {"PKG:form:forms/F.txt": {"sha256": "a" * 64}},
@@ -61,7 +61,7 @@ def test_export_from_the_acquired_database_is_not_reported() -> None:
 # Silence is not evidence of a match. An export that never declared its source database
 # must not be reported as drifted, and must not be reported as current either.
 def test_export_without_a_declared_source_is_not_reported() -> None:
-    managed = _drift_contribution("managed_access", {"producer": "ak-managed-access", "source_hashes": {"A05_FRONTEND": "a" * 64}})
+    managed = _drift_contribution("managed_access", {"producer": "ak-managed-access", "source_hashes": {"A97_FRONTEND": "a" * 64}})
     imported = _drift_contribution("imported_sources", {
         "producer": "declared_import", "source_hashes": {"PKG:form:forms/F.txt": "c" * 64},
     })
