@@ -175,7 +175,10 @@ containers. The script runs no command: it finds the main checkout by reading th
 tests with docker faked: the printed arguments are fed to `worktree_main` in a dry run and name the worktree's
 container. No run was made on a real project. A service the line names that is neither the frontend nor the
 backend service is rewritten and then refused by `worktree exec` when it runs, because the script does not read
-the compose file. `plan_batch.py` and the group envelope still copy the five commands as configured.
+the compose file. `plan_batch.py` and the group envelope still copy the five commands as configured. Running the
+brief on a real project's config found that `TEST_CMD`, written as the config template asks (`... ./scripts/test.sh
+<module_path>`), was kept as configured because a whole `<name>` argument was read as a redirect; it is now a
+placeholder, printed unquoted for the agent to fill in, and a real redirect still keeps the line.
 
 The other gaps are not fixed. Each gap made an agent or the parent guess, re-derive something, or wait.
 

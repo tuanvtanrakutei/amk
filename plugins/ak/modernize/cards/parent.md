@@ -310,7 +310,7 @@ lists (git checks out tracked files only: no `.env`, no rows loaded), and starts
 frontend container of its own on a free port of `WORKTREE_PORTS`, warmed as `status` warms the main
 one (a cold server timed out the first `page.goto`). Edit and commit inside the worktree's folder.
 `e2e` runs `{{FE_E2E_TEST_CMD}}` against that container. Without `--backend` the worktree shares the
-main stack's backend; a branch that changes backend code needs it: a backend container of its
+main stack's backend; a branch that changes backend code needs `--backend`: a backend container of its
 own with the worktree's code mounted, a copy of the development database (`--db copy`, the default, dropped by `down`;
 `--db shared` uses the main one, no migrations), the git-ignored migration files copied from the
 main checkout and `{{MIGRATIONS_POLICY}}`'s steps run in it, and the frontend pointed at it (`WORKTREE_FRONTEND_ENV`,
