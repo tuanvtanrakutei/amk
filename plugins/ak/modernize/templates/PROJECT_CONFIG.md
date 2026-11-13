@@ -190,7 +190,9 @@ The stack every stage builds against and every check runs in. `dev_stack.py` (bo
 | `DEV_DB` | `{{DEV_DB}}` | `local-container`: `dev_stack.py` writes a gitignored `docker-compose.override.yml` beside the compose file with a PostgreSQL service and points the backend at it. `external`: the backend's `.env` names a database the developer's machine can reach. With `local-container`, a command that starts or stops a service names both files (`-f <compose> -f <override>`); `dev_stack.py status` prints it and checks the database connection itself |
 | `HEALTH_PATH` | `{{HEALTH_PATH}}` | Backend path that answers once it is up, e.g. `health/` |
 | `WORKTREE_COPY_FILES` | `n/a` | Optional. Git-ignored files a worktree needs, comma separated, relative to the repository root, e.g. `frontend/.env, backend/.env`. `dev_stack.py worktree up` copies each one the worktree lacks from the main checkout: git checks out tracked files only, and a worktree without its `.env` loaded no rows. Paths outside the repository are refused |
-| `WORKTREE_PORTS` | `3100-3299` | Optional. Host ports `dev_stack.py worktree up` picks from, the first free one per worktree, for that worktree's own frontend container. Keep it clear of the ports the compose file publishes |
+| `WORKTREE_PORTS` | `3100-3299` | Optional. Host ports `dev_stack.py worktree up` picks from, the first free one per container, for that worktree's own frontend container (and its backend container with `--backend`). Keep it clear of the ports the compose file publishes |
+| `WORKTREE_FRONTEND_ENV` | `n/a` | Optional. For `dev_stack.py worktree up --backend`: environment the worktree's frontend gets so it calls the worktree's backend, as `NAME=value`, separated by `;`, e.g. `VITE_API_URL=http://localhost:{backend_port}/api`. Needed when the frontend's API address is not an environment value of `FRONTEND_SERVICE` naming the backend service (those are rewritten without it). Placeholders: `{backend_port}`, `{backend_container}`, `{backend_target}`, `{frontend_port}`, `{frontend_container}`, `{frontend_target}`, `{main}` (the variable's value in the main stack) |
+| `WORKTREE_BACKEND_ENV` | `n/a` | Optional. For `worktree up --backend`: environment the worktree's backend gets, in the same form, e.g. `CORS_ALLOWED_ORIGINS={main},http://localhost:{frontend_port}; ALLOWED_HOSTS={main},{backend_container}`. Without it the worktree backend allows only the origins and hosts the main one allows |
 
 ## 13. Review Queue
 
@@ -208,6 +210,7 @@ Actions with an effect outside the repository, granted once for the project inst
 |---|---|---|---|---|
 | Capture from the legacy runtime (run the legacy application or its engine to save screenshots and outputs for parity) | {{fill: yes or no}} | {{fill: name}} | {{fill: YYYY-MM-DD}} | e.g. read-only queries; the reference copy only, never the live file |
 | Start, restart and stop the development stack (`dev_stack.py up`, `refresh`, `down`) | {{fill: yes or no}} | {{fill: name}} | {{fill: YYYY-MM-DD}} | e.g. only the containers of `COMPOSE_FILE` |
+| Start and remove a worktree's own containers (`dev_stack.py worktree up`, `worktree down`), and with `--backend` copy the development database into a new database and drop that copy | {{fill: yes or no}} | {{fill: name}} | {{fill: YYYY-MM-DD}} | e.g. only containers named `<project>-wt-*` and `<project>-wtbe-*`, and databases ending `_wt_<slug>` |
 
 ## Validation Checklist
 

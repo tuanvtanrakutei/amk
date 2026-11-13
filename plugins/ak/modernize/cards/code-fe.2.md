@@ -5,6 +5,45 @@
 > This card has 2 parts: `code-fe.md`, `code-fe.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from LEGACY_EVIDENCE.md -->
+> Source: LEGACY_EVIDENCE.md § 6.1 The Enriched Tier — When Stage 0 Is A Five-Phase Analysis
+
+### 6.1 The Enriched Tier — When Stage 0 Is A Five-Phase Analysis
+
+Items 5–7 above are stated generically because Stage 0's producer is unspecified. When the
+producer is a five-phase legacy analysis (this plugin is designed to run after one), those three
+optional items exist concretely, and become the **primary** Stage 1 input rather than a bonus:
+
+| Optional item above | Concrete artifact | Format |
+|---|---|---|
+| 5. Draft screen inventory | Phase2 §1 "Screen, Form, and Report Inventory"; per-screen purpose and what differs in Phase2 §3 (`### {FORM_ID} — {FORM_NAME}`); fields, controls and events in `ScreenCatalogue.md` | phase document |
+| 6. Dependency map | `TraceabilityMatrix.csv` (`traceability-row`: `screen`, `vba_event`, `processing`, `data_target`, `output`, `evidence_ids`) | schema-defined CSV |
+| 7. Extraction coverage report | `coverage.json` (`extracted` / `skipped` / `failed` / `unsupported` per object type), `failures/extraction-failures.json` | schema-defined JSON |
+
+Three more artifacts have no generic-contract equivalent above, because nothing in a manual or
+tool-agnostic handoff produces them:
+
+- **`Evidence.json`** (`evidenceItem`, schema-defined) — a hash-anchored evidence register.
+  `TRACEBACK_GATES.md` §Anchor Format cites its `id` in preference to a hand-built anchor
+  whenever it is present.
+- **`*_DecisionQueue.json`** (written by `$ak decisions`) — every open question, unknown and risk
+  the phases raised: who can answer, what it blocks, and what the pipeline proceeds on meanwhile.
+  Pre-flight step 8 reads it per screen through `scripts/screen_decisions.py`. Absent when the
+  project never ran `$ak decisions`; the pre-flight line says so.
+- **`run-state.json` → `phase_gates`** — per-phase `PENDING | READY | PUBLISHED | REJECTED`. A workspace built phase by phase writes no `run-state.json`; there `$ak conformance` on its `output/` is the gate (`MASTER_WORKFLOW.md` pre-flight step 5).
+  Pre-flight reads this before Stage 1 rather than judging evidence sufficiency by eye.
+
+**Precedence when both exist:** the enriched artifacts are the source Stage 1 reads; raw
+export directories (`{{EVIDENCE_CODE_DIR}}` etc.) remain the source for what the phases reference
+but do not embed — report output samples for Stage 4 format comparison, screenshots for Stage
+3b / G3 parity. Neither replaces §7's evidence sufficiency rule; a screen with `phase_gates:
+phase2 = PUBLISHED` but no matching raw output sample still has nothing to compare a Stage 4
+export against.
+
+State in the pre-flight report which tier was used for this screen. A run that silently fell
+back from the enriched tier to the generic minimum looks identical to one that had the
+stronger signal, and that silent equivalence is the failure this note exists to prevent.
+
+<!-- from LEGACY_EVIDENCE.md -->
 > Source: LEGACY_EVIDENCE.md § 6.5 When A Stage Measures The Legacy Differently: Errata
 
 ### 6.5 When A Stage Measures The Legacy Differently: Errata

@@ -138,8 +138,8 @@ branch switch of the shared checkout. Two sessions that shared one checkout and 
 branch changed the files under each other's edits and test runs.
 
 ```bash
-python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree up <branch> [--name <slug>] [--from <ref>]
-python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree exec <slug> -- <lint or unit test command>
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree up <branch> [--name <slug>] [--from <ref>] [--backend [--db copy|shared]]
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree exec <slug> [--backend] -- <lint or test command>
 python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree e2e <slug> [-- <runner args>]
 python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree down <slug> [--keep-worktree]
 ```
@@ -148,8 +148,16 @@ python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree down <slu
 lists (git checks out tracked files only, and a worktree without its `.env` loaded no rows), and starts a
 frontend container of its own on a free port of `WORKTREE_PORTS`, warmed like `dev_stack.py status`
 warms the main one (a cold dev server timed out the first `page.goto`). Edit and commit inside the
-worktree's folder. `e2e` runs `{{FE_E2E_TEST_CMD}}` against that container, and the worktree shares the
-main stack's backend. `down` refuses a worktree with uncommitted changes. A brief that sends an agent to
+worktree's folder. `e2e` runs `{{FE_E2E_TEST_CMD}}` against that container. Without `--backend` the worktree
+shares the main stack's backend. A branch that changes backend code needs `--backend`: a backend container of its
+own with the worktree's code mounted, a copy of the development database (`--db copy`, the default, dropped by `down`;
+`--db shared` uses the main one, no migrations), the git-ignored migration files copied from the
+main checkout and `{{MIGRATIONS_POLICY}}`'s steps run in it, and the frontend pointed at it (`WORKTREE_FRONTEND_ENV`,
+`WORKTREE_BACKEND_ENV`, §12). After a model change run `up --backend` again. A worktree's containers and its
+database copy are granted by one row of §14; when it is not `yes`, ask once ("May the pipeline
+start and remove containers of its own for a worktree and, with `--backend`, copy the development database into a
+new database `<database>_wt_<slug>` that `worktree down` drops? The main stack is never changed.") and write the
+answer there. `down` refuses a worktree with uncommitted changes and says what it removed and left. A brief that sends an agent to
 another branch names the `up` command and the worktree's folder, never `git checkout` or `git switch`.
 
 <!-- from MASTER_WORKFLOW.md -->
@@ -576,20 +584,3 @@ Where the project sets a trace or request identifier in middleware, it is attach
 - Not the per-screen design — the screen's contract (`screens/{screen_key}/contract.md`).
 
 Where this file conflicts with `BACKEND_CODING.md`, the backend-specific rule wins. Record the conflict in `Known_Issues.md`.
-
-<!-- from BACKEND_CODING.md -->
-> Source: BACKEND_CODING.md § 1. Project Layout
-
-## 1. Project Layout
-
-| Concern | Location |
-|---|---|
-| Serializers | `{{BACKEND_ROOT}}/{module}/serializers/{screen_or_domain}.py` |
-| Views | `{{BACKEND_ROOT}}/{module}/views/{screen_or_domain}.py` |
-| Services | `{{BACKEND_ROOT}}/{module}/services/{service_name}.py` |
-| URLs | `{{BACKEND_ROOT}}/{module}/urls.py`, included from the project URL conf |
-| Tests | `{{BACKEND_ROOT}}/{module}/tests/` |
-
-The `{module}` value comes from `Screens_Registry.md` for the screen being implemented. Do not invent module names.
-
-Business logic lives in the **service layer**, not in views or serializers. A view parses the request, calls a service, and maps the result or exception to a response. When a view starts containing conditionals about business rules, that logic belongs in a service.
