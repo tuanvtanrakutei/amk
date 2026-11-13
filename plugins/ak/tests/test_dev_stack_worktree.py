@@ -6,6 +6,7 @@ image, behind a profile, reaching the frontend by its service name.
 """
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -59,6 +60,7 @@ CONFIG_MD = """# PROJECT_CONFIG
 | `FE_E2E_TEST_CMD` | `docker compose -f .docker/docker-compose.yml --profile e2e run --rm --no-deps -T web_e2e npx playwright test` | |
 | `COMPOSE_FILE` | `.docker/docker-compose.yml` | |
 | `FRONTEND_SERVICE` | `web_frontend` | |
+| `BACKEND_SERVICE` | `web_backend` | |
 | `WORKTREE_COPY_FILES` | `frontend/.env, backend/.env, frontend/.env.local` | |
 | `WORKTREE_PORTS` | `3100-3299` | |
 """
@@ -269,3 +271,476 @@ def test_the_worktree_action_is_offered():
     proc = subprocess.run([sys.executable, str(PACKAGE / "modernize" / "scripts" / "dev_stack.py"), "worktree", "--help"],
                           capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0 and all(a in proc.stdout for a in ("up", "exec", "e2e", "down"))
+
+
+# --- the worktree's own backend (--backend) -----------------------------------------------------------
+
+def compose_be(main: Path) -> dict:
+    data = compose(main)
+    data["services"]["web_backend"].update({
+        "command": ["python", "manage.py", "runserver", "0.0.0.0:8000"],
+        "working_dir": "/app",
+        "environment": {"DB_NAME": "shop", "POSTGRES_PASSWORD": "pw", "CORS_ALLOWED_ORIGINS": "http://localhost:3000"},
+        "volumes": [{"type": "bind", "source": str(main / "backend"), "target": "/app"}],
+    })
+    return data
+
+
+OVERRIDE = {"services": {"db": {"environment": {"POSTGRES_USER": "postgres", "POSTGRES_PASSWORD": "pw",
+                                                 "POSTGRES_DB": "shop"}},
+                         "web_backend": {"environment": {"POSTGRES_HOST": "db", "DB_NAME": "shop"}}}}
+IGNORED = ("backend/shop/migrations/0001_initial.py" + chr(0) + "backend/shop/migrations/__init__.py" + chr(0)
+           + "backend/shop/views.py" + chr(0))
+
+
+@pytest.fixture
+def project_be(tmp_path, monkeypatch):
+    """`project` with a bind-mounted Django backend, a local database override, ignored migration
+    files and per-environment migrations. `state` steers the fake docker: `lenient` makes every
+    docker command succeed (for runs that are not dry), `db_running` and `exists` describe the main
+    stack's database, `fail` maps a command's text to (code, stderr)."""
+    main = tmp_path / "repo"
+    (main / "docs").mkdir(parents=True)
+    config_md = CONFIG_MD + "| `MIGRATIONS_POLICY` | `per-environment` | |\n"
+    (main / "docs" / "PROJECT_CONFIG.md").write_text(config_md, encoding="utf-8", newline="\n")
+    (main / ".docker").mkdir()
+    (main / ".docker" / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+    (main / ".docker" / "docker-compose.override.yml").write_text(json.dumps(OVERRIDE), encoding="utf-8")
+    (main / "frontend").mkdir()
+    (main / "frontend" / "package.json").write_text("{}\n", encoding="utf-8")
+    (main / "frontend" / ".env").write_text("VITE_X=1\n", encoding="utf-8")
+    (main / "backend" / "shop" / "migrations").mkdir(parents=True)
+    (main / "backend" / "manage.py").write_text("", encoding="utf-8")
+    (main / "backend" / ".env").write_text("DB_NAME=x\n", encoding="utf-8")
+    (main / "backend" / "shop" / "migrations" / "0001_initial.py").write_text("# generated\n", encoding="utf-8")
+    (main / "backend" / "shop" / "migrations" / "__init__.py").write_text("", encoding="utf-8")
+    calls: list[list[str]] = []
+    state = {"lenient": False, "db_running": True, "exists": False, "fail": {}}
+
+    def fake_run(cmd, cwd, check=False, timeout=None):
+        calls.append(list(cmd))
+        text = " ".join(cmd)
+        done = lambda code=0, out="", err="": subprocess.CompletedProcess(cmd, code, out, err)  # noqa: E731
+        for needle, (code, err) in state["fail"].items():
+            if needle in text:
+                return done(code, "", err)
+        if cmd[:3] == ["git", "rev-parse", "--path-format=absolute"]:
+            return done(0, str(main / ".git") + "\n")
+        if cmd[:3] == ["git", "-C", str(main)] and "ls-files" in cmd:
+            return done(0, IGNORED)
+        if cmd[:3] == ["git", "-C", str(main)] and "worktree" in cmd and "add" in cmd and state["lenient"]:
+            Path(cmd[-1]).mkdir(parents=True, exist_ok=True)
+            return done()
+        if cmd[:2] == ["docker", "compose"] and cmd[-3:] == ["ps", "-q", "db"]:
+            return done(0, "dbid\n" if state["db_running"] else "")
+        if cmd[:2] == ["docker", "inspect"]:
+            return done(0, "running\n") if cmd[-1] == "dbid" else done(1)
+        if cmd[:3] == ["docker", "exec", "dbid"] and "psql" in cmd:
+            return done(0, "1\n" if state["exists"] else "")
+        if cmd[:3] == ["docker", "exec", "dbid"] and "dropdb" in cmd:
+            state["exists"] = False
+            return done()
+        if cmd[0] == "docker" and cmd[1] not in ("inspect", "port") and state["lenient"]:
+            return done()
+        return done(1)
+
+    monkeypatch.setattr(dev_stack, "run", fake_run)
+    monkeypatch.setattr(dev_stack, "compose_config", lambda repo, files, profiles=None: compose_be(main))
+    monkeypatch.setattr(dev_stack, "port_is_free", lambda port: port >= 3102)
+    return main, calls, state
+
+
+def would_run(out: str) -> list[str]:
+    return [line[len("would run "):] for line in out.splitlines() if line.startswith("would run ")]
+
+
+def test_the_backend_container_name_cannot_be_any_frontends(tmp_path):
+    names = dev_stack.names_for(compose(tmp_path), "x")
+    assert names["backend"] == "shop-wtbe-x" and names["container"] == "shop-wt-x"
+    assert dev_stack.names_for(compose(tmp_path), "x-backend")["container"] != names["backend"]
+    assert not dev_stack.names_for(compose(tmp_path), "be-x")["container"].startswith("shop-wtbe-")
+
+
+def test_the_backend_container_repeats_the_service_with_the_worktree_mounted_and_no_fixed_address(tmp_path):
+    main, tree = tmp_path / "repo", tmp_path / "repo" / ".claude" / "worktrees" / "f-12"
+    data = compose_be(main)
+    data["services"]["web_backend"]["networks"]["shared_net"] = None
+    env = {"DB_NAME": "shop_wt_f_12", "POSTGRES_PASSWORD": "pw"}
+
+    create, connect, start = dev_stack.backend_commands(data, "web_backend", main, tree, "f-12", 3102, env, 3103)
+
+    assert create[:5] == ["docker", "create", "--name", "shop-wtbe-f-12", "--label"]
+    assert "ak.worktree=f-12" in create and "ak.worktree.frontend-port=3103" in create
+    assert create[create.index("-p") + 1] == "3102:8000"
+    assert f"{tree / 'backend'}:/app" in create and str(main / "backend") + ":" not in " ".join(create)
+    assert create[create.index("-w") + 1] == "/app"
+    assert "DB_NAME=shop_wt_f_12" in create
+    assert create[-5:] == ["shop-web_backend", "python", "manage.py", "runserver", "0.0.0.0:8000"]
+    assert not any(a.startswith("--ip") for a in create)
+    assert connect == ["docker", "network", "connect", "shared_net", "shop-wtbe-f-12"]
+    assert start == ["docker", "start", "shop-wtbe-f-12"]
+
+
+def test_a_backend_service_that_mounts_no_folder_of_the_checkout_gets_no_worktree_backend(project, capsys):
+    main, _ = project
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--dry-run", "--backend"]) == 2
+    out = capsys.readouterr().out
+    assert "mounts no folder of the checkout" in out and not would_run(out)
+
+
+def test_the_frontends_api_address_is_pointed_at_the_worktree_backend(tmp_path):
+    hosts = dev_stack.host_names(compose(tmp_path), "web_backend")
+    rewrite = dev_stack.url_rewriter(hosts, "shop-wtbe-f-12", "8001", 3102)
+    assert rewrite("http://web_backend:8000") == "http://shop-wtbe-f-12:8000"
+    assert rewrite("http://localhost:8001/api") == "http://localhost:3102/api"
+    assert rewrite("http://127.0.0.1:8001") == "http://127.0.0.1:3102"
+    assert rewrite("http://web_backend_x:8000") == "http://web_backend_x:8000"
+    assert rewrite("http://localhost:80010") == "http://localhost:80010"
+
+
+def test_a_container_name_and_an_alias_are_names_of_the_backend(tmp_path):
+    data = compose(tmp_path)
+    data["services"]["web_backend"]["container_name"] = "shop_api"
+    data["services"]["web_backend"]["networks"] = {"shop_net": {"aliases": ["api.internal"]}}
+    assert dev_stack.host_names(data, "web_backend") == {"web_backend", "shop_api", "api.internal"}
+
+
+def test_env_rows_expand_their_placeholders_and_refuse_unknown_ones():
+    fields = {"main": "http://localhost:3000", "frontend_port": "3103"}
+    assert dev_stack.expand_template("{main},http://localhost:{frontend_port}", fields, "ROW") \
+        == "http://localhost:3000,http://localhost:3103"
+    with pytest.raises(dev_stack.WorktreeError) as exc:
+        dev_stack.expand_template("{nope}", fields, "ROW")
+    assert "{nope}" in str(exc.value) and "{backend_port}" in str(exc.value)
+
+
+def test_an_env_row_that_is_not_name_equals_value_is_refused():
+    with pytest.raises(dev_stack.WorktreeError):
+        dev_stack.env_assignments("A=1; =2", "ROW")
+    assert dev_stack.env_assignments("A=x,y; B=z", "ROW") == [("A", "x,y"), ("B", "z")]
+    assert dev_stack.env_assignments(None, "ROW") == []
+
+
+def test_the_main_value_of_a_variable_comes_from_compose_then_the_env_file():
+    service = {"environment": {"A": "from-compose"}}
+    assert dev_stack.main_env_value(service, "A", {"A": "from-file"}) == "from-compose"
+    assert dev_stack.main_env_value(service, "B", {"B": "from-file"}) == "from-file"
+    assert dev_stack.main_env_value(service, "C", {}) == ""
+
+
+def test_the_database_copy_is_named_for_the_worktree_and_fits_postgres():
+    assert dev_stack.worktree_database("shop", "f-12") == "shop_wt_f_12"
+    name = dev_stack.worktree_database("d" * 60, "f-12")
+    assert len(name) == 63 and name.endswith("_wt_f_12") and name.startswith("ddd")
+
+
+def test_the_copy_is_dump_and_restore_and_a_drop_takes_only_a_copy():
+    cmds = dev_stack.copy_database_commands("dbid", "postgres", "shop", "shop_wt_f_12", "f-12")
+    assert [c[3] for c in cmds] == ["createdb", "pg_dump", "pg_restore", "rm"]
+    assert cmds[0][-3:] == ["-T", "template0", "shop_wt_f_12"]
+    assert cmds[1][6:] == ["-Fc", "-f", "/tmp/ak-wt-f-12.dump", "shop"]
+    assert "--exit-on-error" in cmds[2] and cmds[2][-2:] == ["shop_wt_f_12", "/tmp/ak-wt-f-12.dump"]
+    assert dev_stack.drop_database_command("dbid", "postgres", "shop_wt_f_12")[3:] == [
+        "dropdb", "-U", "postgres", "--if-exists", "shop_wt_f_12"]
+    for not_a_copy in ("shop", "shop_wt_x; drop", "wt"):
+        with pytest.raises(dev_stack.WorktreeError):
+            dev_stack.drop_database_command("dbid", "postgres", not_a_copy)
+
+
+def test_the_override_names_the_database_and_its_variable(project_be):
+    main, _, _ = project_be
+    compose_file = main / ".docker" / "docker-compose.yml"
+    override = compose_file.parent / "docker-compose.override.yml"
+    found = dev_stack.override_database(compose_file, "web_backend")
+    assert (found["name_env"], found["database"], found["user"]) == ("DB_NAME", "shop", "postgres")
+
+    override.write_text(json.dumps({"services": {"db": {"environment": {"POSTGRES_DB": "shop"}},
+                                                 "web_backend": {"environment": {"A": "shop", "B": "shop"}}}}),
+                        encoding="utf-8")
+    with pytest.raises(dev_stack.WorktreeError) as exc:
+        dev_stack.override_database(compose_file, "web_backend")
+    assert "--db shared" in str(exc.value) and "A, B" in str(exc.value)
+
+    override.write_text("services:\n  db: {}\n", encoding="utf-8")
+    with pytest.raises(dev_stack.WorktreeError) as exc:
+        dev_stack.override_database(compose_file, "web_backend")
+    assert "--db shared" in str(exc.value)
+
+    override.unlink()
+    assert dev_stack.override_database(compose_file, "web_backend") is None
+
+
+def test_ignored_migrations_are_the_migration_files_git_ignores(project_be):
+    main, _, _ = project_be
+    assert dev_stack.ignored_migrations(main, "backend") == [
+        "backend/shop/migrations/0001_initial.py", "backend/shop/migrations/__init__.py"]
+
+
+def test_up_backend_dry_run_prints_every_command_in_order(project_be, capsys):
+    main, calls, _ = project_be
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--dry-run", "--backend"]) == 0
+    out = capsys.readouterr().out
+    run_lines = would_run(out)
+
+    assert "copy      backend/shop/migrations/0001_initial.py" in out
+    assert "copy      backend/shop/migrations/__init__.py" in out and "views.py" not in out
+    assert "migrations 2 copied from the main checkout, 0 present" in out
+    database = [line for line in run_lines if "<db container>" in line and "dropdb" not in line]
+    assert [line.split("<db container> ")[1].split()[0] for line in database] == ["createdb", "pg_dump", "pg_restore", "rm"]
+    assert any("-T template0 shop_wt_f_12" in line for line in database)
+    assert any(line.endswith("/tmp/ak-wt-f-12.dump") and "rm -f" in line for line in database)
+    assert "dbid" not in out
+    create = next(i for i, line in enumerate(run_lines) if line.startswith("docker create --name shop-wtbe-f-12"))
+    assert "DB_NAME=shop_wt_f_12" in run_lines[create] and "POSTGRES_PASSWORD=***" in run_lines[create]
+    assert "=pw" not in out
+    assert run_lines[create + 1] == "docker start shop-wtbe-f-12"
+    make = next(i for i, line in enumerate(out.splitlines()) if "docker exec shop-wtbe-f-12 python manage.py makemigrations" in line)
+    migrate = next(i for i, line in enumerate(out.splitlines()) if "docker exec shop-wtbe-f-12 python manage.py migrate" in line)
+    assert make < migrate
+    run_frontend = next(i for i, line in enumerate(run_lines) if line.startswith("docker run -d --name shop-wt-f-12"))
+    assert run_frontend > create + 1
+    assert "-e VITE_API_URL=http://shop-wtbe-f-12:8000" in run_lines[run_frontend]
+    assert "--label ak.worktree.backend=shop-wtbe-f-12:3102" in run_lines[run_frontend]
+    assert "3103:3000" in run_lines[run_frontend] and "3102:8000" in run_lines[create]
+    commands = [" ".join(c) for c in calls] + run_lines
+    assert not any(c.startswith("docker compose") and any(w in c.split() for w in ("up", "down", "restart", "stop"))
+                   for c in commands)
+    assert not any("dropdb" in c for c in commands)
+
+
+def test_up_backend_with_an_external_database_stops_before_anything_is_created(project_be, capsys):
+    main, _, _ = project_be
+    (main / ".docker" / "docker-compose.override.yml").unlink()
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--dry-run", "--backend"]) == 2
+    out = capsys.readouterr().out
+    assert "--db shared" in out and not would_run(out) and "copy      " not in out
+
+
+def test_up_backend_with_a_shared_database_copies_and_migrates_nothing(project_be, capsys):
+    main, _, _ = project_be
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--dry-run",
+                           "--backend", "--db", "shared"]) == 0
+    out = capsys.readouterr().out
+    assert "createdb" not in out and "docker exec" not in out and "dropdb" not in out
+    assert "database  shared with the main stack" in out
+    assert "migrations 2 copied from the main checkout" in out  # the files match that database too
+    assert "-e DB_NAME=shop " in out and "shop_wt_" not in out  # the main database, by name
+    assert "docker create --name shop-wtbe-f-12" in out
+
+
+def test_up_backend_stops_when_the_frontend_cannot_be_pointed_at_it(project_be, monkeypatch, capsys):
+    main, _, _ = project_be
+    data = compose_be(main)
+    data["services"]["web_frontend"]["environment"] = {"CHOKIDAR_USEPOLLING": "true"}
+    monkeypatch.setattr(dev_stack, "compose_config", lambda repo, files, profiles=None: data)
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--dry-run", "--backend"]) == 2
+    out = capsys.readouterr().out
+    assert "WORKTREE_FRONTEND_ENV" in out and not would_run(out)
+
+
+def test_up_backend_takes_the_frontend_address_from_the_config_row(project_be, monkeypatch, capsys):
+    main, _, _ = project_be
+    data = compose_be(main)
+    data["services"]["web_frontend"]["environment"] = {"CHOKIDAR_USEPOLLING": "true"}
+    monkeypatch.setattr(dev_stack, "compose_config", lambda repo, files, profiles=None: data)
+    cfg = main / "docs" / "PROJECT_CONFIG.md"
+    cfg.write_text(cfg.read_text(encoding="utf-8")
+                   + "| `WORKTREE_FRONTEND_ENV` | `VITE_API_URL=http://localhost:{backend_port}/api` | |\n"
+                   + "| `WORKTREE_BACKEND_ENV` | `CORS_ALLOWED_ORIGINS={main},http://localhost:{frontend_port}` | |\n",
+                   encoding="utf-8", newline="\n")
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--dry-run", "--backend"]) == 0
+    out = capsys.readouterr().out
+    assert "-e VITE_API_URL=http://localhost:3102/api" in out
+    assert "-e CORS_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:3103" in out
+    assert "note      WORKTREE_BACKEND_ENV is not filled" not in out
+
+
+def test_an_unknown_placeholder_in_an_env_row_stops_before_anything_is_created(project_be, capsys):
+    main, _, _ = project_be
+    cfg = main / "docs" / "PROJECT_CONFIG.md"
+    cfg.write_text(cfg.read_text(encoding="utf-8") + "| `WORKTREE_BACKEND_ENV` | `A={nope}` | |\n",
+                   encoding="utf-8", newline="\n")
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--dry-run", "--backend"]) == 2
+    out = capsys.readouterr().out
+    assert "{nope}" in out and not would_run(out)
+
+
+def test_backend_options_without_backend_are_refused(project, capsys):
+    main, _ = project
+    for extra in (["--db", "shared"], ["--fresh-db"], ["--health-path", "ping/"], ["--backend-timeout", "5"]):
+        assert dev_stack.main(["worktree", "up", "feature/x", "--repo", str(main), "--dry-run"] + extra) == 2
+    out = capsys.readouterr().out
+    assert out.count("go with --backend") == 4 and not would_run(out)
+
+
+def test_up_without_backend_runs_no_backend_and_no_database_command(project_be, capsys):
+    main, _, _ = project_be
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "wtbe" not in out and "createdb" not in out and "pg_dump" not in out
+    assert "ak.worktree.backend" not in out and "VITE_API_URL=http://web_backend:8000" in out
+
+
+def test_a_backend_left_by_an_earlier_run_is_reported_not_removed(project_be, monkeypatch, capsys):
+    main, _, _ = project_be
+    real = dev_stack.container_state
+    monkeypatch.setattr(dev_stack, "container_state",
+                        lambda c, cwd: "running" if c == "shop-wtbe-f-12" else real(c, cwd))
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "backend   shop-wtbe-f-12 (from an earlier --backend; worktree down removes it)" in out
+    assert not any("shop-wtbe-f-12" in line for line in would_run(out))
+
+
+def test_a_database_copy_that_fails_is_dropped_and_up_stops(project_be, capsys):
+    main, calls, state = project_be
+    state["lenient"] = True
+    state["fail"] = {"pg_restore": (1, "restore boom")}
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--backend"]) == 2
+    out = capsys.readouterr().out
+    assert "restore boom" in out and "the partial copy shop_wt_f_12 was dropped" in out
+    joined = [" ".join(c) for c in calls]
+    assert any("dropdb -U postgres --if-exists shop_wt_f_12" in c for c in joined)
+    assert any(c.endswith("rm -f /tmp/ak-wt-f-12.dump") for c in joined)
+    assert not any(c.startswith("docker create") or c.startswith("docker run") for c in joined)
+
+
+def test_failed_migrations_stop_before_the_frontend_is_started(project_be, capsys):
+    main, calls, state = project_be
+    state["lenient"] = True
+    state["fail"] = {"manage.py migrate": (1, "migrate boom")}
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--backend"]) == 1
+    out = capsys.readouterr().out
+    joined = [" ".join(c) for c in calls]
+    assert "FAILED    migrations in shop-wtbe-f-12" in out and "worktree down f-12 removes what was started" in out
+    assert any(c.startswith("docker create --name shop-wtbe-f-12") for c in joined)
+    assert not any(c.startswith("docker run") for c in joined)
+    tree = main / ".claude" / "worktrees" / "f-12"
+    assert (tree / "backend" / "shop" / "migrations" / "0001_initial.py").is_file()
+
+
+def test_exec_reaches_the_backend_by_flag_or_by_its_service_name(project, capsys):
+    main, _ = project
+    base = ["worktree", "exec", "f-12", "--repo", str(main), "--dry-run"]
+    assert dev_stack.main(base + ["--backend", "--", "python", "manage.py", "test"]) == 0
+    assert dev_stack.main(base + ["--service", "web_backend", "--", "python", "manage.py", "test"]) == 0
+    assert dev_stack.main(base + ["--service", "web_frontend", "--", "pnpm", "run", "lint"]) == 0
+    assert dev_stack.main(base + ["--", "pnpm", "run", "lint"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "would run docker exec shop-wtbe-f-12 python manage.py test",
+        "would run docker exec shop-wtbe-f-12 python manage.py test",
+        "would run docker exec shop-wt-f-12 pnpm run lint",
+        "would run docker exec shop-wt-f-12 pnpm run lint"]
+
+
+def test_exec_passes_env_workdir_and_user_to_docker_exec(project, capsys):
+    main, _ = project
+    assert dev_stack.main(["worktree", "exec", "f-12", "--repo", str(main), "--dry-run", "--backend",
+                           "-e", "A=1", "-e", "TOKEN=s3", "-w", "/app", "-u", "1000", "--", "ls"]) == 0
+    assert capsys.readouterr().out.strip() == "would run docker exec -e A=1 -e TOKEN=*** -w /app -u 1000 shop-wtbe-f-12 ls"
+
+
+def test_exec_names_the_services_a_worktree_has_when_given_another(project, capsys):
+    main, _ = project
+    assert dev_stack.main(["worktree", "exec", "f-12", "--repo", str(main), "--dry-run",
+                           "--service", "web_e2e", "--", "ls"]) == 2
+    out = capsys.readouterr().out
+    assert "web_frontend" in out and "web_backend" in out and "worktree up --backend" in out
+
+
+def test_exec_refuses_an_env_that_is_not_name_equals_value(project, capsys):
+    main, _ = project
+    assert dev_stack.main(["worktree", "exec", "f-12", "--repo", str(main), "--dry-run", "-e", "NOVALUE", "--", "ls"]) == 2
+    assert "write NAME=VALUE" in capsys.readouterr().out
+
+
+def test_exec_in_a_backend_that_is_not_running_says_how_to_start_it(project, capsys):
+    main, _ = project
+    assert dev_stack.main(["worktree", "exec", "f-12", "--repo", str(main), "--backend", "--", "ls"]) == 2
+    assert "worktree up <branch> --name f-12 --backend" in capsys.readouterr().out
+
+
+def test_e2e_points_the_runner_at_the_worktree_backend_when_it_has_one(tmp_path):
+    main = tmp_path / "repo"
+    (main / "frontend").mkdir(parents=True)
+    (main / "frontend" / "package.json").write_text("{}", encoding="utf-8")
+    data = compose_be(main)
+    data["services"]["web_e2e"]["environment"]["API_URL"] = "http://web_backend:8000/api"
+    e2e = dev_stack.parse_compose_command("docker compose --profile e2e run --rm web_e2e npx playwright test")
+    own = {"hosts": {"web_backend"}, "container": "shop-wtbe-f-12", "published": "8001", "port": 3102}
+
+    with_backend = dev_stack.e2e_commands(data, "web_frontend", e2e, main, main / "wt", "f-12", [], own)
+    without = dev_stack.e2e_commands(data, "web_frontend", e2e, main, main / "wt", "f-12", [])
+
+    assert "API_URL=http://shop-wtbe-f-12:8000/api" in with_backend
+    assert "E2E_BASE_URL=http://shop-wt-f-12:3000/shop/" in with_backend
+    assert "API_URL=http://web_backend:8000/api" in without
+
+
+def test_the_e2e_command_finds_a_running_worktree_backend(project, monkeypatch, capsys):
+    main, _ = project
+    data = compose_be(main)
+    data["services"]["web_e2e"]["environment"]["API_URL"] = "http://localhost:8001/api"
+    monkeypatch.setattr(dev_stack, "compose_config", lambda repo, files, profiles=None: data)
+    monkeypatch.setattr(dev_stack, "container_state", lambda c, cwd: "running" if c == "shop-wtbe-f-12" else "absent")
+    monkeypatch.setattr(dev_stack, "published_host_port", lambda c, target, cwd: 3102)
+    assert dev_stack.main(["worktree", "e2e", "f-12", "--repo", str(main), "--dry-run"]) == 0
+    assert "API_URL=http://localhost:3102/api" in capsys.readouterr().out
+
+
+def test_down_removes_both_containers_and_drops_only_the_worktrees_copy(project_be, capsys):
+    main, _, _ = project_be
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--dry-run", "--keep-worktree"]) == 0
+    out = capsys.readouterr().out
+    run_lines = would_run(out)
+    assert "docker rm -f shop-wt-f-12" in run_lines and "docker rm -f shop-wtbe-f-12" in run_lines
+    assert "docker exec <db container> dropdb -U postgres --if-exists shop_wt_f_12" in run_lines
+    assert not any(line.endswith(" shop") for line in run_lines)
+    assert "kept      the main stack's containers and database (never touched)" in out
+
+
+def test_down_keep_database_leaves_the_copy_and_says_so(project_be, capsys):
+    main, _, _ = project_be
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--dry-run", "--keep-worktree",
+                           "--keep-database"]) == 0
+    out = capsys.readouterr().out
+    assert "dropdb" not in out and "kept      the database copy (--keep-database)" in out
+
+
+def test_down_says_what_it_removed_and_drops_the_copy_it_made(project_be, capsys):
+    main, calls, state = project_be
+    state["lenient"], state["exists"] = True, True
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--keep-worktree"]) == 0
+    out = capsys.readouterr().out
+    assert "removed   database shop_wt_f_12 (the worktree's copy; shop is untouched)" in out
+    assert "absent    shop-wt-f-12" in out and "absent    shop-wtbe-f-12" in out
+    drops = [c for c in calls if "dropdb" in c]
+    assert drops == [["docker", "exec", "dbid", "dropdb", "-U", "postgres", "--if-exists", "shop_wt_f_12"]]
+
+
+def test_down_reports_a_copy_that_is_already_gone(project_be, capsys):
+    main, calls, state = project_be
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--keep-worktree"]) == 0
+    assert "absent    database shop_wt_f_12" in capsys.readouterr().out
+    assert not any("dropdb" in c for c in calls)
+
+
+def test_down_leaves_the_copy_and_exits_1_when_the_database_service_is_not_running(project_be, capsys):
+    main, calls, state = project_be
+    state["db_running"] = False
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--keep-worktree"]) == 1
+    out = capsys.readouterr().out
+    assert "left      database shop_wt_f_12" in out and "worktree down f-12 --keep-worktree again" in out
+    assert not any("dropdb" in c for c in calls)
+
+
+def test_down_without_a_local_database_has_no_copy_to_drop(project, capsys):
+    main, calls = project
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--keep-worktree"]) == 0
+    assert "database  none to drop" in capsys.readouterr().out
+    assert not any("dropdb" in " ".join(c) for c in calls)
+
+
+def test_dry_run_masks_secret_values():
+    shown = dev_stack._show(["docker", "run", "-e", "DB_PASSWORD=x", "-e", "A=b", "-e", "API_TOKEN=t", "img", "DB_PASSWORD=y"])
+    assert shown == "docker run -e DB_PASSWORD=*** -e A=b -e API_TOKEN=*** img DB_PASSWORD=y"

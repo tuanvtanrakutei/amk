@@ -138,8 +138,8 @@ branch switch of the shared checkout. Two sessions that shared one checkout and 
 branch changed the files under each other's edits and test runs.
 
 ```bash
-python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree up <branch> [--name <slug>] [--from <ref>]
-python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree exec <slug> -- <lint or unit test command>
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree up <branch> [--name <slug>] [--from <ref>] [--backend [--db copy|shared]]
+python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree exec <slug> [--backend] -- <lint or test command>
 python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree e2e <slug> [-- <runner args>]
 python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree down <slug> [--keep-worktree]
 ```
@@ -148,8 +148,16 @@ python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree down <slu
 lists (git checks out tracked files only, and a worktree without its `.env` loaded no rows), and starts a
 frontend container of its own on a free port of `WORKTREE_PORTS`, warmed like `dev_stack.py status`
 warms the main one (a cold dev server timed out the first `page.goto`). Edit and commit inside the
-worktree's folder. `e2e` runs `{{FE_E2E_TEST_CMD}}` against that container, and the worktree shares the
-main stack's backend. `down` refuses a worktree with uncommitted changes. A brief that sends an agent to
+worktree's folder. `e2e` runs `{{FE_E2E_TEST_CMD}}` against that container. Without `--backend` the worktree
+shares the main stack's backend. A branch that changes backend code needs `--backend`: a backend container of its
+own with the worktree's code mounted, a copy of the development database (`--db copy`, the default, dropped by `down`;
+`--db shared` uses the main one, no migrations), the git-ignored migration files copied from the
+main checkout and `{{MIGRATIONS_POLICY}}`'s steps run in it, and the frontend pointed at it (`WORKTREE_FRONTEND_ENV`,
+`WORKTREE_BACKEND_ENV`, §12). After a model change run `up --backend` again. A worktree's containers and its
+database copy are granted by one row of §14; when it is not `yes`, ask once ("May the pipeline
+start and remove containers of its own for a worktree and, with `--backend`, copy the development database into a
+new database `<database>_wt_<slug>` that `worktree down` drops? The main stack is never changed.") and write the
+answer there. `down` refuses a worktree with uncommitted changes and says what it removed and left. A brief that sends an agent to
 another branch names the `up` command and the worktree's folder, never `git checkout` or `git switch`.
 
 <!-- from MASTER_WORKFLOW.md -->
@@ -535,42 +543,3 @@ Stage 3b complete.
       MEDIUM #3: keyboard Enter-to-next-field recorded as preserved, not implemented → issue row added
   - Next: awaiting decision on HIGH #1 before Stage 4a
 ```
-
-<!-- from LEGACY_EVIDENCE.md -->
-> Source: LEGACY_EVIDENCE.md § 6.1 The Enriched Tier — When Stage 0 Is A Five-Phase Analysis
-
-### 6.1 The Enriched Tier — When Stage 0 Is A Five-Phase Analysis
-
-Items 5–7 above are stated generically because Stage 0's producer is unspecified. When the
-producer is a five-phase legacy analysis (this plugin is designed to run after one), those three
-optional items exist concretely, and become the **primary** Stage 1 input rather than a bonus:
-
-| Optional item above | Concrete artifact | Format |
-|---|---|---|
-| 5. Draft screen inventory | Phase2 §1 "Screen, Form, and Report Inventory"; per-screen purpose and what differs in Phase2 §3 (`### {FORM_ID} — {FORM_NAME}`); fields, controls and events in `ScreenCatalogue.md` | phase document |
-| 6. Dependency map | `TraceabilityMatrix.csv` (`traceability-row`: `screen`, `vba_event`, `processing`, `data_target`, `output`, `evidence_ids`) | schema-defined CSV |
-| 7. Extraction coverage report | `coverage.json` (`extracted` / `skipped` / `failed` / `unsupported` per object type), `failures/extraction-failures.json` | schema-defined JSON |
-
-Three more artifacts have no generic-contract equivalent above, because nothing in a manual or
-tool-agnostic handoff produces them:
-
-- **`Evidence.json`** (`evidenceItem`, schema-defined) — a hash-anchored evidence register.
-  `TRACEBACK_GATES.md` §Anchor Format cites its `id` in preference to a hand-built anchor
-  whenever it is present.
-- **`*_DecisionQueue.json`** (written by `$ak decisions`) — every open question, unknown and risk
-  the phases raised: who can answer, what it blocks, and what the pipeline proceeds on meanwhile.
-  Pre-flight step 8 reads it per screen through `scripts/screen_decisions.py`. Absent when the
-  project never ran `$ak decisions`; the pre-flight line says so.
-- **`run-state.json` → `phase_gates`** — per-phase `PENDING | READY | PUBLISHED | REJECTED`. A workspace built phase by phase writes no `run-state.json`; there `$ak conformance` on its `output/` is the gate (`MASTER_WORKFLOW.md` pre-flight step 5).
-  Pre-flight reads this before Stage 1 rather than judging evidence sufficiency by eye.
-
-**Precedence when both exist:** the enriched artifacts are the source Stage 1 reads; raw
-export directories (`{{EVIDENCE_CODE_DIR}}` etc.) remain the source for what the phases reference
-but do not embed — report output samples for Stage 4 format comparison, screenshots for Stage
-3b / G3 parity. Neither replaces §7's evidence sufficiency rule; a screen with `phase_gates:
-phase2 = PUBLISHED` but no matching raw output sample still has nothing to compare a Stage 4
-export against.
-
-State in the pre-flight report which tier was used for this screen. A run that silently fell
-back from the enriched tier to the generic minimum looks identical to one that had the
-stronger signal, and that silent equivalence is the failure this note exists to prevent.

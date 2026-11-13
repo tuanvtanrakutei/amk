@@ -29,22 +29,25 @@ files under their edits and test runs. A plain `git worktree add` was not enough
 checks out tracked files only, so the worktree had none of the ignored `.env` files and loaded
 no rows, and its new dev server was cold, so the first `page.goto` timed out.
 
-  worktree up <branch> [--name SLUG] [--from REF]
+  worktree up <branch> [--name SLUG] [--from REF] [--backend [--db copy|shared] [--fresh-db]]
           add the worktree under `.claude/worktrees/<slug>` of the main checkout, copy the
           files `WORKTREE_COPY_FILES` lists, start a frontend container of its own on a free
           port of `WORKTREE_PORTS` (node_modules in a Docker volume, a shared pnpm store),
-          wait for it and warm it with the same import-graph walk
-  worktree exec <slug> -- <command>      run a command in that container (lint, unit tests)
+          wait for it and warm it with the same import-graph walk; with --backend, first a
+          backend container of its own (the worktree's code mounted, a copy of the local
+          database `<db>_wt_<slug>` unless --db shared, the ignored migration files copied from
+          the main checkout and MIGRATIONS_POLICY's steps run), the frontend pointed at it
+  worktree exec <slug> [--backend] -- <command>   run a command in the frontend (or backend) container
   worktree e2e <slug> [runner args]      run `FE_E2E_TEST_CMD` against that container
   worktree down <slug> [--keep-worktree] [--force]
-          remove the container and its node_modules volume, then the worktree; a worktree with
-          uncommitted changes is kept unless --force
+          remove the containers, the node_modules volume and the database copy (unless
+          --keep-database), then the worktree; a worktree with uncommitted changes is kept unless --force
 
 The frontend container repeats the compose frontend service (`FRONTEND_SERVICE` of
 `COMPOSE_FILE`): its image, networks, environment, command and container port, with every bind
 mount under the main checkout pointed at the worktree. The e2e run repeats the service that
 `FE_E2E_TEST_CMD` names the same way, with the frontend's host name pointed at the worktree's
-container. The tests share the main stack's backend. `--dry-run` prints what would run.
+container. Without --backend the tests share the main stack's backend. `--dry-run` prints what would run.
 
 Both `up` and `status` check the database itself, not only the backend's health URL: a
 health path that does not touch the database answers while the database is down, and every
@@ -377,12 +380,22 @@ def stack_problems(expected: list[str], states: dict[str, dict], hashes: dict[st
     return problems
 
 
-def database_check(base: list[str], backend: str, repo: Path) -> tuple[bool, str]:
-    proc = run(base + ["exec", "-T", backend, "python", "manage.py", "shell", "-c", DB_PING], repo, timeout=120)
+def _ping_result(proc: subprocess.CompletedProcess) -> tuple[bool, str]:
     lines = (proc.stdout + proc.stderr).strip().splitlines()
     if proc.returncode == 0 and lines and lines[-1].strip() == "connected":
         return True, "connected"
     return False, lines[-1].strip() if lines else f"exit {proc.returncode}"
+
+
+def database_check(base: list[str], backend: str, repo: Path) -> tuple[bool, str]:
+    return _ping_result(run(base + ["exec", "-T", backend, "python", "manage.py", "shell", "-c", DB_PING],
+                            repo, timeout=120))
+
+
+def container_database_check(container: str, cwd: Path) -> tuple[bool, str]:
+    """The same check from a container started outside compose (a worktree's backend)."""
+    return _ping_result(run(["docker", "exec", container, "python", "manage.py", "shell", "-c", DB_PING],
+                            cwd, timeout=120))
 
 
 def wait_http(url: str, seconds: int) -> tuple[bool, str]:
@@ -489,6 +502,17 @@ VALUE_OPTIONS = {"-e", "--env", "-u", "--user", "-w", "--workdir", "--index", "-
                  "--publish", "--name", "--entrypoint", "-l", "--label", "--cap-add", "--cap-drop"}
 GLOBAL_VALUE_OPTIONS = {"-f", "--file", "-p", "--project-name", "--profile", "--env-file",
                         "--project-directory", "--ansi", "--parallel", "--progress"}
+DB_COPY_SUFFIX = "_wt_"
+PG_IDENT_MAX = 63
+DB_IDENT_RE = re.compile(r"^[A-Za-z0-9_]+$")
+BACKEND_LABEL = "ak.worktree.backend"  # on the frontend: "<backend container>:<backend host port>"
+FRONTEND_PORT_LABEL = "ak.worktree.frontend-port"  # on the backend: the frontend's host port
+ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+TEMPLATE_RE = re.compile(r"\{([a-z_]+)\}")
+TEMPLATE_FIELDS = ("backend_port", "backend_container", "backend_target",
+                   "frontend_port", "frontend_container", "frontend_target", "main")
+SECRET_NAME_RE = re.compile(r"(?i)pass|secret|token|key")
+DRY_DB_CONTAINER = "<db container>"  # what a dry run prints for the database container it did not look up
 
 
 class WorktreeError(Exception):
@@ -593,8 +617,10 @@ def main_checkout(repo: Path) -> Path:
 
 def names_for(config: dict, slug: str) -> dict[str, str]:
     project = re.sub(r"[^a-z0-9_.-]+", "-", str(config.get("name") or "stack").lower()).strip("-") or "stack"
-    return {"container": f"{project}-wt-{slug}", "node_modules": f"{project}-wt-{slug}-node_modules",
-            "store": f"{project}-pnpm-store"}
+    # `wtbe`, not `wt-<slug>-backend`: that is the frontend of a slug ending in `-backend`. A dash,
+    # not an underscore: Django refuses a Host header with an underscore.
+    return {"container": f"{project}-wt-{slug}", "backend": f"{project}-wtbe-{slug}",
+            "node_modules": f"{project}-wt-{slug}-node_modules", "store": f"{project}-pnpm-store"}
 
 
 def service_image(config: dict, service: str) -> str:
@@ -695,21 +721,25 @@ def command_args(service: dict) -> list[str]:
 
 
 def frontend_commands(config: dict, frontend: str, main: Path, tree: Path, slug: str, port: int,
-                      package_manager: str | None) -> list[list[str]]:
-    """`docker run` for the worktree's frontend container, then a `network connect` per extra network."""
+                      package_manager: str | None, environment: dict | None = None,
+                      labels: dict[str, str] | None = None) -> list[list[str]]:
+    """`docker run` for the worktree's frontend container, then a `network connect` per extra network.
+    `environment` replaces the service's (the one pointed at the worktree's backend); `labels` are added."""
     svc = config["services"][frontend]
+    environment = svc.get("environment") if environment is None else environment
     names = names_for(config, slug)
     target = container_port(svc)
     if target is None:
         raise WorktreeError(f"service {frontend} publishes no port; the worktree's container has nothing to map")
     nets = service_networks(config, frontend)
     mounts, _ = mount_args(svc, main, tree, names["node_modules"])
-    cmd = ["docker", "run", "-d", "--name", names["container"], "--label", f"ak.worktree={slug}",
-           "--network", nets[0], "-p", f"{port}:{target}"] + mounts
+    cmd = ["docker", "run", "-d", "--name", names["container"], "--label", f"ak.worktree={slug}"]
+    cmd += [a for k, v in (labels or {}).items() for a in ("--label", f"{k}={v}")]
+    cmd += ["--network", nets[0], "-p", f"{port}:{target}"] + mounts
     if (package_manager or "").strip().lower() == "pnpm":
         cmd += ["-v", f"{names['store']}:/pnpm-store", "-e", "npm_config_store_dir=/pnpm-store"]
-    cmd += env_args(svc.get("environment"))
-    if "CI" not in (svc.get("environment") or {}):
+    cmd += env_args(environment)
+    if "CI" not in (environment or {}):
         # A new volume starts with the image's node_modules, and an installer that wants to
         # replace them asks first; with no terminal it aborts unless CI is set.
         cmd += ["-e", "CI=true"]
@@ -718,6 +748,200 @@ def frontend_commands(config: dict, frontend: str, main: Path, tree: Path, slug:
     entry, rest = command_args(svc)
     cmd += entry + [service_image(config, frontend)] + rest
     return [cmd] + [["docker", "network", "connect", n, names["container"]] for n in nets[1:]]
+
+
+def host_names(config: dict, service: str) -> set[str]:
+    """The names other containers reach a service by: the service, its container_name, its aliases."""
+    svc = config["services"][service]
+    names = {service} | ({str(svc["container_name"])} if svc.get("container_name") else set())
+    nets = svc.get("networks")
+    for opts in (nets.values() if isinstance(nets, dict) else []):
+        names |= {str(a) for a in (opts or {}).get("aliases") or []}
+    return names
+
+
+def url_rewriter(hosts: set[str], to_host: str, published: str | None, to_port: int | None):
+    """A function str -> str: `//<host>` of one of `hosts` becomes `//<to_host>` (the container port
+    stays), and `//localhost:<published>` or `//127.0.0.1:<published>` gets `to_port`."""
+    by_name = re.compile(r"(?<=//)(" + "|".join(re.escape(h) for h in sorted(hosts, key=len, reverse=True))
+                         + r")(?=[:/]|$)")
+    by_port = (re.compile(r"(?<=//)(localhost|127\.0\.0\.1):" + re.escape(str(published)) + r"(?=/|$)")
+               if published else None)
+
+    def rewrite(value: str) -> str:
+        value = by_name.sub(to_host, value)
+        if by_port is not None and to_port is not None:
+            value = by_port.sub(lambda m: f"{m.group(1)}:{to_port}", value)
+        return value
+    return rewrite
+
+
+def rewrite_env(environment: dict | None, rewrite) -> tuple[dict, list[tuple[str, str, str]]]:
+    """The environment with `rewrite` applied to every value, and the (name, old, new) it changed."""
+    out, changed = {}, []
+    for key, value in (environment or {}).items():
+        new = rewrite(str(value)) if value is not None else None
+        out[key] = new
+        if value is not None and new != str(value):
+            changed.append((str(key), str(value), new))
+    return out, changed
+
+
+def env_assignments(value: str | None, row: str) -> list[tuple[str, str]]:
+    """`NAME=template; NAME=template` of a WORKTREE_*_ENV row; absent -> []."""
+    out = []
+    for item in (value or "").split(";"):
+        item = item.strip()
+        if not item:
+            continue
+        name, sep, template = item.partition("=")
+        if not sep or not ENV_NAME_RE.match(name.strip()):
+            raise WorktreeError(f"{row} {item!r}: write NAME=value, assignments separated by ';'")
+        out.append((name.strip(), template.strip()))
+    return out
+
+
+def expand_template(template: str, fields: dict[str, str], row: str) -> str:
+    def one(m: re.Match) -> str:
+        if m.group(1) not in TEMPLATE_FIELDS:
+            raise WorktreeError(f"{row}: unknown placeholder {{{m.group(1)}}}; use "
+                                + ", ".join("{" + f + "}" for f in TEMPLATE_FIELDS))
+        return fields.get(m.group(1), "")
+    return TEMPLATE_RE.sub(one, template)
+
+
+def main_env_value(service: dict, name: str, env_file: dict[str, str]) -> str:
+    """A variable's value in the main stack: the compose environment, else the backend's .env."""
+    value = (service.get("environment") or {}).get(name)
+    return str(value) if value is not None else env_file.get(name, "")
+
+
+def shown_env(name: str, value: str) -> str:
+    return f"{name}={'***' if SECRET_NAME_RE.search(name) else value}"
+
+
+def backend_mount_args(service: dict, main: Path, tree: Path) -> tuple[list[str], bool]:
+    """`-v` arguments for the backend: binds under the main checkout pointed at the worktree, others
+    as they are, named volumes shared. The flag says whether any bind is the checkout's code."""
+    args, ours = [], False
+    for vol in service.get("volumes") or []:
+        if not isinstance(vol, dict):
+            continue
+        target, kind, source = str(vol.get("target") or ""), vol.get("type"), vol.get("source")
+        if kind == "bind" and source:
+            rel = _under(str(source), main)
+            ours |= rel is not None
+            args += ["-v", f"{tree / rel if rel is not None else Path(str(source))}:{target}"]
+        elif kind == "volume" and source:
+            args += ["-v", f"{source}:{target}"]
+        elif target:
+            args += ["-v", target]
+    return args, ours
+
+
+def backend_commands(config: dict, backend: str, main: Path, tree: Path, slug: str, port: int,
+                     environment: dict, frontend_port: int) -> list[list[str]]:
+    """`docker create` of the worktree's backend, a `network connect` per extra network, then
+    `docker start`: every network is attached before the backend first reaches the database. No
+    fixed address is passed, so it never takes the main backend's."""
+    svc = config["services"][backend]
+    names = names_for(config, slug)
+    target = container_port(svc)
+    if target is None:
+        raise WorktreeError(f"service {backend} publishes no port; the worktree's backend has nothing to map")
+    nets = service_networks(config, backend)
+    mounts, _ = backend_mount_args(svc, main, tree)
+    cmd = ["docker", "create", "--name", names["backend"], "--label", f"ak.worktree={slug}",
+           "--label", "ak.worktree.role=backend", "--label", f"{FRONTEND_PORT_LABEL}={frontend_port}",
+           "--network", nets[0], "-p", f"{port}:{target}"] + mounts + env_args(environment)
+    if svc.get("working_dir"):
+        cmd += ["-w", str(svc["working_dir"])]
+    entry, rest = command_args(svc)
+    cmd += entry + [service_image(config, backend)] + rest
+    return ([cmd] + [["docker", "network", "connect", n, names["backend"]] for n in nets[1:]]
+            + [["docker", "start", names["backend"]]])
+
+
+def override_database(compose: Path, backend: str) -> dict | None:
+    """The local database `dev_stack.py up` wrote into the override: {"user", "database",
+    "name_env", "override"}; None when there is no override (the database is external)."""
+    path = compose.parent / OVERRIDE_NAME
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        raise WorktreeError(f"{path} is not the JSON file dev_stack.py up writes; --db copy needs it (or use --db shared)")
+    found = data.get("services") if isinstance(data, dict) else None
+    found = found if isinstance(found, dict) else {}
+    db_env = (found.get(DB_SERVICE) or {}).get("environment") if isinstance(found.get(DB_SERVICE), dict) else None
+    be_env = (found.get(backend) or {}).get("environment") if isinstance(found.get(backend), dict) else None
+    if not isinstance(db_env, dict) or not isinstance(be_env, dict):
+        raise WorktreeError(f"{path} has no {DB_SERVICE} service or no {backend} service; run dev_stack.py up "
+                            "in the main checkout, or use --db shared")
+    user, database = str(db_env.get("POSTGRES_USER") or "postgres"), str(db_env.get("POSTGRES_DB") or "")
+    keys = [str(k) for k, v in be_env.items() if str(v) == database]
+    if len(keys) != 1:
+        raise WorktreeError(f"cannot tell which variable of service {backend} names the database in {path} "
+                            f"({', '.join(keys) or 'none'} hold {database!r}); use --db shared")
+    if not DB_IDENT_RE.match(database):
+        raise WorktreeError(f"the database name {database!r} has characters the copy does not handle; use --db shared")
+    return {"user": user, "database": database, "name_env": keys[0], "override": path}
+
+
+def worktree_database(database: str, slug: str) -> str:
+    """`<database>_wt_<slug>`, `-` as `_`, cut from the left part to PostgreSQL's 63 characters."""
+    suffix = DB_COPY_SUFFIX + slug.replace("-", "_")
+    return database[:PG_IDENT_MAX - len(suffix)] + suffix
+
+
+def db_container(base: list[str], cwd: Path) -> str | None:
+    """The running container of the main stack's database service, or None."""
+    ident = (run(base + ["ps", "-q", DB_SERVICE], cwd).stdout.strip().splitlines() or [""])[0].strip()
+    return ident if ident and container_state(ident, cwd) == "running" else None
+
+
+def database_exists(container: str, user: str, name: str, cwd: Path) -> bool:
+    proc = run(["docker", "exec", container, "psql", "-U", user, "-d", "postgres", "-tAc",
+                f"SELECT 1 FROM pg_database WHERE datname = '{name}'"], cwd)
+    return proc.returncode == 0 and proc.stdout.strip() == "1"
+
+
+def copy_database_commands(container: str, user: str, source: str, target: str, slug: str) -> list[list[str]]:
+    dump = f"/tmp/ak-wt-{slug}.dump"
+    return [
+        ["docker", "exec", container, "createdb", "-U", user, "-T", "template0", target],
+        ["docker", "exec", container, "pg_dump", "-U", user, "-Fc", "-f", dump, source],
+        ["docker", "exec", container, "pg_restore", "-U", user, "--no-owner", "--no-privileges",
+         "--exit-on-error", "-d", target, dump],
+        ["docker", "exec", container, "rm", "-f", dump],
+    ]
+
+
+def drop_database_command(container: str, user: str, target: str) -> list[str]:
+    """Drops a worktree's copy and nothing else: a name without the copy suffix is refused."""
+    if DB_COPY_SUFFIX not in target or not DB_IDENT_RE.match(target):
+        raise WorktreeError(f"refusing to drop {target!r}: not a worktree's database copy")
+    return ["docker", "exec", container, "dropdb", "-U", user, "--if-exists", target]
+
+
+def ignored_migrations(main: Path, rel: str) -> list[str]:
+    """Migration files under the backend that git ignores in the main checkout (MIGRATIONS_POLICY
+    per-environment keeps them out of git), repository-relative, sorted."""
+    proc = run(["git", "-C", str(main), "ls-files", "-z", "-o", "-i", "--exclude-standard", "--", rel], main)
+    names = [n for n in proc.stdout.split(chr(0)) if n] if proc.returncode == 0 else []
+    return sorted(n for n in names if n.endswith(".py") and posixpath.basename(posixpath.dirname(n)) == "migrations"
+                  and not PRUNE_DIRS & set(n.split("/")))
+
+
+def container_exec(container: str, step: list[str], cwd: Path) -> subprocess.CompletedProcess:
+    """`docker exec`, waiting out the seconds in which a just-started container is not yet running."""
+    for _ in range(10):
+        proc = run(["docker", "exec", container] + step, cwd, timeout=600)
+        if proc.returncode == 0 or "is not running" not in (proc.stderr + proc.stdout):
+            break
+        time.sleep(3)
+    return proc
 
 
 def parse_compose_command(line: str) -> dict:
@@ -748,11 +972,12 @@ def parse_compose_command(line: str) -> dict:
 
 
 def e2e_commands(config: dict, frontend: str, e2e: dict, main: Path, tree: Path, slug: str,
-                 extra: list[str]) -> list[str]:
+                 extra: list[str], backend: dict | None = None) -> list[str]:
     """The e2e run against the worktree's container. A command that runs in the frontend service
     runs in the worktree's container; one that runs in a service of its own (a browser image) runs
     as `docker run --rm` of that service, its mounts pointed at the worktree and the frontend's
-    host name at the worktree's container."""
+    host name at the worktree's container. `backend` ({"hosts", "container", "published", "port"})
+    is given when the worktree has a backend of its own: the runner's backend address follows."""
     names = names_for(config, slug)
     if e2e["service"] == frontend:
         return ["docker", "exec", names["container"]] + e2e["command"] + extra
@@ -766,7 +991,9 @@ def e2e_commands(config: dict, frontend: str, e2e: dict, main: Path, tree: Path,
     _, package_host = mount_args(fsvc, main, tree, names["node_modules"])
     mounts, _ = mount_args(svc, main, tree, names["node_modules"], package_host=package_host or tree)
     cmd = ["docker", "run", "--rm", "--network", service_networks(config, frontend)[0]] + mounts
-    cmd += env_args(svc.get("environment"), rewrite=lambda v: pattern.sub(names["container"], v))
+    to_backend = (url_rewriter(backend["hosts"], backend["container"], backend["published"], backend["port"])
+                  if backend else (lambda v: v))
+    cmd += env_args(svc.get("environment"), rewrite=lambda v: to_backend(pattern.sub(names["container"], v)))
     if svc.get("working_dir"):
         cmd += ["-w", str(svc["working_dir"])]
     entry, rest = command_args(svc)
@@ -784,7 +1011,14 @@ def remove_tree_commands(main: Path, tree: Path) -> list[list[str]]:
 
 
 def _show(cmd: list[str]) -> str:
-    return " ".join(shlex.quote(c) for c in cmd)
+    """The command as printed: a secret's value is masked here only, the command run keeps it."""
+    shown = []
+    for i, word in enumerate(cmd):
+        if i and cmd[i - 1] == "-e" and "=" in word and SECRET_NAME_RE.search(word.split("=", 1)[0]):
+            shown.append(word.split("=", 1)[0] + "=***")
+        else:
+            shown.append(word if word == DRY_DB_CONTAINER else shlex.quote(word))
+    return " ".join(shown)
 
 
 class Steps:
@@ -843,8 +1077,11 @@ def worktree_context(args: argparse.Namespace) -> dict:
 
 
 def worktree_config(ctx: dict, profiles: list[str] | None = None) -> tuple[dict, str]:
+    # The override too, when the main checkout has one: it holds the backend's database environment.
+    override = ctx["compose"].parent / OVERRIDE_NAME
+    files = [ctx["compose"]] + ([override] if override.is_file() else [])
     try:
-        config = compose_config(ctx["main"], [ctx["compose"]], profiles)
+        config = compose_config(ctx["main"], files, profiles)
     except (RuntimeError, OSError, ValueError) as exc:
         raise WorktreeError(f"cannot read the compose file ({exc}); is docker running?")
     frontend = ctx["values"].get("FRONTEND_SERVICE") or services(config)[1]
@@ -853,7 +1090,82 @@ def worktree_config(ctx: dict, profiles: list[str] | None = None) -> tuple[dict,
     return config, frontend
 
 
+def backend_service(ctx: dict, config: dict) -> str:
+    """`BACKEND_SERVICE`, else the service detected as the backend."""
+    name = ctx["values"].get("BACKEND_SERVICE") or services(config)[0]
+    if not name or name not in (config.get("services") or {}):
+        raise WorktreeError("no backend service: fill BACKEND_SERVICE with a service of COMPOSE_FILE")
+    return name
+
+
+def container_label(container: str, key: str, cwd: Path) -> str:
+    proc = run(["docker", "inspect", "--format", "{{index .Config.Labels \"" + key + "\"}}", container], cwd)
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def backend_plan(args: argparse.Namespace, ctx: dict, config: dict, frontend: str, slug: str, tree: Path) -> dict:
+    """Everything --backend needs, checked before anything is created."""
+    main, values = ctx["main"], ctx["values"]
+    backend = backend_service(ctx, config)
+    bsvc, fsvc = config["services"][backend], config["services"][frontend]
+    if not backend_mount_args(bsvc, main, tree)[1]:
+        raise WorktreeError(f"service {backend} mounts no folder of the checkout, so a container of its image would "
+                            "run the main branch's code, not the worktree's; --backend needs a service that "
+                            "bind-mounts its code (as a development compose file does)")
+    if container_port(bsvc) is None:
+        raise WorktreeError(f"service {backend} publishes no port; the worktree's backend has nothing to map")
+    app_dir = django_root(main)
+    if app_dir is None:
+        raise WorktreeError("--backend needs a Django backend: no manage.py found")
+    rel = app_dir.relative_to(main).as_posix()
+    policy = migrations_policy(main, args.config)
+    if policy not in MIGRATION_POLICIES:
+        raise WorktreeError(f"MIGRATIONS_POLICY {policy!r} - use {', '.join(MIGRATION_POLICIES)}")
+    fe_rows = env_assignments(values.get("WORKTREE_FRONTEND_ENV"), "WORKTREE_FRONTEND_ENV")
+    be_rows = env_assignments(values.get("WORKTREE_BACKEND_ENV"), "WORKTREE_BACKEND_ENV")
+    dummy = {f: "0" for f in TEMPLATE_FIELDS}
+    for row, rows in (("WORKTREE_FRONTEND_ENV", fe_rows), ("WORKTREE_BACKEND_ENV", be_rows)):
+        for _, template in rows:
+            expand_template(template, dummy, row)
+    hosts, published = host_names(config, backend), published_port(bsvc)
+    _, changes = rewrite_env(fsvc.get("environment"), url_rewriter(hosts, "x", published, 1))
+    if not changes and not fe_rows:
+        raise WorktreeError(
+            f"the worktree frontend would still call the main backend: no environment value of service {frontend} "
+            f"names {' or '.join(sorted(hosts))}{f' or localhost:{published}' if published else ''}, and "
+            "WORKTREE_FRONTEND_ENV is not filled. Fill it in PROJECT_CONFIG.md §12 with the variable your "
+            "frontend reads its API address from, e.g. VITE_API_URL=http://localhost:{backend_port}/api")
+    db = None
+    image = service_image(config, backend)
+    if args.db == "copy":
+        db = override_database(ctx["compose"], backend)
+        if db is None:
+            raise WorktreeError(
+                "the development database is not a local container (no docker-compose.override.yml beside the "
+                "compose file), and the kit copies only the local one. Run with --db shared: the worktree backend "
+                "then uses the main stack's database and runs no migrations")
+        if args.dry_run:
+            print(f"note      not checked under --dry-run: that the main stack's {DB_SERVICE} service is running")
+            db["container"] = DRY_DB_CONTAINER
+        else:
+            container = db_container(compose_command(ctx["compose"], db["override"]), main)
+            if container is None:
+                raise WorktreeError(f"the main stack's database service {DB_SERVICE} is not running; "
+                                    "start the main stack (dev_stack.py up) first")
+            db["container"] = container
+        db["target"] = worktree_database(db["database"], slug)
+    if args.dry_run:
+        print(f"note      not checked under --dry-run: that image {image} is built")
+    elif run(["docker", "image", "inspect", image], main).returncode != 0:
+        raise WorktreeError(f"image {image} is not built; run dev_stack.py up in the main checkout first")
+    health = (args.health_path or values.get("HEALTH_PATH") or "health/").lstrip("/")
+    return {"service": backend, "rel": rel, "policy": policy, "db": db, "fe_rows": fe_rows,
+            "be_rows": be_rows, "health": health, "image": image}
+
+
 def worktree_up(args: argparse.Namespace, ctx: dict) -> int:
+    if not args.backend and (args.db != "copy" or args.fresh_db or args.health_path or args.backend_timeout != 180):
+        raise WorktreeError("--db, --fresh-db, --health-path and --backend-timeout go with --backend")
     main, values = ctx["main"], ctx["values"]
     slug = worktree_slug(args.branch, args.name)
     tree = main / WORKTREES_DIR / slug
@@ -862,6 +1174,7 @@ def worktree_up(args: argparse.Namespace, ctx: dict) -> int:
     names = names_for(config, slug)
     print(f"worktree  {tree}")
     print(f"branch    {args.branch}" + (f" (new, from {args.from_ref})" if args.from_ref else ""))
+    plan = backend_plan(args, ctx, config, frontend, slug, tree) if args.backend else None
     if not git_ignores(main, tree):
         print(f"note      git does not ignore {WORKTREES_DIR.as_posix()}/; add it to .gitignore, or the main "
               "checkout shows the worktree as untracked")
@@ -879,6 +1192,10 @@ def worktree_up(args: argparse.Namespace, ctx: dict) -> int:
         if what == "copy" and not args.dry_run:
             (tree / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(main / rel, tree / rel)
+    if plan is not None:
+        return worktree_up_backend(args, ctx, config, frontend, slug, tree, steps, plan)
+    if container_state(names["backend"], main) != "absent":
+        print(f"backend   {names['backend']} (from an earlier --backend; worktree down removes it)")
     target = container_port(config["services"][frontend])
     state = container_state(names["container"], main)
     port = published_host_port(names["container"], target, main) if state == "running" and target else None
@@ -910,13 +1227,181 @@ def worktree_up(args: argparse.Namespace, ctx: dict) -> int:
     return 0 if ok else 1
 
 
+def worktree_up_backend(args: argparse.Namespace, ctx: dict, config: dict, frontend: str, slug: str,
+                        tree: Path, steps: Steps, plan: dict) -> int:
+    """`worktree up --backend` after the worktree and its copied files exist: migration files, ports,
+    the database, the backend, its migrations and checks, then the frontend pointed at it. Nothing
+    is left half done: a failing step says so and what `down` removes."""
+    main, values = ctx["main"], ctx["values"]
+    names = names_for(config, slug)
+    backend, rel, db, policy = plan["service"], plan["rel"], plan["db"], plan["policy"]
+    bsvc, fsvc = config["services"][backend], config["services"][frontend]
+    dry = args.dry_run
+
+    def failed(what: str) -> int:
+        print(f"FAILED    {what} (output above); fix the code and run worktree up --backend again; "
+              f"worktree down {slug} removes what was started")
+        return 1
+
+    # The database's migration history names the files git ignores, so they come from the main checkout.
+    copied = present = 0
+    for path in ignored_migrations(main, rel):
+        if (tree / path).exists():
+            present += 1
+            continue
+        print(f"copy      {path}  (git ignores it; the database's history names it)")
+        copied += 1
+        if not dry:
+            (tree / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(main / path, tree / path)
+    print(f"migrations {copied} copied from the main checkout, {present} present")
+
+    fe_target, be_target = container_port(fsvc), container_port(bsvc)
+    fe_state, be_state = container_state(names["container"], main), container_state(names["backend"], main)
+    fe_port = published_host_port(names["container"], fe_target, main) if fe_state == "running" and fe_target else None
+    be_port = published_host_port(names["backend"], be_target, main) if be_state == "running" else None
+    wired = (fe_port is not None and be_port is not None
+             and container_label(names["container"], BACKEND_LABEL, main) == f"{names['backend']}:{be_port}"
+             and container_label(names["backend"], FRONTEND_PORT_LABEL, main) == str(fe_port))
+    if not wired:
+        for container, state in ((names["container"], fe_state), (names["backend"], be_state)):
+            if state != "absent":
+                steps.act(["docker", "rm", "-f", container], check=False)
+        low, high = port_range(values.get("WORKTREE_PORTS"))
+        be_port = free_port(low, high)
+        fe_port = free_port(low, high, is_free=lambda p: p != be_port and port_is_free(p))
+    fields = {"backend_port": str(be_port), "backend_container": names["backend"], "backend_target": str(be_target),
+              "frontend_port": str(fe_port), "frontend_container": names["container"],
+              "frontend_target": str(fe_target)}
+
+    if db is None:
+        print("database  shared with the main stack (--db shared): migrations are not run in the worktree")
+    else:
+        target, container, user = db["target"], db["container"], db["user"]
+        drop = drop_database_command(container, user, target)
+        if dry:
+            print(f"note      not checked under --dry-run: whether database {target} exists")
+        exists = not dry and database_exists(container, user, target, main)
+        if args.fresh_db and (exists or dry):
+            steps.act(drop)
+            print(f"dropped   database {target} (--fresh-db)")
+            exists = False
+        if exists:
+            print(f"present   database {target} (reused; worktree down drops it)")
+        else:
+            print(f"database  copying {db['database']} -> {target}: pg_dump and pg_restore in the main stack's "
+                  f"{DB_SERVICE} container; worktree down drops the copy")
+            commands, started = copy_database_commands(container, user, db["database"], target, slug), time.time()
+            try:
+                for cmd in commands:
+                    steps.act(cmd, timeout=3600)
+            except (WorktreeError, subprocess.TimeoutExpired) as exc:
+                steps.act(drop, check=False)
+                steps.act(commands[-1], check=False)
+                raise WorktreeError(f"{exc}; the partial copy {target} was dropped")
+            if not dry:
+                print(f"copied    database {target} in {time.time() - started:.0f} s")
+
+    env = dict(bsvc.get("environment") or {})
+    if db is not None:
+        env[db["name_env"]] = db["target"]
+    env_file = read_env((main if dry else tree) / rel / ".env")
+    for name, template in plan["be_rows"]:
+        env[name] = expand_template(template, {**fields, "main": main_env_value(bsvc, name, env_file)},
+                                    "WORKTREE_BACKEND_ENV")
+        print(f"env       {backend}: {shown_env(name, env[name])}")
+    if not plan["be_rows"]:
+        print("note      WORKTREE_BACKEND_ENV is not filled: the worktree backend allows the origins and hosts "
+              f"the main one allows; a browser call from http://localhost:{fe_port} is refused if the backend checks them")
+
+    if wired:
+        print(f"running   {names['backend']} on port {be_port}")
+    else:
+        for cmd in backend_commands(config, backend, main, tree, slug, be_port, env, fe_port):
+            steps.act(cmd)
+        print(f"started   {names['backend']} on port {be_port}")
+
+    # Every run, also when the backend is reused: after a model change, run `up --backend` again.
+    missing = False
+    if db is not None:
+        if dry:
+            for step in migration_steps(policy):
+                print(f"would run docker exec {names['backend']} {' '.join(step)}")
+        else:
+            ran, missing = apply_migrations([], backend, main, policy,
+                                            exec_step=lambda s: container_exec(names["backend"], s, main))
+            if not ran:
+                return failed(f"migrations in {names['backend']}")
+    if not dry:
+        url = f"http://127.0.0.1:{be_port}/{plan['health']}"
+        ok, detail = wait_container(names["backend"], url, args.backend_timeout, main)
+        print(f"backend   {url}  {'ok' if ok else 'FAILED'} {detail}")
+        ok_db, detail = container_database_check(names["backend"], main)
+        print(f"database  connection from {names['backend']}  {'ok' if ok_db else 'FAILED'} {detail}")
+        if not (ok and ok_db):
+            return failed(f"the backend checks of {names['backend']}")
+
+    fe_env, changes = rewrite_env(fsvc.get("environment"),
+                                  url_rewriter(host_names(config, backend), names["backend"],
+                                               published_port(bsvc), be_port))
+    for name, old, new in changes:
+        old, new = ("***", "***") if SECRET_NAME_RE.search(name) else (old, new)
+        print(f"env       {frontend}: {name} {old} -> {new}")
+    for name, template in plan["fe_rows"]:
+        fe_env[name] = expand_template(template, {**fields, "main": str((fsvc.get("environment") or {}).get(name) or "")},
+                                       "WORKTREE_FRONTEND_ENV")
+        print(f"env       {frontend}: {shown_env(name, fe_env[name])}")
+
+    if not wired:
+        image = service_image(config, frontend)
+        if not dry and run(["docker", "image", "inspect", image], main).returncode != 0:
+            raise WorktreeError(f"image {image} is not built; run `dev_stack.py up` in the main checkout first")
+        for cmd in frontend_commands(config, frontend, main, tree, slug, fe_port, values.get("PACKAGE_MANAGER"),
+                                     environment=fe_env, labels={BACKEND_LABEL: f"{names['backend']}:{be_port}"}):
+            steps.act(cmd)
+        print(f"started   {names['container']} on port {fe_port}")
+    else:
+        print(f"running   {names['container']} on port {fe_port}")
+    route = (values.get("FE_ROUTE_BASE") or "").strip("/")
+    url = f"http://127.0.0.1:{fe_port}/" + (f"{route}/" if route else "")
+    if dry:
+        print(f"would warm {url}")
+        return 0
+    ok, detail = wait_container(names["container"], url, args.frontend_timeout, main)
+    print(f"frontend  {url}  {'ok' if ok else 'FAILED'} {detail}")
+    if not ok:
+        return 1
+    ok, detail = warm_page(url, args.frontend_timeout)
+    print(f"warm      {'ok' if ok else 'FAILED'} {detail}")
+    print(f"next      dev_stack.py worktree exec {slug} [--backend] -- <command> | e2e {slug} | down {slug}")
+    return 0 if ok and not missing else 1
+
+
 def worktree_exec(args: argparse.Namespace, ctx: dict) -> int:
-    config, _ = worktree_config(ctx)
+    config, frontend = worktree_config(ctx)
     names = names_for(config, args.slug)
-    cmd = ["docker", "exec", names["container"]] + args.command
+    for item in args.env:
+        if not ENV_NAME_RE.match(item.partition("=")[0]) or "=" not in item:
+            raise WorktreeError(f"-e {item!r}: write NAME=VALUE")
+    wanted = args.service
+    if args.backend or (wanted and wanted != frontend):
+        backend = backend_service(ctx, config)
+        if not args.backend and wanted != backend:
+            raise WorktreeError(f"service {wanted} has no container in a worktree: only {frontend}, and {backend} "
+                                "with `worktree up --backend`, run there")
+        container, role = names["backend"], "backend"
+    else:
+        container, role = names["container"], "frontend"
+    cmd = ["docker", "exec"] + [a for e in args.env for a in ("-e", e)]
+    cmd += (["-w", args.workdir] if args.workdir else []) + (["-u", args.user] if args.user else [])
+    cmd += [container] + args.command
     if args.dry_run:
         print(f"would run {_show(cmd)}")
         return 0
+    if container_state(container, ctx["main"]) != "running":
+        hint = " --backend" if role == "backend" else ""
+        raise WorktreeError(f"the worktree's {role} ({container}) is not running; run "
+                            f"`dev_stack.py worktree up <branch> --name {args.slug}{hint}` first")
     return subprocess.run(cmd, cwd=str(ctx["main"])).returncode
 
 
@@ -927,7 +1412,19 @@ def worktree_e2e(args: argparse.Namespace, ctx: dict) -> int:
     e2e = parse_compose_command(line)
     config, frontend = worktree_config(ctx, e2e["profiles"])
     tree = ctx["main"] / WORKTREES_DIR / args.slug
-    cmd = e2e_commands(config, frontend, e2e, ctx["main"], tree, args.slug, args.runner)
+    backend = None
+    own = names_for(config, args.slug)["backend"]
+    if container_state(own, ctx["main"]) == "running":
+        try:
+            name = backend_service(ctx, config)
+        except WorktreeError:
+            name = None
+        if name:
+            bsvc = config["services"][name]
+            target = container_port(bsvc)
+            backend = {"hosts": host_names(config, name), "container": own, "published": published_port(bsvc),
+                       "port": published_host_port(own, target, ctx["main"]) if target else None}
+    cmd = e2e_commands(config, frontend, e2e, ctx["main"], tree, args.slug, args.runner, backend)
     if args.dry_run:
         print(f"would run {_show(cmd)}")
         return 0
@@ -936,17 +1433,58 @@ def worktree_e2e(args: argparse.Namespace, ctx: dict) -> int:
     return subprocess.run(cmd, cwd=str(ctx["main"])).returncode
 
 
+def drop_worktree_database(ctx: dict, config: dict, slug: str, steps: Steps, main: Path) -> bool:
+    """Drop the worktree's database copy; True when one was left behind."""
+    try:
+        backend = backend_service(ctx, config)
+        db = override_database(ctx["compose"], backend)
+    except WorktreeError as exc:
+        print(f"database  none to drop ({exc})")
+        return False
+    if db is None:
+        print("database  none to drop (no local database)")
+        return False
+    target = worktree_database(db["database"], slug)
+    if steps.dry:
+        steps.act(drop_database_command(DRY_DB_CONTAINER, db["user"], target))
+        return False
+    container = db_container(compose_command(ctx["compose"], db["override"]), main)
+    if container is None:
+        print(f"left      database {target}: the main stack's {DB_SERVICE} service is not running; "
+              f"start it and run worktree down {slug} --keep-worktree again")
+        return True
+    if not database_exists(container, db["user"], target, main):
+        print(f"absent    database {target}")
+        return False
+    proc = steps.act(drop_database_command(container, db["user"], target), check=False)
+    if proc.returncode == 0:
+        print(f"removed   database {target} (the worktree's copy; {db['database']} is untouched)")
+        return False
+    print(f"left      database {target}: {((proc.stderr or proc.stdout).strip().splitlines() or ['no message'])[-1]}")
+    return True
+
+
 def worktree_down(args: argparse.Namespace, ctx: dict) -> int:
     main = ctx["main"]
     config, _ = worktree_config(ctx)
     names = names_for(config, args.slug)
     steps = Steps(main, args.dry_run)
-    steps.act(["docker", "rm", "-f", names["container"]], check=False)
+    # Containers first: they hold the database copy's connections.
+    for container in (names["container"], names["backend"]):
+        state = container_state(container, main)
+        steps.act(["docker", "rm", "-f", container], check=False)
+        print(f"{'removed' if state != 'absent' else 'absent':<9} {container}")
+    left = False
+    if args.keep_database:
+        print("kept      the database copy (--keep-database)")
+    else:
+        left = drop_worktree_database(ctx, config, args.slug, steps, main)
     steps.act(["docker", "volume", "rm", names["node_modules"]], check=False)
-    print(f"removed   {names['container']}, {names['node_modules']}")
+    print(f"removed   {names['node_modules']}")
+    print("kept      the main stack's containers and database (never touched)")
     tree = main / WORKTREES_DIR / args.slug
     if args.keep_worktree or not tree.exists():
-        return 0
+        return 1 if left else 0
     dirty = run(["git", "-C", str(tree), "status", "--porcelain"], main).stdout.strip()
     if dirty and not args.force:
         print(f"kept      {tree}: uncommitted changes (commit them, or --force drops them)\n{dirty}")
@@ -960,7 +1498,7 @@ def worktree_down(args: argparse.Namespace, ctx: dict) -> int:
         print("          (if that fails: " + "; ".join(_show(c) for c in cmds[1:]) + ")")
     if args.dry_run or not tree.exists():
         print(f"removed   {tree}")
-        return 0
+        return 1 if left else 0
     print(f"FAILED to remove {tree}")
     return 1
 
@@ -974,18 +1512,38 @@ def worktree_main(argv: list[str]) -> int:
     common.add_argument("--compose", default=None, help="compose file, relative to the main checkout (COMPOSE_FILE when omitted)")
     common.add_argument("--dry-run", action="store_true", help="print the commands instead of running them")
     sub = ap.add_subparsers(dest="action", required=True)
-    p = sub.add_parser("up", parents=[common], help="add the worktree and start its frontend")
+    p = sub.add_parser("up", parents=[common],
+                       help="add the worktree and start its frontend (and its backend with --backend)")
     p.add_argument("branch")
     p.add_argument("--name", default=None, help="the worktree's slug (the branch's last segment when omitted)")
     p.add_argument("--from", dest="from_ref", default=None, help="create the branch from this ref")
     p.add_argument("--frontend-timeout", type=int, default=900)
-    p = sub.add_parser("exec", parents=[common], help="run a command in the worktree's frontend container: exec <slug> -- <command>")
+    p.add_argument("--backend", action="store_true",
+                   help="also start a backend container of the worktree, with a copy of the development database")
+    p.add_argument("--db", choices=("copy", "shared"), default="copy",
+                   help="with --backend: copy the local development database (dropped by down), or share the main one")
+    p.add_argument("--fresh-db", action="store_true",
+                   help="with --backend --db copy: drop the worktree's copy and copy again")
+    p.add_argument("--health-path", default=None,
+                   help="backend path that answers when it is up (HEALTH_PATH, else health/)")
+    p.add_argument("--backend-timeout", type=int, default=180)
+    p = sub.add_parser("exec", parents=[common],
+                       help="run a command in the worktree's frontend container, or its backend with --backend: "
+                            "exec <slug> [--backend] -- <command>")
     p.add_argument("slug")
+    who = p.add_mutually_exclusive_group()
+    who.add_argument("--backend", action="store_true", help="run in the worktree's backend container")
+    who.add_argument("--service", default=None, help="the compose service the command was written for")
+    p.add_argument("-e", "--env", action="append", default=[], help="NAME=VALUE for the command")
+    p.add_argument("-w", "--workdir", default=None)
+    p.add_argument("-u", "--user", default=None)
     p = sub.add_parser("e2e", parents=[common], help="run FE_E2E_TEST_CMD against the worktree's frontend: e2e <slug> [-- runner args]")
     p.add_argument("slug")
-    p = sub.add_parser("down", parents=[common], help="remove the container, its volume and the worktree")
+    p = sub.add_parser("down", parents=[common],
+                       help="remove the worktree's containers, its volume, its database copy and the worktree")
     p.add_argument("slug")
     p.add_argument("--keep-worktree", action="store_true")
+    p.add_argument("--keep-database", action="store_true", help="leave the worktree's database copy")
     p.add_argument("--force", action="store_true", help="remove a worktree with uncommitted changes")
     # Everything after `--` belongs to the command, so this script's own options may come anywhere before it.
     tail: list[str] = []
@@ -1064,12 +1622,15 @@ def backend_exec(base: list[str], backend: str, step: list[str], repo: Path) -> 
     return proc
 
 
-def apply_migrations(base: list[str], backend: str, repo: Path, policy: str) -> tuple[bool, bool]:
+def apply_migrations(base: list[str], backend: str, repo: Path, policy: str,
+                     exec_step=None) -> tuple[bool, bool]:
     """(ran, missing): `ran` is False when a step failed outright; `missing` is True when the
-    `owned` check found model changes with no committed migration. Those are reported, not made."""
+    `owned` check found model changes with no committed migration. Those are reported, not made.
+    `exec_step(step)` runs a step somewhere else than the compose backend (a worktree's container)."""
+    exec_step = exec_step or (lambda step: backend_exec(base, backend, step, repo))
     missing = False
     for step in migration_steps(policy):
-        proc = backend_exec(base, backend, step, repo)
+        proc = exec_step(step)
         output = (proc.stdout + proc.stderr).strip()
         tail = output.splitlines()[-1:] or [""]
         if step is CHECK and proc.returncode != 0 and CHANGE_HEADER in output:

@@ -238,7 +238,8 @@ Step B — Execute:
 2. Never write to the same backend or frontend directory from two agents at once.
 3. Never edit Screens_Registry.md or Known_Issues.md concurrently — queue those writes in the parent.
 4. Never switch the shared checkout's branch. A screen on another branch runs in its own worktree:
-   dev_stack.py worktree up <branch>, its checks through worktree exec and worktree e2e.
+   dev_stack.py worktree up <branch> (with --backend unless the screen's be_mode is skip), its checks through
+   worktree exec and worktree e2e.
 
 Step C — Collect:
 - Run collect_batch.py. Subagents do NOT prompt the user on a HIGH gate finding: each stops that screen and

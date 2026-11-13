@@ -147,6 +147,19 @@ def test_per_environment_runs_makemigrations_before_migrate(monkeypatch):
     assert [c[c.index("manage.py") + 1] for c in calls] == ["makemigrations", "migrate"]
 
 
+def test_apply_migrations_runs_each_step_through_a_given_exec(monkeypatch):
+    # A worktree's backend is a container compose does not know: its steps go through its own exec.
+    monkeypatch.setattr(dev_stack, "run", lambda *a, **k: pytest.fail("compose exec was used"))
+    seen: list[list[str]] = []
+
+    def exec_step(step):
+        seen.append(step)
+        return subprocess.CompletedProcess(step, 0, "ok", "")
+
+    assert dev_stack.apply_migrations([], "api", Path("."), "per-environment", exec_step=exec_step) == (True, False)
+    assert [s[2] for s in seen] == ["makemigrations", "migrate"]
+
+
 # --- schema-diff ---------------------------------------------------------------------------------
 
 def test_no_schema_change_exits_0(tmp_path, capsys):

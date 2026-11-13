@@ -5,6 +5,23 @@
 > This card has 2 parts: `code-be.md`, `code-be.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from BACKEND_CODING.md -->
+> Source: BACKEND_CODING.md § 1. Project Layout
+
+## 1. Project Layout
+
+| Concern | Location |
+|---|---|
+| Serializers | `{{BACKEND_ROOT}}/{module}/serializers/{screen_or_domain}.py` |
+| Views | `{{BACKEND_ROOT}}/{module}/views/{screen_or_domain}.py` |
+| Services | `{{BACKEND_ROOT}}/{module}/services/{service_name}.py` |
+| URLs | `{{BACKEND_ROOT}}/{module}/urls.py`, included from the project URL conf |
+| Tests | `{{BACKEND_ROOT}}/{module}/tests/` |
+
+The `{module}` value comes from `Screens_Registry.md` for the screen being implemented. Do not invent module names.
+
+Business logic lives in the **service layer**, not in views or serializers. A view parses the request, calls a service, and maps the result or exception to a response. When a view starts containing conditionals about business rules, that logic belongs in a service.
+
+<!-- from BACKEND_CODING.md -->
 > Source: BACKEND_CODING.md § 2. URL Convention
 
 ## 2. URL Convention

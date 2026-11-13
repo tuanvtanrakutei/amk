@@ -21,13 +21,18 @@ python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" <action> --repo . 
 | stop, shut down | `down` (the database volume is kept) |
 | "what would it do" | `plan` |
 | "what does this change do to the schema", reviewing a change under `MIGRATIONS_POLICY: per-environment` | `schema-diff --base <target branch>` |
-| work on, test or check another branch | `worktree up <branch>`, then `worktree exec <slug> -- <command>`, `worktree e2e <slug>`, `worktree down <slug>` |
+| work on, test or check another branch | `worktree up <branch> [--backend]`, then `worktree exec <slug> [--backend] -- <command>`, `worktree e2e <slug>`, `worktree down <slug>` |
 
 Another branch never gets a branch switch of the shared checkout: other sessions work in it.
 `worktree up` adds `.claude/worktrees/<slug>`, copies the ignored files `WORKTREE_COPY_FILES` lists,
 and starts that worktree's own warmed frontend on a free port of `WORKTREE_PORTS`; it needs the main
-stack's images built (`up` first) and shares the main stack's backend. Add `--dry-run` to see the
-commands first.
+stack's images built (`up` first). Without `--backend` it shares the main stack's backend. With `--backend`
+it also starts a backend container with the worktree's code, gives it a copy of the local database (dropped by
+`worktree down`; `--db shared` to use the main one), copies the git-ignored migration files from the main
+checkout, runs `MIGRATIONS_POLICY`'s steps there, and points the frontend at it. It stops, before creating
+anything, when the frontend cannot be pointed at it: fill `WORKTREE_FRONTEND_ENV`. Ask before the first
+`--backend` on a project whose §Standing Permissions has no `yes` for a worktree's containers and database
+copy. Add `--dry-run` to see the commands first.
 
 `up` creates the external networks the compose file expects and, on a project whose `DEV_DB` is
 `local-container` (or that has no `PROJECT_CONFIG.md` yet), writes a gitignored

@@ -150,6 +150,20 @@ worktree. No run was made against real docker: that a missing subnet is what doc
 comes from reading the code, and the `docker run` of `schema-diff` and the `ps` and `config --hash` output
 formats it reads were not tried on a live stack.
 
+**Done 2026-11-13 in part** (gaps 1, 2 and 5 below): `dev_stack.py worktree up <branch> --backend` starts a
+backend container of the worktree with its code mounted, copies the local development database into
+`<database>_wt_<slug>` (`--db shared` uses the main one and runs no migrations; `--fresh-db` copies again),
+copies the git-ignored migration files from the main checkout without overwriting, runs `MIGRATIONS_POLICY`'s
+steps in the container, and points the worktree frontend at it (the compose environment values that name the
+backend are rewritten; `WORKTREE_FRONTEND_ENV` and `WORKTREE_BACKEND_ENV` cover the rest, and `up` stops when
+nothing points the frontend at it). `worktree exec <slug> --backend` (or `--service <name>`) reaches it, the
+e2e runner follows it, and `worktree down` drops only the copy `up` made, saying what it removed and left.
+One new standing permission row covers a worktree's containers and database copy; the parent card asks once,
+the script does not read it. Proved by tests with docker faked. No run was made against real docker or a
+real database: the `docker create` and `pg_dump`/`pg_restore` commands, the health and database checks, and
+the Host and origin checks of a real backend are not tried. The first live run should be a screen with backend
+changes, started with `up --backend --dry-run`.
+
 The other gaps are not fixed. Each gap made an agent or the parent guess, re-derive something, or wait.
 
 Worktree and stack (the backend half of A143):
@@ -268,7 +282,8 @@ Not yet known:
   project (one that relies on a compose-only setting such as `depends_on` or `env_file` is not reproduced;
   `env_file` values are, since `docker compose config` inlines them into `environment`);
 - whether a backend change on the branch needs a backend container per worktree too: the measured tests
-  mock the API, so the worktree shared the main stack's backend;
+  mock the API, so the worktree shared the main stack's backend (A145 built it, `worktree up --backend`, not
+  yet run against real docker);
 - whether the Windows long-path fallback of `down` is still needed once `node_modules` lives in a volume.
 
 ### A142 - the first screen run on 2.31.0 found the owner-review round after acceptance unrepeatable
