@@ -198,13 +198,31 @@ def worktree_paths(docs: Path, repo: str | None, slug: str) -> tuple[Path, Path]
     return main, tree
 
 
+# A whole argument `<name>`: the placeholder the config template asks for (`<module_path>`,
+# `<backend service>` is two words and stays shell syntax). The agent that runs the line fills it in.
+PLACEHOLDER = re.compile(r"<[A-Za-z][A-Za-z0-9_-]*>")
+
+
+def placeholder_at(value: str, i: int) -> int:
+    """The length of a `<name>` placeholder that is a whole argument at `value[i]`, else 0."""
+    match = PLACEHOLDER.match(value, i)
+    if not match or (i and not value[i - 1].isspace()):
+        return 0
+    end = match.end()
+    return end - i if end == len(value) or value[end].isspace() else 0
+
+
 def shell_syntax(value: str) -> str | None:
     """What in `value` a shell reads before the command starts (a pipe, a redirect, a command list,
-    an expansion, a glob), or None. Quoting the words again would change what such a line does."""
+    an expansion, a glob), or None. Quoting the words again would change what such a line does. A
+    whole `<name>` argument is a placeholder, not a redirect."""
     quote = ""
     i = 0
     while i < len(value):
         ch = value[i]
+        if not quote and ch == "<" and (size := placeholder_at(value, i)):
+            i += size
+            continue
         if quote == "'":
             quote = "" if ch == "'" else quote
         elif ch == "\\":
@@ -224,6 +242,12 @@ def shell_syntax(value: str) -> str | None:
             return f"the shell character {ch!r}"
         i += 1
     return None
+
+
+def printed_word(word: str) -> str:
+    """One word of a printed command: a `<name>` placeholder as it is, so the agent that fills it in
+    sees it (quoted, it would look like the value); any other word quoted for a POSIX shell."""
+    return word if PLACEHOLDER.fullmatch(word) else shlex.quote(word)
 
 
 def quoted_path(path: Path | str) -> str:
@@ -278,7 +302,7 @@ def worktree_command(key: str, value: str, slug: str, main: Path) -> tuple[str, 
         carried += [flag, shlex.quote(given)]
     if not parsed["command"]:
         return kept(value, "the line names no command after the service")
-    command = " ".join(shlex.quote(w) for w in parsed["command"])
+    command = " ".join(printed_word(w) for w in parsed["command"])
     return " ".join([f"{head} exec {where} --service {shlex.quote(parsed['service'])}", *carried, "--", command]), ""
 
 
@@ -335,7 +359,8 @@ def render(brief: dict) -> str:
         out += ["", "# Worktree", f"WORKTREE = {wt['slug']}", f"WORKTREE_DIR = {wt['dir']}",
                 "A command with a `rewritten from` line below runs in this worktree's containers "
                 "(dev_stack.py worktree exec / e2e). A kept command is printed as configured: read its "
-                "reason before you run it. Edit and commit inside WORKTREE_DIR."]
+                "reason before you run it. A `<name>` argument is a placeholder: replace it with a value. "
+                "Edit and commit inside WORKTREE_DIR."]
         out += [f"{k}: rewritten from: {v}" for k, v in wt["rewritten"].items()]
         out += [f"{k}: kept: {v}" for k, v in wt["kept"].items()]
     ev = brief["evidence"]

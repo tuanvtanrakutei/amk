@@ -245,6 +245,15 @@ def test_worktree_carries_env_workdir_and_user_and_keeps_what_it_cannot_carry(tm
     ("docker compose exec -w -x web_backend ls", "option -w -x is not a form worktree exec takes"),
     ("docker compose exec web_backend", "names no command after the service"),
     ("docker compose exec -T web_backend ruff check . > out.txt", "a pipe, a redirect or a command list"),
+    ("docker compose exec -T web_backend ruff check . >> out.txt", "a pipe, a redirect or a command list"),
+    ("docker compose exec -T web_backend ruff check . 2>&1", "a pipe, a redirect or a command list"),
+    ("docker compose exec -T web_backend ./scripts/test.sh < in.txt", "a pipe, a redirect or a command list"),
+    ("docker compose exec -T web_backend ./scripts/test.sh <in.txt", "a pipe, a redirect or a command list"),
+    ("docker compose exec -T web_backend ./scripts/test.sh a<b", "a pipe, a redirect or a command list"),
+    ("docker compose exec -T web_backend ./scripts/test.sh a<b>", "a pipe, a redirect or a command list"),
+    ("docker compose exec -T web_backend ./scripts/test.sh --path=<module_path>", "a pipe, a redirect or a command list"),
+    ("docker compose exec -T web_backend ./scripts/test.sh <module_path>> out.txt", "a pipe, a redirect or a command list"),
+    ("docker compose exec -T web_backend ./scripts/test.sh <module path>", "a pipe, a redirect or a command list"),
     ("docker compose exec web_backend ruff check . && echo done", "a pipe, a redirect or a command list"),
     ("docker compose exec web_backend echo $HOME", "an expansion"),
     ('docker compose exec web_backend echo "$HOME"', "an expansion"),
@@ -275,6 +284,28 @@ def test_a_quoted_shell_character_is_data_and_does_not_stop_the_rewrite(tmp_path
     line = "docker compose exec -T web_backend sh -c 'ruff check . | tee out; echo $?'"
     value, why = stage_brief.worktree_command("LINT_CMD", line, "f-12", tmp_path)
     assert why == "" and value.endswith("-- sh -c 'ruff check . | tee out; echo $?'")
+
+
+TEMPLATE_TEST_CMD = "docker compose -f <compose> exec -T web_backend ./scripts/test.sh <module_path>"
+
+
+def test_a_whole_angle_bracket_argument_is_a_placeholder_and_is_carried_through_unquoted(tmp_path):
+    # The config template itself writes TEST_CMD this way; reading `<module_path>` as a redirect kept
+    # the command Stage 4a runs most as configured, reaching the main stack.
+    value, why = stage_brief.worktree_command("TEST_CMD", TEMPLATE_TEST_CMD, "f-12", tmp_path)
+    assert why == ""
+    assert value.endswith("--service web_backend -- ./scripts/test.sh <module_path>")
+    assert "'<" not in value
+    value, why = stage_brief.worktree_command(
+        "TEST_CMD", "docker compose exec -T web_backend ./scripts/test.sh <module_path> <case-name>", "f-12", tmp_path)
+    assert why == "" and value.endswith("-- ./scripts/test.sh <module_path> <case-name>")
+
+
+def test_the_worktree_section_says_a_name_argument_is_to_be_replaced(tmp_path, capsys):
+    docs, repo = make_worktree(tmp_path, "f-12", stage="test-be", values={"TEST_CMD": TEMPLATE_TEST_CMD})
+    _, out, _ = run(capsys, docs, "--worktree", "f-12", "--repo", str(repo), stage="test-be")
+    assert "A `<name>` argument is a placeholder: replace it with a value." in out
+    assert "TEST_CMD: rewritten from: " + TEMPLATE_TEST_CMD in out
 
 
 def test_worktree_keeps_a_command_that_is_not_a_compose_line(tmp_path, capsys):
@@ -368,6 +399,7 @@ STACK_ROWS = {
     "LINT_CMD": "docker compose -f .docker/c.yml exec -T -e A=1 -w /app -u app web_backend ./scripts/lint.sh",
     "FE_LINT_CMD": "docker compose -f .docker/c.yml exec -T web_frontend pnpm run lint",
     "FE_E2E_TEST_CMD": "docker compose -f .docker/c.yml exec -T web_frontend npm run test:e2e",
+    "TEST_CMD": "docker compose -f .docker/c.yml exec -T web_backend ./scripts/test.sh <module_path>",
 }
 
 
@@ -412,6 +444,17 @@ def test_a_rewritten_command_is_one_dev_stack_accepts(stack, capsys):
     assert dev_stack_dry_run(words) == 0
     # The service is the backend's: the worktree's backend container, never the main stack's.
     assert capsys.readouterr().out.strip() == "would run docker exec -e A=1 -w /app -u app shop-wtbe-f-12 ./scripts/lint.sh"
+    assert not any(c[:2] == ["docker", "compose"] for c in calls)
+
+
+def test_a_backend_test_command_with_a_placeholder_is_one_dev_stack_accepts_once_it_is_filled(stack, capsys):
+    docs, repo, calls = stack
+    words = printed_words(capsys, docs, repo, "TEST_CMD")
+    assert words[:3] == ["worktree", "exec", "f-12"] and words[-1] == "<module_path>"
+    # The agent replaces the placeholder word with a value, as it would in the printed line.
+    filled = words[:-1] + ["orders/tests"]
+    assert dev_stack_dry_run(filled) == 0
+    assert capsys.readouterr().out.strip() == "would run docker exec shop-wtbe-f-12 ./scripts/test.sh orders/tests"
     assert not any(c[:2] == ["docker", "compose"] for c in calls)
 
 
