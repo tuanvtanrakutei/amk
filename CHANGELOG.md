@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2.36.1] - 2026-11-13
+
+`worktree up --backend` no longer makes docker create a stray volume, the worktree backend has volumes of its own, and `status` neither hangs nor fails a stack that works. All of it was found on the first run against a real stack, and the worktree backend has now run once for real.
 
 ### Fixed
 

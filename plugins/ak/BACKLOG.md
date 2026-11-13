@@ -181,7 +181,8 @@ brief on a real project's config found that `TEST_CMD`, written as the config te
 placeholder, printed unquoted for the agent to fill in, and a real redirect still keeps the line.
 
 **Run 2026-11-13 against a real stack.** The first run on the project's own compose file was
-`worktree up --backend --dry-run` and `status`; `up --backend` itself has still not run. The dry run printed
+`worktree up --backend --dry-run` and `status`; `up --backend` itself ran later the same day, with the fixes
+below (see "Real run of the fixed code"). The dry run printed
 `-v <key>:<target>` for a named volume of the backend service: the compose key, not the volume's Docker name
 (`<project>_<key>` unless the file gives a `name`), so docker would have made a new empty volume that nothing
 removes. `status` waited 900 s for a frontend, with that value also the timeout of every request of the warm-up,
@@ -195,6 +196,22 @@ stops the run; each request has a 15 s timeout, output is line-buffered and `sta
 says otherwise; `status` and `up` use `FE_ROUTE_BASE`; a changed configuration and an address `up` would refuse
 are warnings in `plan` and `status`, and only a missing container or one stopped with an error fails them. Proved
 with docker faked only.
+
+**Real run of the fixed code, 2026-11-13, one real project.** `worktree up --backend` ran for real for the first
+time. It exited 0 in 117 s. The database copy took 4 s for a development database of about 9 MB. Four git-ignored
+migration files were copied and are byte-identical to the main checkout's. `makemigrations` generated the
+branch's one new migration in the worktree only, and `migrate` applied it to the copy. The backend answered its
+health path, and Django reported the copy's name as its database. The frontend answered under its base path with
+its API address pointing at the worktree backend. The backend's own volume was mounted empty, and the main
+stack's volume was mounted in neither container. `worktree exec` worked in its three forms (`--backend`, the
+frontend default, `--service <backend service>`). `status` on the main stack exited 0 in 6 s before the worktree
+ran and in 17 s while it ran, with the stale-configuration and fixed-address conditions printed as warnings.
+`worktree down` exited 0 in 21 s. It removed the two containers, the database copy, both volumes and the worktree
+folder. Afterwards the project's git state, the containers (same ids and states), the shared network's members,
+the volume list, the database list and sizes, and the main database's table count and migration history were the
+same as before the run. Not run: the backend test command in the worktree, the e2e suite, `--db shared`,
+`--fresh-db`, `down --force`, and two worktrees at once. The run showed three gaps, numbered 31 to 33 below; none
+is fixed.
 
 The other gaps are not fixed. Each gap made an agent or the parent guess, re-derive something, or wait.
 
@@ -278,6 +295,16 @@ Owner review, and the round after the owner asked for a change of look (added 20
     (the same default as gap 12).
 30. The worktree's frontend container served the old stylesheet after the coding commit, until the tester
     restarted it. No step says to restart the worktree frontend after a code change.
+
+Worktree backend, first real run (added 2026-11-13):
+
+31. A backend test run in the worktree makes the test runner create a test database for the copy
+    (`test_<copy name>`) in the main stack's database container, and `worktree down` does not drop it. An
+    earlier screen run left one behind.
+32. The frontend's `node_modules` volume carries no `ak.worktree` label, because `docker run` creates it, so the
+    worktree's volumes cannot all be found by label.
+33. The permission row of the `PROJECT_CONFIG.md` template starts its limits with "e.g.", which reads as an
+    example and not as the limit granted.
 
 Not yet known: how many of the 2480.8 minutes were work, and whether gaps 1 to 6 are one change (a worktree
 that carries the whole stack, with `stage_brief.py` printing that stack's commands) or several.
