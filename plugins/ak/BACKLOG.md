@@ -180,6 +180,22 @@ brief on a real project's config found that `TEST_CMD`, written as the config te
 <module_path>`), was kept as configured because a whole `<name>` argument was read as a redirect; it is now a
 placeholder, printed unquoted for the agent to fill in, and a real redirect still keeps the line.
 
+**Run 2026-11-13 against a real stack.** The first run on the project's own compose file was
+`worktree up --backend --dry-run` and `status`; `up --backend` itself has still not run. The dry run printed
+`-v <key>:<target>` for a named volume of the backend service: the compose key, not the volume's Docker name
+(`<project>_<key>` unless the file gives a `name`), so docker would have made a new empty volume that nothing
+removes. `status` waited 900 s for a frontend, with that value also the timeout of every request of the warm-up,
+and printed nothing meanwhile (block-buffered); it asked for `/` where the frontend is served under
+`FE_ROUTE_BASE`; and it failed a stack that had run for hours, on two fixed addresses outside the shared
+network's subnet (the containers ran on that network with other addresses) and on a "container of an earlier
+configuration" that only meant the image had been rebuilt, blaming an `up` nobody had run. Fixed in the next
+release: named volumes are mounted by their resolved name (the frontend and the e2e runner share them) or, for the
+worktree backend, are its own empty volumes made by `up` and removed by `down`; a key the config cannot resolve
+stops the run; each request has a 15 s timeout, output is line-buffered and `status` waits 30 s unless a flag
+says otherwise; `status` and `up` use `FE_ROUTE_BASE`; a changed configuration and an address `up` would refuse
+are warnings in `plan` and `status`, and only a missing container or one stopped with an error fails them. Proved
+with docker faked only.
+
 The other gaps are not fixed. Each gap made an agent or the parent guess, re-derive something, or wait.
 
 Worktree and stack (the backend half of A143):

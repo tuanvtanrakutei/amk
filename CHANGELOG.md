@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+All four were found on the first run against a real stack (A145).
+
+- `dev_stack.py worktree up --backend` mounted a named volume by its compose key (`export_files:/path`), so docker would have created a new empty volume of that name and nothing would have removed it. A volume is now mounted by its resolved name from the top-level `volumes` of the compose config (its `name`, else `<project>_<key>`, an `external` one as it is): the frontend and the e2e runner share the main stack's volumes that way, except the frontend's `node_modules`, which stays the worktree's own. The worktree backend never writes into the main stack's data: each named volume of the backend service becomes `<project>-wtbe-<slug>_<key>`, made empty by `up` (one line says so), removed by `down`, which lists it. A key the config does not declare stops `up` before anything is created, naming the key. `--dry-run` prints every `docker volume create` and `docker volume rm`. `down` now says `absent` or `left` for a volume it could not remove, and exits 1 for one left.
+- `status` could wait minutes without a word: the overall wait was also the timeout of every request of the warm-up, and piped output was block-buffered. Each request now times out after 15 s inside the overall deadline, output is line-buffered, and `status` waits 30 s for the backend and the frontend unless `--backend-timeout` or `--frontend-timeout` is given; `up` and `refresh` keep 180 s and 900 s.
+- `up` and `status` asked the frontend for `/` where the project serves it under `FE_ROUTE_BASE`; they now check and warm `/<FE_ROUTE_BASE>/`, as the worktree path already did.
+- `status` failed a stack that worked. A running container created from an earlier configuration or image is now a warning (`up would replace it`), no longer a failure that blamed an `up` that never ran. A fixed address outside its network's subnet still stops `up` before anything is created; in `plan` and `status` it is a warning, with the container's address from `docker inspect` when it already runs on that network. A service with no container, one stopped with an error, and a failed database, backend or frontend check still fail `status`.
+
 ## [2.36.0] - 2026-11-13
 
 A worktree can have a backend and a database copy of its own, and the stage brief prints a worktree's commands, so no dispatch has to rewrite one. Stage 4b runs the end-to-end specs a change selects instead of the whole suite, and the scope names the reports and files a screen produces. The dev stack stops on a fixed address its network cannot hold, and `status` reads every service. A pull request runs fewer CI jobs.

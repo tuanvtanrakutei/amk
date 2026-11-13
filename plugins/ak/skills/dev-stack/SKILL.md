@@ -27,8 +27,8 @@ Another branch never gets a branch switch of the shared checkout: other sessions
 `worktree up` adds `.claude/worktrees/<slug>`, copies the ignored files `WORKTREE_COPY_FILES` lists,
 and starts that worktree's own warmed frontend on a free port of `WORKTREE_PORTS`; it needs the main
 stack's images built (`up` first). Without `--backend` it shares the main stack's backend. With `--backend`
-it also starts a backend container with the worktree's code, gives it a copy of the local database (dropped by
-`worktree down`; `--db shared` to use the main one), copies the git-ignored migration files from the main
+it also starts a backend container with the worktree's code, gives it a copy of the local database and its own empty volumes (both removed by
+`worktree down`; `--db shared` to use the main database), copies the git-ignored migration files from the main
 checkout, runs `MIGRATIONS_POLICY`'s steps there, and points the frontend at it. It stops, before creating
 anything, when the frontend cannot be pointed at it: fill `WORKTREE_FRONTEND_ENV`. Ask before the first
 `--backend` on a project whose §Standing Permissions has no `yes` for a worktree's containers and database
@@ -47,9 +47,9 @@ when it ends.
 
 `up` stops before it creates anything when a service has a fixed address its network cannot hold
 (`cannot run: service ... has the fixed address ...`): report the command the message gives; the
-kit never picks a subnet. `status` fails when a service has no container, has stopped with an
-error, or runs a container of an earlier configuration: `up` did not finish, and its own error
-says why.
+kit never picks a subnet. `status` fails when a service has no container or has stopped with an
+error; a running container made from an earlier configuration or image, or a fixed address `up`
+would refuse, is only a warning. `status` waits 30 s for a service, `up` much longer.
 
 `up`, `status` and `refresh` end by warming the frontend: they request its page and what the page
 imports, so the dev server compiles them now and the first browser test does not time out inside

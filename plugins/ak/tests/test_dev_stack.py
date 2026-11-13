@@ -6,9 +6,12 @@ pnpm, one network of its own and one shared network it expects to exist.
 """
 from __future__ import annotations
 
+import io
 import subprocess
 import sys
 import threading
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -300,9 +303,9 @@ def test_an_address_that_does_not_parse_is_a_problem():
 class FakeDocker:
     """Answers `dev_stack.run` for `main()` without docker, and records every command."""
 
-    def __init__(self, ps: str = "", hashes: str = "", networks: dict | None = None):
+    def __init__(self, ps: str = "", hashes: str = "", networks: dict | None = None, inspect: str = ""):
         self.calls: list[list[str]] = []
-        self.ps, self.hashes, self.networks = ps, hashes, networks or {}
+        self.ps, self.hashes, self.networks, self.inspect = ps, hashes, networks or {}, inspect
 
     def __call__(self, cmd, cwd, check=False, timeout=None):
         self.calls.append(cmd)
@@ -312,6 +315,8 @@ class FakeDocker:
                 out = self.networks[cmd[3]]
             else:
                 code = 1
+        elif cmd[:2] == ["docker", "inspect"]:
+            out, code = self.inspect, 0 if self.inspect else 1
         elif "ps" in cmd and "json" in cmd:
             out = self.ps
         elif "--hash" in cmd:
@@ -347,7 +352,9 @@ def test_plan_prints_the_problem_without_failing(tmp_path, monkeypatch, capsys):
     argv = stack(tmp_path, monkeypatch, config, FakeDocker())
 
     assert dev_stack.main(["plan"] + argv) == 0
-    assert "network   PROBLEM: service api has the fixed address" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "network   WARNING: up would stop on this: service api has the fixed address" in out
+    assert "PROBLEM" not in out
 
 
 # --- the state of every service -------------------------------------------------------------------
@@ -362,8 +369,9 @@ def test_service_states_reads_both_json_shapes_of_compose_ps():
     array = dev_stack.service_states("[" + PS_LINES.strip().replace("}\n{", "},{") + "]")
 
     assert lines == array
-    assert lines["web"] == {"state": "running", "exit": 0, "hash": "h1"}
-    assert lines["job"] == {"state": "exited", "exit": 0, "hash": None}
+    assert lines["web"] == {"state": "running", "exit": 0, "hash": "h1", "id": None}
+    assert lines["job"] == {"state": "exited", "exit": 0, "hash": None, "id": None}
+    assert dev_stack.service_states('{"Service":"x","State":"running","ID":"abc123"}')["x"]["id"] == "abc123"
     assert dev_stack.service_states("not json") == {}
     assert dev_stack.service_states("") == {}
     assert dev_stack.expected_hashes("web h1\nbad line here\njob h2\n") == {"web": "h1", "job": "h2"}
@@ -373,27 +381,30 @@ def test_a_service_up_did_not_create_or_that_exited_with_an_error_is_a_problem()
     states = {"web": {"state": "exited", "exit": 137, "hash": None},
               "cache": {"state": "restarting", "exit": None, "hash": None}}
 
-    assert dev_stack.stack_problems(["web", "api", "cache"], states, {}) == [
+    assert dev_stack.stack_problems(["web", "api", "cache"], states, {}) == ([
         "service web is exited (exit 137); run up and read its error",
-        "service api has no container: up did not create it; run up and read its error",
+        "service api has no container; `up` creates it",
         "service cache is restarting; run up and read its error",
-    ]
+    ], [])
 
 
 def test_a_one_off_service_that_exited_0_is_not_a_problem():
     states = {"migrate": {"state": "exited", "exit": 0, "hash": None}}
 
-    assert dev_stack.stack_problems(["migrate"], states, {}) == []
+    assert dev_stack.stack_problems(["migrate"], states, {}) == ([], [])
 
 
-def test_a_container_of_an_earlier_configuration_is_a_problem():
+def test_a_container_of_an_earlier_configuration_is_a_warning_that_blames_no_failed_up():
     running = {"state": "running", "exit": 0, "hash": "old"}
 
-    assert dev_stack.stack_problems(["web"], {"web": running}, {"web": "new"}) == [
-        "service web runs a container of an earlier configuration: up did not replace it; run up and read its error"]
-    assert dev_stack.stack_problems(["web"], {"web": running}, {"web": "old"}) == []
-    assert dev_stack.stack_problems(["web"], {"web": running}, {}) == []
-    assert dev_stack.stack_problems(["web"], {"web": {**running, "hash": None}}, {"web": "new"}) == []
+    problems, warnings = dev_stack.stack_problems(["web"], {"web": running}, {"web": "new"})
+    assert problems == []
+    assert warnings == ["service web runs a container created from an earlier configuration or image; "
+                        "up would replace it"]
+    assert "failed" not in warnings[0] and "error" not in warnings[0]
+    assert dev_stack.stack_problems(["web"], {"web": running}, {"web": "old"}) == ([], [])
+    assert dev_stack.stack_problems(["web"], {"web": running}, {}) == ([], [])
+    assert dev_stack.stack_problems(["web"], {"web": {**running, "hash": None}}, {"web": "new"}) == ([], [])
 
 
 def test_status_fails_when_a_service_has_no_container(tmp_path, monkeypatch, capsys):
@@ -406,7 +417,7 @@ def test_status_fails_when_a_service_has_no_container(tmp_path, monkeypatch, cap
 
     out = capsys.readouterr().out
     assert "service   service web has no container" in out
-    assert "services  1 of 2 as the compose file says" in out
+    assert "services  1 of 2 have a container in a good state" in out
 
 
 def test_status_passes_when_every_service_runs(tmp_path, monkeypatch, capsys):
@@ -418,4 +429,234 @@ def test_status_passes_when_every_service_runs(tmp_path, monkeypatch, capsys):
     argv = stack(tmp_path, monkeypatch, config, FakeDocker(ps=ps, hashes="api a\nweb w\n"))
 
     assert dev_stack.main(["status"] + argv) == 0
-    assert "services  2 of 2 as the compose file says" in capsys.readouterr().out
+    assert "services  2 of 2 have a container in a good state" in capsys.readouterr().out
+
+
+def test_status_fails_for_a_service_that_exited_with_an_error(tmp_path, monkeypatch, capsys):
+    config = {"name": "shop", "services": {"api": {"command": ["gunicorn", "x.wsgi"]}}}
+    ps = '{"Service":"api","State":"exited","ExitCode":1,"Labels":""}\n'
+    argv = stack(tmp_path, monkeypatch, config, FakeDocker(ps=ps))
+
+    assert dev_stack.main(["status"] + argv) == 1
+    assert "service api is exited (exit 1)" in capsys.readouterr().out
+
+
+# --- a stack that works is not failed (found on the first run against a real stack) ----------------------
+
+def test_a_running_container_of_an_earlier_configuration_and_an_address_outside_the_subnet_only_warn(
+        tmp_path, monkeypatch, capsys):
+    config = addressed()
+    config["services"]["api"]["command"] = ["gunicorn", "x.wsgi"]
+    ps = ('{"Service":"api","State":"running","ExitCode":0,"ID":"c1","Labels":"com.docker.compose.config-hash=old"}\n'
+          '{"Service":"web","State":"running","ExitCode":0,"ID":"c2","Labels":"com.docker.compose.config-hash=w"}\n')
+    docker = FakeDocker(ps=ps, hashes="api new\nweb w\n", networks={"lan_net": '[{"Subnet":"10.9.0.0/16"}]'},
+                        inspect='{"lan_net":{"IPAddress":"10.9.0.7"}}')
+    argv = stack(tmp_path, monkeypatch, config, docker)
+
+    assert dev_stack.main(["status"] + argv) == 0
+
+    out = capsys.readouterr().out
+    assert "network   WARNING: up would stop on this: service api has the fixed address 172.20.0.5" in out
+    assert "The container of api is running on lan_net at 10.9.0.7." in out
+    assert ("service   WARNING: service api runs a container created from an earlier configuration or image; "
+            "up would replace it") in out
+    assert "services  2 of 2 have a container in a good state (1 created from an earlier configuration)" in out
+    assert "PROBLEM" not in out and "did not replace" not in out and "read its error" not in out
+
+
+def test_a_warned_address_without_a_readable_container_address_says_only_that_it_runs(tmp_path, monkeypatch, capsys):
+    config = addressed()
+    config["services"]["api"]["command"] = ["gunicorn", "x.wsgi"]
+    ps = ('{"Service":"api","State":"running","ExitCode":0,"ID":"c1","Labels":""}\n'
+          '{"Service":"web","State":"running","ExitCode":0,"ID":"c2","Labels":""}\n')
+    argv = stack(tmp_path, monkeypatch, config, FakeDocker(ps=ps, networks={"lan_net": '[{"Subnet":"10.9.0.0/16"}]'}))
+
+    assert dev_stack.main(["status"] + argv) == 0
+    out = capsys.readouterr().out
+    assert "The container of api is running." in out and " at " not in out.split("The container of api")[1].split("\n")[0]
+
+
+def test_an_address_problem_names_a_running_container_only_when_one_runs():
+    config = addressed(address="10.9.0.5")
+    config["services"]["web"]["networks"] = {"lan": None}
+    states = {"api": {"state": "exited", "exit": 1, "hash": None, "id": "c1"}}
+
+    problems, _ = dev_stack.address_problems(config, lambda n: ["172.20.0.0/16"],
+                                             running=dev_stack.running_on_network(states, Path(".")))
+    assert "is running" not in problems[0]
+    without, _ = dev_stack.address_problems(config, lambda n: ["172.20.0.0/16"])
+    assert without == problems
+
+
+# --- no silent wait ---------------------------------------------------------------------------------------
+
+class Clock:
+    """Stands in for the `time` module: sleeping and waiting on a socket only move this clock."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def time(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+    @property
+    def elapsed(self) -> float:
+        return self.now - 1000.0
+
+
+def never_answers(clock: Clock, timeouts: list):
+    def urlopen(url, timeout=None):
+        timeouts.append(timeout)
+        clock.now += timeout  # the request waited its whole timeout
+        raise urllib.error.URLError("timed out")
+    return urlopen
+
+
+class Answer:
+    status = 200
+    headers: dict = {}
+
+    def __init__(self, url: str, body: str = "<html></html>") -> None:
+        self.url, self.body = url, body.encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def geturl(self) -> str:
+        return self.url
+
+    def read(self) -> bytes:
+        return self.body
+
+
+def test_a_request_that_never_answers_costs_one_request_timeout_not_the_overall_wait(monkeypatch):
+    clock, timeouts = Clock(), []
+    monkeypatch.setattr(dev_stack, "time", clock)
+    monkeypatch.setattr(dev_stack.urllib.request, "urlopen", never_answers(clock, timeouts))
+
+    ok, _ = dev_stack.warm_page("http://127.0.0.1:3000/", 900)
+
+    assert not ok and timeouts == [dev_stack.REQUEST_TIMEOUT] and clock.elapsed == dev_stack.REQUEST_TIMEOUT
+
+
+def test_wait_http_keeps_its_overall_deadline_with_short_requests(monkeypatch):
+    clock, timeouts = Clock(), []
+    monkeypatch.setattr(dev_stack, "time", clock)
+    monkeypatch.setattr(dev_stack.urllib.request, "urlopen", never_answers(clock, timeouts))
+
+    ok, detail = dev_stack.wait_http("http://127.0.0.1:3000/", 100)
+
+    assert not ok and detail == "URLError"
+    assert max(timeouts) == dev_stack.REQUEST_TIMEOUT and len(timeouts) > 3
+    assert 100 <= clock.elapsed < 100 + dev_stack.REQUEST_TIMEOUT + 3  # one request never runs past the deadline
+    timeouts.clear()
+    dev_stack.wait_http("http://127.0.0.1:3000/", 5)
+    assert max(timeouts) <= 5
+
+
+def test_the_warm_up_walk_stops_at_its_deadline_when_modules_hang(monkeypatch):
+    clock, timeouts = Clock(), []
+    monkeypatch.setattr(dev_stack, "time", clock)
+
+    def urlopen(url, timeout=None):
+        if url.endswith("/app/"):
+            return Answer(url, PAGE)
+        timeouts.append(timeout)
+        clock.now += timeout
+        raise urllib.error.URLError("timed out")
+    monkeypatch.setattr(dev_stack.urllib.request, "urlopen", urlopen)
+
+    ok, detail = dev_stack.warm_page("http://h:3000/app/", 20)
+
+    assert not ok and detail.startswith("not finished after 20 s")
+    assert max(timeouts) <= dev_stack.REQUEST_TIMEOUT and clock.elapsed < 20 + dev_stack.REQUEST_TIMEOUT
+
+
+def served_stack(tmp_path, monkeypatch):
+    """A backend and a frontend that publish a port, both running, no database service."""
+    config = {"name": "shop", "services": {
+        "api": {"command": ["gunicorn", "x.wsgi"], "ports": [{"target": 8000, "published": "8001"}]},
+        "web": {"command": ["pnpm", "dev"], "ports": [{"target": 3000, "published": "3000"}]}}}
+    ps = ('{"Service":"api","State":"running","ExitCode":0,"Labels":""}\n'
+          '{"Service":"web","State":"running","ExitCode":0,"Labels":""}\n')
+    return stack(tmp_path, monkeypatch, config, FakeDocker(ps=ps))
+
+
+def test_status_gives_up_on_a_service_that_does_not_answer_after_a_short_wait(tmp_path, monkeypatch, capsys):
+    clock, timeouts = Clock(), []
+    argv = served_stack(tmp_path, monkeypatch)
+    monkeypatch.setattr(dev_stack, "time", clock)
+    monkeypatch.setattr(dev_stack.urllib.request, "urlopen", never_answers(clock, timeouts))
+
+    assert dev_stack.main(["status"] + argv) == 1
+
+    out = capsys.readouterr().out
+    assert "backend   http://127.0.0.1:8001/health/  FAILED" in out and "frontend  http://127.0.0.1:3000/  FAILED" in out
+    assert clock.elapsed < 2 * (dev_stack.STATUS_WAIT + dev_stack.REQUEST_TIMEOUT + 3)  # not 180 + 900 s
+
+    clock.now = 1000.0
+    dev_stack.main(["status", "--frontend-timeout", "300", "--backend-timeout", "1"] + argv)
+    assert clock.elapsed >= 300  # a flag given explicitly is obeyed
+
+
+def test_up_keeps_its_long_default_waits_and_status_a_short_one():
+    assert dev_stack.default_waits("up") == dev_stack.default_waits("refresh") == (180, 900)
+    assert dev_stack.default_waits("status") == (dev_stack.STATUS_WAIT, dev_stack.STATUS_WAIT)
+
+
+def test_output_is_line_buffered_so_progress_shows_when_it_is_piped(tmp_path, monkeypatch):
+    class Out(io.StringIO):
+        def reconfigure(self, **kw):
+            self.kw = kw
+
+    out = Out()
+    argv = served_stack(tmp_path, monkeypatch)
+    monkeypatch.setattr(sys, "stdout", out)
+
+    dev_stack.main(["plan"] + argv)
+
+    assert out.kw == {"line_buffering": True}
+
+
+# --- the frontend under a base path ---------------------------------------------------------------------
+
+def requested_by_status(tmp_path, monkeypatch, config_md: str | None) -> list[str]:
+    argv = served_stack(tmp_path, monkeypatch)
+    if config_md is not None:
+        (tmp_path / "docs").mkdir()
+        (tmp_path / "docs" / "PROJECT_CONFIG.md").write_text(config_md, encoding="utf-8", newline="\n")
+    urls: list[str] = []
+
+    def urlopen(url, timeout=None):
+        urls.append(url)
+        return Answer(url)
+    monkeypatch.setattr(dev_stack.urllib.request, "urlopen", urlopen)
+    assert dev_stack.main(["status"] + argv) == 0
+    return urls
+
+
+def test_status_checks_and_warms_the_frontend_under_its_base_path(tmp_path, monkeypatch):
+    urls = requested_by_status(tmp_path, monkeypatch, "| `FE_ROUTE_BASE` | `/shop` | |\n")
+
+    frontend = [u for u in urls if ":3000" in u]
+    assert frontend and set(frontend) == {"http://127.0.0.1:3000/shop/"}  # the check, then the warm-up
+
+
+def test_status_checks_the_root_when_the_project_has_no_base_path(tmp_path, monkeypatch):
+    for config_md in (None, "| `FE_ROUTE_BASE` | `{{FE_ROUTE_BASE}}` | |\n"):
+        sub = tmp_path / ("a" if config_md is None else "b")
+        sub.mkdir()
+        urls = requested_by_status(sub, monkeypatch, config_md)
+        assert {u for u in urls if ":3000" in u} == {"http://127.0.0.1:3000/"}
+
+
+def test_frontend_path_reads_the_route_base():
+    assert dev_stack.frontend_path({"FE_ROUTE_BASE": "/a/b/"}) == "/a/b/"
+    assert dev_stack.frontend_path({"FE_ROUTE_BASE": "shop"}) == "/shop/"
+    assert dev_stack.frontend_path({}) == "/"
