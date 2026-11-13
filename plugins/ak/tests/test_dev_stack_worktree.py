@@ -250,6 +250,13 @@ def test_e2e_and_exec_and_down_dry_runs(project, capsys):
     assert "would run docker volume rm shop-wt-f-12-node_modules" in out
 
 
+def test_a_second_dashdash_reaches_the_runner(project, capsys):
+    main, _ = project
+    assert dev_stack.main(["worktree", "e2e", "f-12", "--repo", str(main), "--dry-run", "--", "--", "e2e/a.spec.ts"]) == 0
+    out = capsys.readouterr().out
+    assert out.strip().endswith("playwright test -- e2e/a.spec.ts"), out
+
+
 def test_a_worktree_command_that_cannot_run_says_why(project, capsys):
     main, _ = project
     assert dev_stack.main(["worktree", "exec", "Bad/Slug", "--repo", str(main), "--", "ls"]) == 2

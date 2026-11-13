@@ -22,10 +22,10 @@ SCRIPTS = PACKAGE / "modernize" / "scripts"
 COMMAND = re.compile(r'python "\$\{CLAUDE_PLUGIN_ROOT\}/modernize/scripts/(?P<script>\w+\.py)"(?P<args>(?:[^\n]*\\\n)*[^\n]*)')
 FLAG = re.compile(r"(?<![\w-])(--[a-z][a-z-]*)")
 # the four gate scripts, screen_check.py, which runs three of them in order for every screen,
-# screen_ui_sheet.py, which ends 4b with the sheet the user signs off, and screen_record.py, which
-# writes their results into the test instruction
+# screen_ui_sheet.py, which ends 4b with the sheet the user signs off, screen_record.py, which
+# writes their results into the test instruction, and screen_specs.py, which picks the e2e specs
 PLAIN = ("screen_rule_tests.py", "screen_canary.py", "screen_parity.py", "screen_verify.py", "screen_check.py",
-         "screen_ui_sheet.py", "screen_record.py")
+         "screen_ui_sheet.py", "screen_record.py", "screen_specs.py")
 CHOICE = re.compile(r"\(([^()]*)\)")
 
 

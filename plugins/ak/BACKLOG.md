@@ -69,7 +69,15 @@ Not yet known:
 
 ### A146 - a screen's code was checked by the same tests several times, and three minutes of each check was setup
 
-**Measured 2026-11-13 on a live project**, the screen of A145. Nothing below is built.
+**Measured 2026-11-13 on a live project**, the screen of A145. Nothing below is built, except item 1 of
+"What the kit could take" (next paragraph).
+
+**Done 2026-11-13 in part** (item 1): `modernize/scripts/screen_specs.py` selects the e2e specs of Stage 4b
+from the changed paths, and the workflow manual, the tests template, the test-screen skill and the tester
+agent use it. It needs the config row `FE_E2E_SPEC` (a screen's spec path), and reads two optional rows,
+`FE_E2E_SPEC_ARGS` and `FE_E2E_SELECTS_NONE`. A module's folders come from `PROJECT_CONFIG.md`, as
+`plan_batch.py` reads them. Proved by tests on a synthetic repository, not by a run on a project: how often
+the selection is wider or narrower than the project's own map is not measured. Items 2 and 3 are not built.
 
 The project has its own runner for a change before it leaves a machine: a clean clone of the committed
 HEAD, the CI images, a throwaway database, and four jobs (schema, backend tests, lint, e2e). A small file
@@ -91,9 +99,11 @@ runner checks any change, shared code and other people's work included, and writ
 What the kit could take:
 
 1. Spec selection by changed paths in the frontend test stage: the screen's own spec plus the specs the
-   change selects, in place of "the whole suite once". The map can be derived from `Screens_Registry.md`,
-   which already holds each screen's frontend folder and route, instead of a file kept by hand. Shared
-   code selects the whole suite.
+   change selects, in place of "the whole suite once". The registry holds each screen's `module` and
+   `fe_route`, not its frontend folder: the folders of a module come from `FE_PAGE_DIR/<module>/`,
+   `FE_API_DIR/<module>/` and `BACKEND_ROOT/<module>/`, shared by every screen of the module, so the map
+   is derived from the registry and `PROJECT_CONFIG.md` instead of a file kept by hand. Shared code
+   selects the whole suite.
 2. Evidence reuse: when a screen's evidence stamp is at the commit being pushed or merged and its results
    are green, a pre-push or merge check skips that job.
 3. A clean-clone runner generated from `PROJECT_CONFIG.md` keys (images, the database service, the lint,

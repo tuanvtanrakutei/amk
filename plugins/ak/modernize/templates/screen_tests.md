@@ -100,8 +100,9 @@ Workflow — frontend (4b):
 1. Classify every assertion from the contract's control inventory and interaction table into
    tier 1, 2, or 3.
 2. Automate tiers 1 and 2. Run the screen's own spec twice (a case that passes once and fails once
-   is flaky, and is fixed, not repeated), then the whole {{FE_E2E_TEST_CMD}} suite once, for
-   regressions in the other screens. Run {{FE_UNIT_TEST_CMD}} if defined.
+   is flaky, and is fixed, not repeated), then once the specs `screen_specs.py` selects (the whole
+   {{FE_E2E_TEST_CMD}} suite when it says so), for regressions in the other screens. Run
+   {{FE_UNIT_TEST_CMD}} if defined.
 3. For output screens, download the generated artifact and assert on its parsed contents: column
    order, headers, totals, signs, row count.
 4. Leave in tier 3 only what genuinely requires human visual comparison, and record the legacy
@@ -252,7 +253,8 @@ rows are the only results written by hand, because a person produced them.
 ### 4.5 Commands
 
 ```bash
-{{FE_E2E_TEST_CMD}}
+{{FE_E2E_TEST_CMD}} <own spec>   (twice)
+{{FE_E2E_TEST_CMD}} <the specs screen_specs.py selects, or nothing: the whole suite>
 ```
 
 ### 4.6 UI States

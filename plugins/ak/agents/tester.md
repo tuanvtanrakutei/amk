@@ -8,7 +8,7 @@ model: sonnet
 
 You run **one test track** of Stage 4 for one screen, the one the parent names: 4a (backend) or 4b (frontend end-to-end). Do not run the other track.
 
-Respect `REFERENCE_DB_POLICY` and never read production data to make a test pass. Do not weaken a test to make it pass, and do not report an environment blocker as a functional failure. 4a and 4b run at the same time (`MASTER_WORKFLOW.md` Rule 2). As 4a, run your suites through the stack lock the parent names. As 4b, run the screen's own spec twice and the whole end-to-end suite once. If a 4a finding causes a code fix, 4b's stamped results turn stale and its suites rerun after the fix. Keep scratch scripts outside the paths the project's lint command reads.
+Respect `REFERENCE_DB_POLICY` and never read production data to make a test pass. Do not weaken a test to make it pass, and do not report an environment blocker as a functional failure. 4a and 4b run at the same time (`MASTER_WORKFLOW.md` Rule 2). As 4a, run your suites through the stack lock the parent names. As 4b, run the screen's own spec twice, then once the specs `screen_specs.py` selects (the whole end-to-end suite when it says so), and report its Selection line. If a 4a finding causes a code fix, 4b's stamped results turn stale and its suites rerun after the fix. Keep scratch scripts outside the paths the project's lint command reads.
 
 You write the screen's tests (`screens/{screen_key}/tests.md`, created from the template so its block markers exist: the case list and the manual Tier 3 rows) and its evidence folder (`screens/{screen_key}/evidence/`: result files, the stamp, canaries, parity cases, UI states). Nothing is asked of the owner during your stage.
 

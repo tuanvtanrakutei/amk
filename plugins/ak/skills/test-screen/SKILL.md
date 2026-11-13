@@ -51,8 +51,8 @@ that serves Stage 3a's code, not the backend suite's result.
 - A failure in either is reported as it is. Do not hide a red backend suite behind a green
   end-to-end summary.
 - A code fix after either run turns the stamped results stale, and the affected suites rerun. A fix
-  round reruns the screen's own suites and spec and the cases of other screens the fix touches, not
-  every suite; the whole end-to-end suite runs once, after the last fix round and before the review
+  round reruns the screen's own suites and spec and the specs `screen_specs.py` selects, not every
+  suite; the whole end-to-end suite runs once at the code the review reads
   (`MASTER_WORKFLOW.md` Stage 4b, Fix round). Say in the report which suites and specs each round ran.
 
 - **Stage 4a** — write the backend cases of `<tests>`, then run `{{TEST_CMD}}` with the
@@ -61,8 +61,9 @@ that serves Stage 3a's code, not the backend suite's result.
   stage cannot show it.
 - **Stage 4b** — first the stack (`FRONTEND_TESTING.md` The Stack Before The Run): `/ak:dev-stack status`
   warms the frontend, and `/ak:dev-stack refresh` goes first when frontend code changed since the stack
-  started. Write the frontend cases and the Tier 3 rows of `<tests>`, then run `{{FE_E2E_TEST_CMD}}` (and `{{FE_UNIT_TEST_CMD}}`
-  if defined), plus the output comparison against the legacy samples. Keep the runner's JUnit result
+  started. Write the frontend cases and the Tier 3 rows of `<tests>`, then run the own spec twice and, once, what
+  `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_specs.py" --docs <docs> --screen "<screen>"` prints, its runner arguments after `{{FE_E2E_TEST_CMD}}` (the whole suite when it says so or exits 2), and `{{FE_UNIT_TEST_CMD}}`
+  if defined, plus the output comparison against the legacy samples. Keep the runner's JUnit result
   here too (Playwright: `--reporter=junit` with `PLAYWRIGHT_JUNIT_OUTPUT_FILE=<evidence>/frontend.junit.xml`),
   and name the rule a test proves in its title (`BR-ORD-01: ...`), since a result file shows titles, not comments.
   4b ends with the visual run (`FRONTEND_TESTING.md` Visual Baseline): every visible state photographed
