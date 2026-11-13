@@ -162,7 +162,8 @@ When every state is unchanged against the committed baseline, no round is record
 <!-- card: s4b s5 orch -->
 ## Relationship To The Pipeline
 
-- Runs as Stage 4b, beside Stage 4a once both coding stages have closed (`MASTER_WORKFLOW.md` Rule 2): the screen's own spec twice, the whole suite once. A fix round after it reruns the screen's own spec and the cases the fix touches; the whole suite runs once more only after the last fix round, before Stage 5 (`MASTER_WORKFLOW.md` Stage 4b, Fix round).
+- Runs as Stage 4b, beside Stage 4a once both coding stages have closed (`MASTER_WORKFLOW.md` Rule 2): the screen's own spec twice, then once the specs `screen_specs.py` selects (the whole suite when shared code changed, a path is unplaced or selection is off). A fix round does the same; the whole suite runs once at the code Stage 5 reviews, and again before merge only if code changed after it (`MASTER_WORKFLOW.md` Stage 4b, Fix round).
+- A run that finds no test of the own spec is a blocker, not a pass: the command did not take the paths (`FE_E2E_SPEC_ARGS`).
 - Ends, for a frontend track, with a recorded UI round (§UI States). Stage 5 does not wait for the owner: the reviewer checks that the committed baselines match the latest round's hashes and does not judge the look.
 - Its results are one of the inputs the Stage 5 reviewer checks, alongside the backend test results.
 - It does not set `status_fe` — only a Stage 5 approval does that.

@@ -494,9 +494,11 @@ Stage 4a — Backend test:
 Stage 4b — Frontend test:
 - Requires Stage 3b closed and the backend running; it runs beside 4a (Rule 2).
 - Run the screen's own spec twice: a case that passes once and fails once is flaky, and is fixed, not
-  repeated. Then run the whole {{FE_E2E_TEST_CMD}} suite once, for regressions in the other screens.
-  The whole suite run more often found nothing on measured runs and cost minutes each time. Also run
-  {{FE_UNIT_TEST_CMD}} if defined.
+  repeated. Then run once, for regressions in the other screens, the specs
+  `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/screen_specs.py" --docs {{DOCS_DIR}} --screen "{screen}"`
+  selects: the other screens the change touches, or the whole {{FE_E2E_TEST_CMD}} suite when shared code
+  changed, a path is unplaced, selection is off, or the script exits 2. Also run {{FE_UNIT_TEST_CMD}} if
+  defined.
 - Compare rendered output against legacy output samples for report and export screens.
 - Screenshot every visible state inside the e2e container (FRONTEND_TESTING.md Visual Baseline),
   then record the round:
@@ -506,10 +508,10 @@ Stage 4b — Frontend test:
 - Closing gate: tests green, or an explicit blocker with a recorded rerun command. After G4,
   `screen_record.py --stamp` and `screen_record.py --write --only test` again.
 - **Fix round.** A fix after Stage 4 (a red case, a finding of 4a or of the review, an owner's change)
-  reruns the screen's own backend suite and e2e spec, and the cases of other screens the fix touches (a
-  shared component, serializer or route), not every suite. The whole {{FE_E2E_TEST_CMD}} suite runs
-  once, after the last fix round and before Stage 5; 4b's own whole-suite run is that run when no fix
-  follows it. Name in the handoff which suites and specs each round ran.
+  reruns the screen's own backend suite and e2e spec, and the specs `screen_specs.py` selects, not every
+  suite. The whole {{FE_E2E_TEST_CMD}} suite runs once at the code Stage 5 reviews: before dispatching
+  Stage 5 the parent runs it unless a round since the last code change selected it. Name in the handoff
+  which suites and specs each round ran, with the script's Selection line.
 
 Stage 5 — Review:
 - Follow the agent prompt of the code review template (screen_code_review.md, in the review card).
@@ -565,7 +567,7 @@ The owner decides once per screen, after Stage 5, from one page generated from t
 2. **Give the owner the page's path, and wait.** Ask nothing else: every question is on the page, in its answer block. In a batch, give every page at once.
 3. **Read the answers back:** `owner_review.py read --docs {{DOCS_DIR}} --screen "{screen}" --by "<owner>"`. It writes each decision's answer to the register, each erratum's to `errata.json`, and FINAL to `owner-review.json`. It refuses a page that changed after it was written, because the owner may have answered another page: write it again and give it again.
 4. **Apply the errata:** `errata.py apply --docs {{DOCS_DIR}} --ak {{AK_RUN_DIR}}` (§Errata).
-5. **Route by FINAL.** `accept`: the screen is ready to merge. `change: <list>` (the older `changes:` reads too): a change to the look goes to 3b and 4b as one batch, then one Stage 5 iteration over the diff only, then `owner_review.py write --force` (with the same `--repo`; `write` refuses a page whose final answer was read back) and the owner answers the new page. A change of behavior goes back to the stage it touches. A parity difference answered `change:` keeps its `proposedDifference` and is fixed in the same batch. For each decision answered `change:`, `read` prints every line of the screen folder that names it (`adr.py cites`); the batch edits all of them, since a contract restates a decision in several sections and a review iteration found the ones an edit of the first section missed. A decision a later one replaces is marked `adr.py supersede`, and an erratum a later one corrects `errata.py supersede`; the page then shows only what holds. The forced page leaves FINAL blank: the answer read back belongs to the earlier round, which `owner-review.json` keeps under `rounds`.
+5. **Route by FINAL.** `accept`: the screen is ready to merge once the whole {{FE_E2E_TEST_CMD}} suite has passed at the accepted code; run it now if code changed after the run before Stage 5. `change: <list>` (the older `changes:` reads too): a change to the look goes to 3b and 4b as one batch, then one Stage 5 iteration over the diff only, then `owner_review.py write --force` (with the same `--repo`; `write` refuses a page whose final answer was read back) and the owner answers the new page. A change of behavior goes back to the stage it touches. A parity difference answered `change:` keeps its `proposedDifference` and is fixed in the same batch. For each decision answered `change:`, `read` prints every line of the screen folder that names it (`adr.py cites`); the batch edits all of them, since a contract restates a decision in several sections and a review iteration found the ones an edit of the first section missed. A decision a later one replaces is marked `adr.py supersede`, and an erratum a later one corrects `errata.py supersede`; the page then shows only what holds. The forced page leaves FINAL blank: the answer read back belongs to the earlier round, which `owner-review.json` keeps under `rounds`.
 
 The owner review writes no track status: `verified` is granted at Stage 5, and acceptance lives in `owner-review.json`.
 
