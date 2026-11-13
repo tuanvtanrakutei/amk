@@ -140,6 +140,16 @@ its arguments, and the owner review steps give `--repo`. Gap 8 was run once on t
 named the screen's report; it reads the form's own text only, so a report opened by a module the form calls
 is still not named. Gaps 11 and 12 are proved by tests and by reading, not by a run.
 
+**Done 2026-11-13 in part** (gaps 3 and 4 below): `dev_stack.py up` stops before it creates a network or
+a container when a service has a fixed address its network cannot hold, and names the service, the address,
+the network and the command to run (it never picks a subnet); `status` reads the state of every service,
+so a service `up` did not create, or left on an earlier configuration, fails the check; `schema-diff` runs
+`docker run` of the backend image and reads its configuration from the main checkout, so `--repo
+<worktree>` measures the worktree's branch. Proved by tests with docker faked, and `--local` on a real git
+worktree. No run was made against real docker: that a missing subnet is what docker refused in the live run
+comes from reading the code, and the `docker run` of `schema-diff` and the `ps` and `config --hash` output
+formats it reads were not tried on a live stack.
+
 The other gaps are not fixed. Each gap made an agent or the parent guess, re-derive something, or wait.
 
 Worktree and stack (the backend half of A143):

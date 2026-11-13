@@ -18,6 +18,7 @@ This script does the assembling, the same way on every project:
           the schema operations HEAD makes against its merge base with REF, for a project
           whose migrations are not in git (exit 0 none, 3 printed, 2 could not run)
   status  the same checks against a running stack
+          and the state of every service: one `up` did not create, or left on an earlier configuration, fails
   refresh restart the frontend, then the same checks: a frontend whose code is bind-mounted
           from a Windows host can go on serving the code it first compiled after files change
   down    stop the stack; the database volume is kept
@@ -65,8 +66,10 @@ change forgot. Under `per-environment` the files are git-ignored and each enviro
 own, so `up` runs `makemigrations` first; nothing in a change then shows its schema change, which
 `schema-diff` measures: it generates the merge base's migrations in a temporary copy, copies them
 into a temporary copy of HEAD's backend and prints `makemigrations --check --dry-run -v 3` there.
-It runs in a one-off container of the backend service, or with `--local` with this shell's Python,
-and never writes into the project's own backend folders.
+It runs in a one-off container of the backend service's image (`docker run`, without the service's
+fixed address), or with `--local` with this shell's Python, and never writes into the project's own
+backend folders. Run in a worktree (or with `--repo <worktree>`), it measures that worktree's branch
+with the main checkout's configuration.
 
 The override is written only when git ignores its path, so a developer's database
 password never reaches the repository, and never over a file someone already has.
@@ -79,6 +82,7 @@ override that git would track).
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import posixpath
@@ -103,6 +107,8 @@ DB_SERVICE = "db"
 DB_VOLUME = "dev_db"
 # Opening the default connection is the whole check: it fails the same way a request would.
 DB_PING = "from django.db import connection; connection.ensure_connection(); print('connected')"
+STATIC_KEYS = ("ipv4_address", "ipv6_address")
+SUBNET_REFUSAL = "no configured subnet contains IP address"
 
 
 def run(cmd: list[str], cwd: Path, check: bool = False, timeout: int | None = None) -> subprocess.CompletedProcess:
@@ -156,6 +162,98 @@ def published_port(service: dict) -> str | None:
         if isinstance(port, dict) and port.get("published"):
             return str(port["published"])
     return None
+
+
+def network_docker_name(config: dict, key: str) -> str:
+    """The Docker name of a network the compose file declares (compose prefixes one without `name`)."""
+    declared = config.get("networks") or {}
+    return str((declared.get(key) or {}).get("name") or f"{config.get('name') or 'stack'}_{key}")
+
+
+def static_addresses(config: dict) -> list[dict]:
+    """Every fixed address the compose file gives a service:
+    [{"service", "network" (compose key), "docker_name", "address"}], in service order."""
+    out = []
+    for name, svc in (config.get("services") or {}).items():
+        nets = svc.get("networks") or {}
+        if not isinstance(nets, dict):
+            continue
+        for key, opts in nets.items():
+            for field in STATIC_KEYS:
+                address = (opts or {}).get(field)
+                if address:
+                    out.append({"service": name, "network": key,
+                                "docker_name": network_docker_name(config, key), "address": str(address)})
+    return out
+
+
+def declared_subnets(config: dict, key: str) -> list[str]:
+    """The subnets the compose file gives a network it creates (`ipam.config[].subnet`)."""
+    ipam = ((config.get("networks") or {}).get(key) or {}).get("ipam") or {}
+    return [str(c["subnet"]) for c in ipam.get("config") or [] if isinstance(c, dict) and c.get("subnet")]
+
+
+def network_subnets(name: str, cwd: Path) -> list[str] | None:
+    """The subnets of an existing Docker network; None when there is no such network."""
+    proc = run(["docker", "network", "inspect", name, "--format", "{{json .IPAM.Config}}"], cwd)
+    if proc.returncode != 0:
+        return None
+    try:
+        data = json.loads(proc.stdout.strip() or "null") or []
+    except ValueError:
+        return []
+    return [str(c["Subnet"]) for c in data if isinstance(c, dict) and c.get("Subnet")]
+
+
+def _inside(address: str, subnets: list[str]) -> bool | None:
+    """True/False; None when the address or a subnet does not parse."""
+    try:
+        ip = ipaddress.ip_address(address)
+        return any(ip in ipaddress.ip_network(s, strict=False) for s in subnets)
+    except ValueError:
+        return None
+
+
+def address_problems(config: dict, subnets_of) -> tuple[list[str], list[str]]:
+    """(problems, notes) for the fixed addresses. `subnets_of(docker_name)` is `network_subnets`
+    bound to a folder. A problem stops `up` before anything is created; a note is printed only.
+    No subnet is ever guessed."""
+    problems, notes = [], []
+    for item in static_addresses(config):
+        s, a, n = item["service"], item["address"], item["docker_name"]
+        declared = (config.get("networks") or {}).get(item["network"]) or {}
+        if declared.get("external"):
+            subnets = subnets_of(n)
+            if subnets is None:
+                problems.append(
+                    f"service {s} has the fixed address {a} on the external network {n}, which does not exist. "
+                    "dev_stack.py would create it without a subnet, and docker then refuses the address "
+                    f'("{SUBNET_REFUSAL}"). Create it with the subnet your project\'s setup gives '
+                    f"(docker network create --subnet <a subnet holding {a}> {n}), then run up again.")
+                continue
+        else:
+            subnets = declared_subnets(config, item["network"])
+            if not subnets:
+                notes.append(
+                    f"service {s} has the fixed address {a} on the network {n}, which compose creates with a "
+                    f'subnet docker picks; if up fails with "{SUBNET_REFUSAL}", give that network an ipam '
+                    f"subnet holding {a}.")
+                continue
+        listed = ", ".join(subnets) or "none"
+        inside = _inside(a, subnets)
+        if inside is None:
+            problems.append(f"service {s} has the fixed address {a} on the network {n}, and the address "
+                            f"or a subnet ({listed}) does not parse.")
+        elif inside is False and declared.get("external"):
+            problems.append(
+                f"service {s} has the fixed address {a} on the network {n}, whose subnets are {listed}; "
+                f'docker refuses an address outside them ("{SUBNET_REFUSAL}"). Recreate {n} with a subnet '
+                f"that holds {a} (stop the containers on it first), or change the address in the compose "
+                "file, then run up again.")
+        elif inside is False:
+            problems.append(f"service {s} has the fixed address {a} on the network {n}, whose declared "
+                            f"subnets are {listed}; change the address or the subnet in the compose file.")
+    return problems, notes
 
 
 def read_env(path: Path) -> dict[str, str]:
@@ -222,6 +320,61 @@ def service_state(ps_output: str, service: str) -> str:
         if name == service:
             return state.strip() or "unknown"
     return "absent"
+
+
+HASH_LABEL = "com.docker.compose.config-hash"
+
+
+def service_states(ps_json: str) -> dict[str, dict]:
+    """`docker compose ps -a --format json`: one JSON object per line (newer compose) or one JSON
+    array (older). {service: {"state", "exit" (int or None), "hash" (str or None)}}; the first
+    container of a service wins."""
+    text = ps_json.strip()
+    try:
+        if text.startswith("["):
+            rows = json.loads(text)
+        else:
+            rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    except ValueError:
+        return {}
+    out: dict[str, dict] = {}
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not row.get("Service") or row["Service"] in out:
+            continue
+        found = re.search(re.escape(HASH_LABEL) + r"=([^,]*)", str(row.get("Labels") or ""))
+        code = row.get("ExitCode")
+        out[str(row["Service"])] = {"state": str(row.get("State") or "unknown"),
+                                    "exit": code if isinstance(code, int) else None,
+                                    "hash": found.group(1) if found else None}
+    return out
+
+
+def expected_hashes(text: str) -> dict[str, str]:
+    """`docker compose config --hash "*"`: one `service hash` pair per line."""
+    out = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2:
+            out[parts[0]] = parts[1]
+    return out
+
+
+def stack_problems(expected: list[str], states: dict[str, dict], hashes: dict[str, str]) -> list[str]:
+    """What `up` left undone, per service the stack should run."""
+    problems = []
+    for name in expected:
+        seen = states.get(name)
+        if seen is None:
+            problems.append(f"service {name} has no container: up did not create it; run up and read its error")
+        elif seen["state"] == "exited" and seen["exit"] == 0:
+            continue  # a one-off service, such as a migration job
+        elif seen["state"] != "running":
+            code = f" (exit {seen['exit']})" if seen["exit"] not in (None, 0) else ""
+            problems.append(f"service {name} is {seen['state']}{code}; run up and read its error")
+        elif seen["hash"] and hashes.get(name) and seen["hash"] != hashes[name]:
+            problems.append(f"service {name} runs a container of an earlier configuration: "
+                            "up did not replace it; run up and read its error")
+    return problems
 
 
 def database_check(base: list[str], backend: str, repo: Path) -> tuple[bool, str]:
@@ -1001,31 +1154,44 @@ def seed_baseline(base_app: Path, head_app: Path) -> list[str]:
 
 def schema_diff_runner(args: argparse.Namespace, root: Path, tmp: Path):
     """A function (folder, manage.py arguments) -> CompletedProcess: the Python of this shell with
-    `--local`, else a one-off container of the backend service with the temporary folder mounted."""
+    `--local`, else a one-off container of the backend service's image with the temporary folder
+    mounted. The configuration is the main checkout's: a worktree has none of the ignored files."""
     if args.local:
         return lambda cwd, cmd: run([sys.executable, "manage.py"] + cmd, cwd, timeout=1800)
     if run(["docker", "info", "--format", "{{.ServerVersion}}"], root).returncode != 0:
         raise WorktreeError("docker is not reachable - start it, or run with --local where the backend's Python is")
-    cfg = find_project_config(root, args.config)
+    try:
+        home = main_checkout(root)
+    except WorktreeError:
+        home = root
+    cfg = find_project_config(home, args.config)
     values = config_values(cfg.read_text(encoding="utf-8", errors="replace")) if cfg else {}
-    compose = find_compose(root, args.compose or values.get("COMPOSE_FILE"))
+    compose = find_compose(home, args.compose or values.get("COMPOSE_FILE"))
     if compose is None:
         raise WorktreeError("no compose file found; fill COMPOSE_FILE or pass --compose")
     override = compose.parent / OVERRIDE_NAME
     try:
-        config = compose_config(root, [compose])
+        config = compose_config(home, [compose] + ([override] if override.is_file() else []))
     except (RuntimeError, OSError, ValueError) as exc:
         raise WorktreeError(f"cannot read the compose file ({exc})")
     backend = values.get("BACKEND_SERVICE") or services(config)[0]
     if not backend or backend not in (config.get("services") or {}):
         raise WorktreeError("no backend service: fill BACKEND_SERVICE with a service of COMPOSE_FILE")
-    base = compose_command(compose, override if override.is_file() else None)
-    print(f"runner    {backend} of {compose.relative_to(root).as_posix()} (docker compose run --rm --no-deps)")
+    svc = config["services"][backend]
+    image = service_image(config, backend)
+    if run(["docker", "image", "inspect", image], home).returncode != 0:
+        raise WorktreeError(f"image {image} is not built; run `dev_stack.py up` in the main checkout first")
+    volumes = [a for v in svc.get("volumes") or [] if isinstance(v, dict) and v.get("type") == "volume"
+               and v.get("source") for a in ("-v", f"{v['source']}:{v['target']}")]
+    print(f"runner    {backend} of {compose.relative_to(home).as_posix()}: docker run --rm of image {image} "
+          "(without the service's fixed address or its folder binds)")
 
     def in_container(cwd: Path, cmd: list[str]) -> subprocess.CompletedProcess:
         workdir = posixpath.join(SCHEMA_MOUNT, cwd.relative_to(tmp).as_posix())
-        return run(base + ["run", "--rm", "--no-deps", "-T", "-v", f"{tmp}:{SCHEMA_MOUNT}", "-w", workdir,
-                           "--entrypoint", "python", backend, "manage.py"] + cmd, root, timeout=1800)
+        return run(["docker", "run", "--rm", "--network", service_networks(config, backend)[0],
+                    "-v", f"{tmp}:{SCHEMA_MOUNT}", "-w", workdir] + volumes
+                   + env_args(svc.get("environment")) + ["--entrypoint", "python", image, "manage.py"] + cmd,
+                   home, timeout=1800)
     return in_container
 
 
@@ -1070,11 +1236,24 @@ def schema_diff_main(argv: list[str]) -> int:
         copy_working_tree(root, rel, head_root)
         base_app, head_app = base_root / rel, head_root / rel
         env = app_dir / ".env"
+        if not env.is_file():
+            try:
+                other = main_checkout(root) / rel / ".env"
+            except WorktreeError:
+                other = env
+            if other.is_file() and other != env:
+                env = other
+                print(f"env       {rel}/.env from the main checkout (the worktree has none)")
         if env.is_file():
             for dest in (base_app, head_app):
                 dest.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(env, dest / ".env")
         print(f"backend   {rel}")
+        try:
+            if main_checkout(root).resolve() != root:
+                print(f"checkout  {root} (a worktree; its branch is measured)")
+        except WorktreeError:
+            pass
         print(f"baseline  migrations of {ref} at {merge_base[:12]} (merge base with HEAD)")
         proc = runner(base_app, ["makemigrations", "--noinput", "-v", "0"])
         if proc.returncode != 0:
@@ -1153,6 +1332,17 @@ def main(argv: list[str] | None = None) -> int:
     print(f"backend   {backend} (port {published_port(config['services'][backend]) or '-'})")
     print(f"frontend  {frontend or '-'}" + (f" (port {published_port(config['services'][frontend]) or '-'})" if frontend else ""))
     print(f"networks  external: {', '.join(externals) or '-'}")
+    problems: list[str] = []
+    if args.action != "down":
+        problems, notes = address_problems(config, lambda name: network_subnets(name, repo))
+        for note in notes:
+            print(f"network   note: {note}")
+        if args.action == "up" and problems:
+            for problem in problems:
+                print(f"cannot run: {problem}")
+            return 2
+        for problem in problems:
+            print(f"network   PROBLEM: {problem}")
     print(f"override  {override.relative_to(repo)} ({'present' if override.is_file() else 'to be written'})")
     policy = migrations_policy(repo, args.config)
     print(f"migrations {policy}: {' -> '.join(step_label(s) for s in migration_steps(policy)) or '-'}")
@@ -1199,12 +1389,24 @@ def main(argv: list[str] | None = None) -> int:
         proc = run(base + ["up", "-d", "--build"], repo, timeout=3600)
         if proc.returncode != 0:
             print((proc.stderr or proc.stdout).strip()[-1500:])
+            if SUBNET_REFUSAL in (proc.stderr + proc.stdout):
+                print("network   a service has a fixed address outside its network's subnet; "
+                      "`dev_stack.py plan` names the service, the address and the network")
             return 1
         ran, missing = apply_migrations(base, backend, repo, policy)
         if not ran:
             return 1
 
-    failed = missing
+    failed = missing or bool(problems)
+    expected = [n for n, s in (config.get("services") or {}).items() if not s.get("profiles")]
+    expected += [DB_SERVICE] if override.is_file() and DB_SERVICE not in expected else []
+    states = service_states(run(base + ["ps", "-a", "--format", "json"], repo).stdout)
+    hashed = run(base + ["config", "--hash", "*"], repo)
+    stale = stack_problems(expected, states, expected_hashes(hashed.stdout) if hashed.returncode == 0 else {})
+    for problem in stale:
+        print(f"service   {problem}")
+    print(f"services  {len(expected) - len(stale)} of {len(expected)} as the compose file says")
+    failed |= bool(stale)
     if override.is_file():
         shown = ' '.join(compose_command(compose.relative_to(repo), override.relative_to(repo)))
         print(f"use       {shown} <command>  (the override holds the database service)")
