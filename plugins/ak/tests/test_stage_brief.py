@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -9,6 +11,7 @@ import pytest
 PACKAGE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PACKAGE / "modernize" / "scripts"))
 
+import dev_stack  # noqa: E402
 import stage_brief  # noqa: E402
 
 REGISTRY = """# Registry
@@ -20,18 +23,32 @@ REGISTRY = """# Registry
 """
 
 
-def make_docs(tmp_path: Path, stage: str = "code-be", missing: str = "", unfilled: str = "") -> Path:
+def make_docs(tmp_path: Path, stage: str = "code-be", missing: str = "", unfilled: str = "",
+              values: dict[str, str] | None = None) -> Path:
+    """`values` replaces the invented `value-of-<KEY>` of a row, and adds a row the card does not use."""
     docs = tmp_path / "docs"
     docs.mkdir(parents=True)
     (docs / "Screens_Registry.md").write_text(REGISTRY, encoding="utf-8", newline="\n")
     rows = ["| Key | Value | Note |", "|---|---|---|"]
-    for key in sorted(set(stage_brief.card_keys(stage)) | {"AK_RUN_DIR"}):
+    given = values or {}
+    for key in sorted(set(stage_brief.card_keys(stage)) | {"AK_RUN_DIR"} | set(given)):
         if key == missing:
             continue
-        value = "{{%s}}" % key if key == unfilled else ("n/a" if key == "AK_RUN_DIR" else f"value-of-{key}")
+        value = "{{%s}}" % key if key == unfilled else given.get(key, "n/a" if key == "AK_RUN_DIR" else f"value-of-{key}")
         rows.append(f"| `{key}` | `{value}` | note |")
     (docs / "PROJECT_CONFIG.md").write_text("\n".join(rows) + "\n", encoding="utf-8", newline="\n")
     return docs
+
+
+def make_worktree(tmp_path: Path, slug: str, stage: str = "code-be", values: dict[str, str] | None = None) -> tuple[Path, Path]:
+    """(docs, main checkout): `repo/.git` is a folder, `repo/.claude/worktrees/<slug>/.git` a file that
+    points into it, as git writes them; the docs are `repo/docs`."""
+    repo = (tmp_path / "repo").resolve()
+    (repo / ".git").mkdir(parents=True)
+    tree = repo / ".claude" / "worktrees" / slug
+    tree.mkdir(parents=True)
+    (tree / ".git").write_text(f"gitdir: {repo / '.git' / 'worktrees' / slug}\n", encoding="utf-8", newline="\n")
+    return make_docs(repo, stage, values=values), repo
 
 
 def run(capsys, docs: Path, *extra: str, screen: str = "Widget Entry", stage: str = "code-be") -> tuple[int, str, str]:
@@ -170,3 +187,258 @@ def test_writes_no_file(tmp_path, capsys):
     before = sorted(p.name for p in tmp_path.rglob("*"))
     run(capsys, docs)
     assert sorted(p.name for p in tmp_path.rglob("*")) == before
+
+
+# --- --worktree: the commands reach the worktree's containers --------------------------------------
+
+COMPOSE_LINT = "docker compose -f .docker/c.yml exec -T web_backend ./scripts/lint.sh"
+COMPOSE_E2E = "docker compose -f .docker/c.yml --profile e2e run --rm --no-deps -T web_e2e npx playwright test"
+
+
+def brief_of(capsys, docs: Path, repo: Path, slug: str = "f-12", stage: str = "code-be") -> dict:
+    code, out, err = run(capsys, docs, "--worktree", slug, "--repo", str(repo), "--json", stage=stage)
+    assert code == 0, err
+    return json.loads(out)
+
+
+def test_without_worktree_the_commands_are_printed_as_configured(tmp_path, capsys):
+    docs = make_docs(tmp_path, values={"LINT_CMD": COMPOSE_LINT})
+    code, out, _ = run(capsys, docs)
+    assert code == 0
+    assert f"LINT_CMD = {COMPOSE_LINT}" in out
+    assert "# Worktree" not in out and "worktree" not in json.loads(run(capsys, docs, "--json")[1])
+
+
+def test_worktree_rewrites_a_compose_exec_command_into_worktree_exec(tmp_path, capsys):
+    docs, repo = make_worktree(tmp_path, "f-12", values={"LINT_CMD": COMPOSE_LINT})
+    code, out, _ = run(capsys, docs, "--worktree", "f-12")
+    assert code == 0
+    script = stage_brief.DEV_STACK
+    assert f'LINT_CMD = python "{script}" worktree exec f-12 --repo "{repo}" --service web_backend -- ./scripts/lint.sh' in out
+    assert "# Worktree\nWORKTREE = f-12\n" in out
+    assert f"WORKTREE_DIR = {repo / '.claude' / 'worktrees' / 'f-12'}" in out
+    assert f"LINT_CMD: rewritten from: {COMPOSE_LINT}" in out
+
+
+def test_worktree_rewrites_the_e2e_command_into_worktree_e2e_ending_with_dashdash(tmp_path, capsys):
+    docs, repo = make_worktree(tmp_path, "f-12", stage="test-fe", values={"FE_E2E_TEST_CMD": COMPOSE_E2E})
+    brief = brief_of(capsys, docs, repo, stage="test-fe")
+    assert brief["config"]["FE_E2E_TEST_CMD"] == f'python "{stage_brief.DEV_STACK}" worktree e2e f-12 --repo "{repo}" --'
+    assert brief["worktree"]["rewritten"]["FE_E2E_TEST_CMD"] == COMPOSE_E2E
+
+
+def test_worktree_carries_env_workdir_and_user_and_keeps_what_it_cannot_carry(tmp_path, capsys):
+    docs, repo = make_worktree(tmp_path, "f-12", values={
+        "LINT_CMD": "docker compose exec -T -e A=1 --workdir /app -u root web_backend sh -c 'ruff check .'",
+        "FE_LINT_CMD": "docker compose exec --privileged web_frontend pnpm run lint"})
+    brief = brief_of(capsys, docs, repo)
+    assert brief["config"]["LINT_CMD"].endswith(
+        "--service web_backend -e A=1 -w /app -u root -- sh -c 'ruff check .'")
+    assert brief["config"]["FE_LINT_CMD"] == "docker compose exec --privileged web_frontend pnpm run lint"
+    why = brief["worktree"]["kept"]["FE_LINT_CMD"]
+    assert why.startswith("option --privileged has no worktree equivalent")
+    assert "reaches the main stack's containers" in why
+
+
+@pytest.mark.parametrize("line, reason", [
+    ("docker compose exec -e NOVALUE web_backend ls", "option -e NOVALUE is not a form worktree exec takes"),
+    ("docker compose exec -w -x web_backend ls", "option -w -x is not a form worktree exec takes"),
+    ("docker compose exec web_backend", "names no command after the service"),
+    ("docker compose exec -T web_backend ruff check . > out.txt", "a pipe, a redirect or a command list"),
+    ("docker compose exec web_backend ruff check . && echo done", "a pipe, a redirect or a command list"),
+    ("docker compose exec web_backend echo $HOME", "an expansion"),
+    ('docker compose exec web_backend echo "$HOME"', "an expansion"),
+    ("docker compose exec web_backend pytest tests/*.py", "the shell character '*'"),
+    ("docker compose up -d", "not a docker compose exec or run line"),
+    ("docker-compose exec web_backend ls", "not a docker compose exec or run line"),
+    ("docker exec shop_backend ls", "not a docker compose exec or run line"),
+])
+def test_a_command_it_cannot_rewrite_with_certainty_is_kept_and_says_it_still_reaches_the_main_stack(
+        tmp_path, capsys, line, reason):
+    docs, repo = make_worktree(tmp_path, "f-12", values={"LINT_CMD": line})
+    brief = brief_of(capsys, docs, repo)
+    assert brief["config"]["LINT_CMD"] == line
+    assert "LINT_CMD" not in brief["worktree"]["rewritten"]
+    why = brief["worktree"]["kept"]["LINT_CMD"]
+    assert reason in why
+    assert "reaches the main stack's containers, not the worktree's" in why
+
+
+def test_a_pipeline_is_kept_whole(tmp_path):
+    # A config table cell cannot hold a `|`, so this goes to the function that decides.
+    line = "docker compose exec -T web_backend ruff check . | tee out.txt"
+    value, why = stage_brief.worktree_command("LINT_CMD", line, "f-12", tmp_path)
+    assert value == line and why.startswith("the line has a pipe, a redirect or a command list")
+
+
+def test_a_quoted_shell_character_is_data_and_does_not_stop_the_rewrite(tmp_path):
+    line = "docker compose exec -T web_backend sh -c 'ruff check . | tee out; echo $?'"
+    value, why = stage_brief.worktree_command("LINT_CMD", line, "f-12", tmp_path)
+    assert why == "" and value.endswith("-- sh -c 'ruff check . | tee out; echo $?'")
+
+
+def test_worktree_keeps_a_command_that_is_not_a_compose_line(tmp_path, capsys):
+    docs, repo = make_worktree(tmp_path, "f-12", values={"LINT_CMD": "pnpm run lint", "FE_LINT_CMD": "n/a - none"})
+    brief = brief_of(capsys, docs, repo)
+    assert brief["config"]["LINT_CMD"] == "pnpm run lint"
+    assert brief["worktree"]["kept"]["LINT_CMD"] == (
+        "not a docker compose exec or run line; run it from the worktree folder")
+    assert "FE_LINT_CMD" not in brief["worktree"]["rewritten"] | brief["worktree"]["kept"]
+    _, out, _ = run(capsys, docs, "--worktree", "f-12", "--repo", str(repo))
+    assert "LINT_CMD: kept: not a docker compose exec or run line; run it from the worktree folder" in out
+
+
+def test_an_unfilled_command_is_not_rewritten(tmp_path, capsys):
+    docs, repo = make_worktree(tmp_path, "f-12", values={"LINT_CMD": COMPOSE_LINT, "FE_LINT_CMD": "{{FE_LINT_CMD}}"})
+    brief = brief_of(capsys, docs, repo)
+    assert brief["config"]["FE_LINT_CMD"] == "UNFILLED" and "FE_LINT_CMD" in brief["stopped_by"]
+    assert list(brief["worktree"]["rewritten"]) == ["LINT_CMD"] and "FE_LINT_CMD" not in brief["worktree"]["kept"]
+
+
+def test_the_main_checkout_is_found_from_a_folder_of_it_or_of_a_worktree(tmp_path):
+    docs, repo = make_worktree(tmp_path, "f-12")
+    tree = repo / ".claude" / "worktrees" / "f-12"
+    (tree / "frontend").mkdir()
+    assert stage_brief.main_checkout_of(docs) == repo
+    assert stage_brief.main_checkout_of(repo) == repo
+    assert stage_brief.main_checkout_of(tree) == repo
+    assert stage_brief.main_checkout_of(tree / "frontend") == repo
+    # git can also write the pointer relative to the worktree
+    (tree / ".git").write_text("gitdir: ../../../.git/worktrees/f-12\n", encoding="utf-8", newline="\n")
+    assert stage_brief.main_checkout_of(tree) == repo
+    # a submodule's pointer is not a worktree's: it cannot be told, so it is not guessed
+    (tree / ".git").write_text("gitdir: /elsewhere/.git/modules/sub\n", encoding="utf-8", newline="\n")
+    assert stage_brief.main_checkout_of(tree) is None
+
+
+def test_an_unknown_worktree_or_a_bad_slug_exits_2_and_says_what_to_do(tmp_path, capsys):
+    docs, repo = make_worktree(tmp_path, "f-12")
+    code, _, err = run(capsys, docs, "--worktree", "other", "--repo", str(repo))
+    assert code == 2
+    assert f"no worktree at {repo / '.claude' / 'worktrees' / 'other'}" in err
+    assert "dev_stack.py worktree up <branch> --name other first" in err
+    code, _, err = run(capsys, docs, "--worktree", "Bad Slug")
+    assert code == 2 and "use 1-40 lower-case letters, digits and '-'" in err
+
+
+def test_a_folder_in_no_checkout_exits_2_and_asks_for_repo(tmp_path, capsys, monkeypatch):
+    docs = make_docs(tmp_path / "plain")
+    monkeypatch.setattr(stage_brief, "main_checkout_of", lambda path: None)
+    code, _, err = run(capsys, docs, "--worktree", "f-12")
+    assert code == 2 and "is not inside a git checkout; pass --repo <main checkout>" in err
+
+
+def test_json_carries_the_worktree_and_the_original_commands(tmp_path, capsys):
+    docs, repo = make_worktree(tmp_path, "f-12", values={"LINT_CMD": COMPOSE_LINT})
+    wt = brief_of(capsys, docs, repo)["worktree"]
+    assert wt["slug"] == "f-12" and wt["main"] == str(repo)
+    assert wt["dir"] == str(repo / ".claude" / "worktrees" / "f-12")
+    assert wt["rewritten"]["LINT_CMD"] == COMPOSE_LINT
+
+
+def test_writes_no_file_with_a_worktree(tmp_path, capsys):
+    docs, repo = make_worktree(tmp_path, "f-12", values={"LINT_CMD": COMPOSE_LINT})
+    before = sorted(str(p) for p in tmp_path.rglob("*"))
+    run(capsys, docs, "--worktree", "f-12")
+    assert sorted(str(p) for p in tmp_path.rglob("*")) == before
+
+
+def test_the_script_runs_no_command_with_a_worktree(tmp_path, capsys, monkeypatch):
+    docs, _ = make_worktree(tmp_path, "f-12", values={"LINT_CMD": COMPOSE_LINT})
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("stage_brief must run no command")
+
+    monkeypatch.setattr(subprocess, "run", refuse)
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    assert run(capsys, docs, "--worktree", "f-12")[0] == 0
+
+
+# --- what stage_brief prints is what dev_stack accepts ---------------------------------------------
+
+STACK = {
+    "name": "shop",
+    "services": {
+        "web_frontend": {"ports": [{"target": 3000, "published": "3000"}]},
+        "web_backend": {"ports": [{"target": 8000, "published": "8001"}]},
+    },
+}
+STACK_ROWS = {
+    "COMPOSE_FILE": ".docker/c.yml", "FRONTEND_SERVICE": "web_frontend", "BACKEND_SERVICE": "web_backend",
+    "LINT_CMD": "docker compose -f .docker/c.yml exec -T -e A=1 -w /app -u app web_backend ./scripts/lint.sh",
+    "FE_LINT_CMD": "docker compose -f .docker/c.yml exec -T web_frontend pnpm run lint",
+    "FE_E2E_TEST_CMD": "docker compose -f .docker/c.yml exec -T web_frontend npm run test:e2e",
+}
+
+
+@pytest.fixture
+def stack(tmp_path, monkeypatch):
+    """A main checkout with a worktree `f-12`, its docs, and a docker and git that answer 'nothing there'."""
+    docs, repo = make_worktree(tmp_path, "f-12", stage="test-be", values=STACK_ROWS)
+    (repo / ".docker").mkdir()
+    (repo / ".docker" / "c.yml").write_text("services: {}\n", encoding="utf-8", newline="\n")
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, cwd, check=False, timeout=None):
+        calls.append(list(cmd))
+        if cmd[:3] == ["git", "rev-parse", "--path-format=absolute"]:
+            return subprocess.CompletedProcess(cmd, 0, str(repo / ".git") + "\n", "")
+        return subprocess.CompletedProcess(cmd, 1, "", "")
+
+    monkeypatch.setattr(dev_stack, "run", fake_run)
+    monkeypatch.setattr(dev_stack, "compose_config", lambda root, files, profiles=None: STACK)
+    monkeypatch.setattr(dev_stack.subprocess, "run", lambda *a, **k: pytest.fail("a real command was run"))
+    return docs, repo, calls
+
+
+def printed_words(capsys, docs: Path, repo: Path, key: str) -> list[str]:
+    """The words of one printed command after `dev_stack.py`, split as a shell would."""
+    words = shlex.split(brief_of(capsys, docs, repo, stage="test-be")["config"][key])
+    assert words[0] == "python" and Path(words[1]) == stage_brief.DEV_STACK
+    return words[2:]
+
+
+def dev_stack_dry_run(words: list[str], tail: list[str] = ()) -> int:
+    """What a shell does with a printed command: its words, `--dry-run` before the first `--`, then `tail`."""
+    assert words[0] == "worktree"
+    cut = words.index("--")
+    return dev_stack.worktree_main(words[1:cut] + ["--dry-run"] + words[cut:] + list(tail))
+
+
+def test_a_rewritten_command_is_one_dev_stack_accepts(stack, capsys):
+    docs, repo, calls = stack
+    words = printed_words(capsys, docs, repo, "LINT_CMD")
+    assert words[:3] == ["worktree", "exec", "f-12"]
+    assert dev_stack_dry_run(words) == 0
+    # The service is the backend's: the worktree's backend container, never the main stack's.
+    assert capsys.readouterr().out.strip() == "would run docker exec -e A=1 -w /app -u app shop-wtbe-f-12 ./scripts/lint.sh"
+    assert not any(c[:2] == ["docker", "compose"] for c in calls)
+
+
+def test_a_rewritten_frontend_command_targets_the_worktrees_frontend_container(stack, capsys):
+    docs, repo, _ = stack
+    assert dev_stack_dry_run(printed_words(capsys, docs, repo, "FE_LINT_CMD")) == 0
+    assert capsys.readouterr().out.strip() == "would run docker exec shop-wt-f-12 pnpm run lint"
+
+
+def test_the_rewritten_e2e_command_takes_spec_paths_appended_or_after_dashdash(stack, capsys):
+    docs, repo, _ = stack
+    words = printed_words(capsys, docs, repo, "FE_E2E_TEST_CMD")
+    assert words[:3] == ["worktree", "e2e", "f-12"] and words[-1] == "--"
+    # FE_E2E_SPEC_ARGS `append`: the paths follow the command as they are.
+    assert dev_stack_dry_run(words, ["e2e/a.spec.ts"]) == 0
+    # FE_E2E_SPEC_ARGS `after --`: screen_specs.py prints `-- <paths>`; the second `--` reaches the runner.
+    assert dev_stack_dry_run(words, ["--", "e2e/a.spec.ts"]) == 0
+    assert dev_stack_dry_run(words) == 0
+    assert capsys.readouterr().out.strip().splitlines() == [
+        "would run docker exec shop-wt-f-12 npm run test:e2e e2e/a.spec.ts",
+        "would run docker exec shop-wt-f-12 npm run test:e2e -- e2e/a.spec.ts",
+        "would run docker exec shop-wt-f-12 npm run test:e2e"]
+
+
+def test_the_printed_main_checkout_is_the_one_dev_stack_resolves(stack, capsys):
+    docs, repo, calls = stack
+    words = printed_words(capsys, docs, repo, "LINT_CMD")
+    assert words[words.index("--repo") + 1] == str(repo)
+    assert dev_stack_dry_run(words) == 0
+    assert dev_stack.main_checkout(Path(words[words.index("--repo") + 1])) == repo

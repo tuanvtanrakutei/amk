@@ -254,10 +254,10 @@ Repeat the check with `{{FRONTEND_ROOT}}` before Stage 3b.
 
 ### Another Branch Runs In A Worktree Of Its Own
 
-The checkout the run started in stays on its branch. Work on another branch (a fix on a screen merged
-earlier, a second screen's branch, a branch a brief names) runs in a worktree of its own, never in a
-branch switch of the shared checkout. Two sessions that shared one checkout and each switched its
-branch changed the files under each other's edits and test runs.
+The checkout the run started in stays on its branch. Work on another branch (a fix on a merged
+screen, a second screen's branch, a branch a brief names) runs in a worktree of its own, never in a
+branch switch: two sessions that switched the shared checkout changed files under each other's
+edits.
 
 ```bash
 python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree up <branch> [--name <slug>] [--from <ref>] [--backend [--db copy|shared]]
@@ -267,20 +267,21 @@ python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree down <slu
 ```
 
 `up` adds the worktree under `.claude/worktrees/<slug>`, copies the ignored files `WORKTREE_COPY_FILES` (`PROJECT_CONFIG.md` §12)
-lists (git checks out tracked files only, and a worktree without its `.env` loaded no rows), and starts a
-frontend container of its own on a free port of `WORKTREE_PORTS`, warmed like `dev_stack.py status`
-warms the main one (a cold dev server timed out the first `page.goto`). Edit and commit inside the
-worktree's folder. `e2e` runs `{{FE_E2E_TEST_CMD}}` against that container. Without `--backend` the worktree
-shares the main stack's backend. A branch that changes backend code needs `--backend`: a backend container of its
+lists (git checks out tracked files only: no `.env`, no rows loaded), and starts a
+frontend container of its own on a free port of `WORKTREE_PORTS`, warmed as `status` warms the main
+one (a cold server timed out the first `page.goto`). Edit and commit inside the worktree's folder.
+`e2e` runs `{{FE_E2E_TEST_CMD}}` against that container. Without `--backend` the worktree shares the
+main stack's backend; a branch that changes backend code needs it: a backend container of its
 own with the worktree's code mounted, a copy of the development database (`--db copy`, the default, dropped by `down`;
 `--db shared` uses the main one, no migrations), the git-ignored migration files copied from the
 main checkout and `{{MIGRATIONS_POLICY}}`'s steps run in it, and the frontend pointed at it (`WORKTREE_FRONTEND_ENV`,
-`WORKTREE_BACKEND_ENV`, §12). After a model change run `up --backend` again. A worktree's containers and its
-database copy are granted by one row of §14; when it is not `yes`, ask once ("May the pipeline
+`WORKTREE_BACKEND_ENV`). After a model change run `up --backend` again. When the §14 row for a
+worktree's containers and database copy is not `yes`, ask once ("May the pipeline
 start and remove containers of its own for a worktree and, with `--backend`, copy the development database into a
 new database `<database>_wt_<slug>` that `worktree down` drops? The main stack is never changed.") and write the
 answer there. `down` refuses a worktree with uncommitted changes and says what it removed and left. A brief that sends an agent to
-another branch names the `up` command and the worktree's folder, never `git checkout` or `git switch`.
+another branch names the `up` command and the worktree's folder, never `git checkout` or `git switch`, and opens with
+`stage_brief.py ... --worktree <slug>`, so no dispatch rewrites one.
 
 <!-- /card -->
 <!-- card: pre -->
@@ -408,7 +409,7 @@ Please run the modernization pipeline for this screen:
 Read and follow MASTER_WORKFLOW.md. Resolve all {{PLACEHOLDER}} values from PROJECT_CONFIG.md first.
 Execute the stages in order with their closing gates. Do not start a stage whose predecessor's gate
 has not passed. Open every stage agent's dispatch with the output of
-`stage_brief.py --docs {{DOCS_DIR}} --screen {screen} --stage <card>`.
+`stage_brief.py --docs {{DOCS_DIR}} --screen {screen} --stage <card>` (add `--worktree <slug>` in a worktree).
 
 Pre-flight (batched, in order):
 1. Read PROJECT_CONFIG.md; resolve placeholders. Stop if a required value is unfilled.
@@ -626,8 +627,8 @@ Step B — Execute:
 2. Never write to the same backend or frontend directory from two agents at once.
 3. Never edit Screens_Registry.md or Known_Issues.md concurrently — queue those writes in the parent.
 4. Never switch the shared checkout's branch. A screen on another branch runs in its own worktree:
-   dev_stack.py worktree up <branch> (with --backend unless the screen's be_mode is skip), its checks through
-   worktree exec and worktree e2e.
+   dev_stack.py worktree up <branch> (--backend unless be_mode is skip), its checks through
+   worktree exec and e2e, its briefs through stage_brief.py --worktree <slug>.
 
 Step C — Collect:
 - Run collect_batch.py. Subagents do NOT prompt the user on a HIGH gate finding: each stops that screen and

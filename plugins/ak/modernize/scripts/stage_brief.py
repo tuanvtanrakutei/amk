@@ -11,7 +11,10 @@ order:
   2. the screen's row of `Screens_Registry.md`;
   3. every `{{KEY}}` the stage's card files use, with its value from `PROJECT_CONFIG.md`
      (`MISSING` when the config declares no such row, `UNFILLED` when it is empty or still the
-     placeholder; either stops the stage);
+     placeholder; either stops the stage). With `--worktree <slug>`, the stage's commands
+     (`LINT_CMD`, `TEST_CMD`, `FE_LINT_CMD`, `FE_UNIT_TEST_CMD`, `FE_E2E_TEST_CMD`) are printed as the
+     `dev_stack.py worktree exec` and `worktree e2e` commands that reach that worktree's containers;
+     a command it cannot rewrite with certainty is printed as it is, with the reason;
   4. the evidence tier of the extraction folder, decided as pre-flight step 5 of
      `MASTER_WORKFLOW.md` decides it, with the command that checks it.
 
@@ -24,7 +27,7 @@ in Japanese is printed as it is. (The sibling `validate_docs.py` keeps its conso
 text to a file; this script writes no file, so the console is the only place the values can go.)
 
 Exit status: 0 printed; 2 unusable input (no `PROJECT_CONFIG.md`, no registry, screen not found,
-unknown card).
+unknown card, a `--worktree` that is not a worktree of the checkout).
 """
 
 from __future__ import annotations
@@ -33,10 +36,12 @@ import argparse
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dev_stack as ds  # noqa: E402  (a sibling script: the compose line parser and the slug rule)
 import screen_decisions as sd  # noqa: E402  (a sibling script: one resolver for the extraction folder)
 import screen_record as sr  # noqa: E402  (a sibling script: the registry's table reader)
 import validate_docs as vd  # noqa: E402  (a sibling script: config rows and the illustration tokens)
@@ -49,6 +54,14 @@ KEY_RE = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
 REGISTRY_FIELDS = ("screen", "screen_key", "url_segment", "module", "module_prefix", "fe_route",
                    "status_be", "status_fe")
 GATE_PHASES = ("phase2", "phase4", "phase5")
+DEV_STACK = SCRIPTS / "dev_stack.py"
+COMMAND_KEYS = ("LINT_CMD", "TEST_CMD", "FE_LINT_CMD", "FE_UNIT_TEST_CMD", "FE_E2E_TEST_CMD")
+# Compose options `worktree exec` has no use for (it allocates no terminal, starts no new container
+# and no dependency), and the ones it takes under their short names.
+DROPPED_OPTIONS = {"-T", "--no-TTY", "-i", "--interactive", "--rm", "--no-deps"}
+CARRIED_OPTIONS = {"-e": "-e", "--env": "-e", "-w": "-w", "--workdir": "-w", "-u": "-u", "--user": "-u"}
+COMPOSE_LINE = re.compile(r"^\s*docker[ -]compose\b")
+DOCKER_WORD = re.compile(r"\bdocker\b")
 
 
 class Unusable(Exception):
@@ -148,6 +161,127 @@ def evidence(run_value: str, plugin_root: Path) -> dict:
     return {**base, "tier": "none", "note": "no run-state.json, extraction.lock.json or manifest.yaml beside output/"}
 
 
+def main_checkout_of(path: Path) -> Path | None:
+    """The main checkout holding `path`, read from the files (this script runs no command): the
+    nearest `.git` folder's parent, or, from inside a worktree, the parent of the `.git` folder its
+    `.git` file points into (`gitdir: <main>/.git/worktrees/<name>`). None when it cannot tell."""
+    for folder in (path, *path.parents):
+        marker = folder / ".git"
+        if marker.is_dir():
+            return folder
+        if marker.is_file():
+            try:
+                text = marker.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                return None
+            if not text.startswith("gitdir:"):
+                return None
+            target = Path(text.split(":", 1)[1].strip())
+            target = target if target.is_absolute() else (folder / target).resolve()
+            if target.parent.name == "worktrees" and target.parent.parent.name == ".git":
+                return target.parent.parent.parent
+            return None
+    return None
+
+
+def worktree_paths(docs: Path, repo: str | None, slug: str) -> tuple[Path, Path]:
+    """(main checkout, worktree folder); Unusable, with what to do, when there is none."""
+    if not ds.SLUG_RE.match(slug):
+        raise Unusable(f"--worktree {slug!r}: use 1-40 lower-case letters, digits and '-'")
+    where = Path(repo or docs).resolve()
+    main = main_checkout_of(where)
+    if main is None:
+        raise Unusable(f"--worktree {slug}: {where} is not inside a git checkout; pass --repo <main checkout>")
+    tree = main / ds.WORKTREES_DIR / slug
+    if not tree.is_dir():
+        raise Unusable(f"--worktree {slug}: no worktree at {tree}; run dev_stack.py worktree up <branch> --name {slug} first")
+    return main, tree
+
+
+def shell_syntax(value: str) -> str | None:
+    """What in `value` a shell reads before the command starts (a pipe, a redirect, a command list,
+    an expansion, a glob), or None. Quoting the words again would change what such a line does."""
+    quote = ""
+    i = 0
+    while i < len(value):
+        ch = value[i]
+        if quote == "'":
+            quote = "" if ch == "'" else quote
+        elif ch == "\\":
+            i += 1
+        elif quote == '"':
+            if ch == '"':
+                quote = ""
+            elif ch in "$`":
+                return "an expansion ($ or a backtick)"
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "|&;<>()\n":
+            return "a pipe, a redirect or a command list"
+        elif ch in "$`":
+            return "an expansion ($ or a backtick)"
+        elif ch in "*?[{~#":
+            return f"the shell character {ch!r}"
+        i += 1
+    return None
+
+
+def quoted_path(path: Path | str) -> str:
+    """The path in double quotes, as the other commands of the brief print one; a path a double
+    quote would not protect is quoted the POSIX way."""
+    text = str(path)
+    return shlex.quote(text) if any(c in text for c in '"$`') else f'"{text}"'
+
+
+def kept(value: str, why: str) -> tuple[str, str]:
+    """The command as it is, and the reason, with the warning a compose or docker line needs: run as
+    it is, it reaches the main stack's containers."""
+    if COMPOSE_LINE.match(value) or DOCKER_WORD.search(value):
+        why += "; a docker line run as it is reaches the main stack's containers, not the worktree's"
+    return value, why
+
+
+def worktree_command(key: str, value: str, slug: str, main: Path) -> tuple[str, str]:
+    """(the command that reaches the worktree's containers, "") or (the value as it is, why it was kept)."""
+    try:
+        parsed = ds.parse_compose_command(value, key)
+    except (ds.WorktreeError, ValueError):
+        return kept(value, "not a docker compose exec or run line; run it from the worktree folder")
+    syntax = shell_syntax(value)
+    if syntax:
+        return kept(value, f"the line has {syntax}, which re-quoting would change")
+    head = f"python {quoted_path(DEV_STACK)} worktree"
+    where = f"{slug} --repo {quoted_path(main)}"
+    if key == "FE_E2E_TEST_CMD":
+        # Ends in `--`: FE_E2E_SPEC_ARGS `append` and `after --` both put their words after it.
+        return f"{head} e2e {where} --", ""
+    carried: list[str] = []
+    words, i = parsed["options"], 0
+    while i < len(words):
+        word = words[i]
+        name, eq, inline = word.partition("=")
+        if word in DROPPED_OPTIONS:
+            i += 1
+            continue
+        if word in CARRIED_OPTIONS and i + 1 < len(words):
+            flag, given, i = CARRIED_OPTIONS[word], words[i + 1], i + 2
+        elif eq and name in ("--env", "--workdir", "--user"):
+            flag, given, i = CARRIED_OPTIONS[name], inline, i + 1
+        else:
+            return kept(value, f"option {word} has no worktree equivalent")
+        if flag == "-e":
+            valid = bool(ds.ENV_NAME_RE.match(given.partition("=")[0])) and "=" in given
+        else:
+            valid = bool(given) and not given.startswith("-")
+        if not valid:
+            return kept(value, f"option {flag} {given} is not a form worktree exec takes")
+        carried += [flag, shlex.quote(given)]
+    if not parsed["command"]:
+        return kept(value, "the line names no command after the service")
+    command = " ".join(shlex.quote(w) for w in parsed["command"])
+    return " ".join([f"{head} exec {where} --service {shlex.quote(parsed['service'])}", *carried, "--", command]), ""
+
+
 def build(args: argparse.Namespace) -> dict:
     if args.stage not in card_names():
         raise Unusable(f"unknown card `{args.stage}`; the cards are: {', '.join(card_names())}")
@@ -160,7 +294,7 @@ def build(args: argparse.Namespace) -> dict:
     if run_value in ("MISSING", "UNFILLED"):
         run_value = ""
     shown = {k: v for k, v in values.items() if k in card_keys(args.stage)}
-    return {
+    brief = {
         "plugin_root": str(PLUGIN_ROOT),
         "stage": args.stage,
         "registry": row,
@@ -168,6 +302,23 @@ def build(args: argparse.Namespace) -> dict:
         "stopped_by": sorted(k for k, v in shown.items() if v in ("MISSING", "UNFILLED")),
         "evidence": evidence(run_value, PLUGIN_ROOT),
     }
+    if args.worktree:
+        main, tree = worktree_paths(docs, args.repo, args.worktree)
+        rewritten: dict[str, str] = {}
+        not_rewritten: dict[str, str] = {}
+        for key in COMMAND_KEYS:
+            value = shown.get(key, "MISSING")
+            if value in ("MISSING", "UNFILLED") or value.lower().startswith("n/a"):
+                continue
+            new, why = worktree_command(key, value, args.worktree, main)
+            if why:
+                not_rewritten[key] = why
+            else:
+                rewritten[key] = value
+            shown[key] = new
+        brief["worktree"] = {"slug": args.worktree, "dir": str(tree), "main": str(main),
+                             "rewritten": rewritten, "kept": not_rewritten}
+    return brief
 
 
 def render(brief: dict) -> str:
@@ -179,6 +330,14 @@ def render(brief: dict) -> str:
     out += [f"{k} = {v}" for k, v in brief["config"].items()] or ["(the card uses no config key)"]
     out.append("A MISSING or UNFILLED key stops the stage." +
                (f" Stopped now by: {', '.join(brief['stopped_by'])}." if brief["stopped_by"] else ""))
+    wt = brief.get("worktree")
+    if wt:
+        out += ["", "# Worktree", f"WORKTREE = {wt['slug']}", f"WORKTREE_DIR = {wt['dir']}",
+                "A command with a `rewritten from` line below runs in this worktree's containers "
+                "(dev_stack.py worktree exec / e2e). A kept command is printed as configured: read its "
+                "reason before you run it. Edit and commit inside WORKTREE_DIR."]
+        out += [f"{k}: rewritten from: {v}" for k, v in wt["rewritten"].items()]
+        out += [f"{k}: kept: {v}" for k, v in wt["kept"].items()]
     ev = brief["evidence"]
     out += ["", "# Evidence tier", f"tier = {ev['tier']}"]
     if ev.get("run_dir"):
@@ -201,6 +360,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--screen", required=True, help="the screen name or its screen_key")
     ap.add_argument("--stage", required=True, help="a card name from modernize/cards/cards.json")
     ap.add_argument("--ak", help="the extraction folder (default: AK_RUN_DIR from the environment, then the config)")
+    ap.add_argument("--worktree", metavar="SLUG",
+                    help="the worktree slug when the screen's code is in a worktree (dev_stack.py worktree up): "
+                         "the stage's commands are printed to run in its containers")
+    ap.add_argument("--repo", help="the main checkout or a worktree of it, for --worktree (default: the --docs folder)")
     ap.add_argument("--json", action="store_true", help="print the brief as one JSON object")
     args = ap.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):

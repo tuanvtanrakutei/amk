@@ -182,10 +182,18 @@ def test_npm_projects_get_no_pnpm_store(tmp_path):
 def test_the_e2e_command_is_read_from_the_compose_line():
     parsed = dev_stack.parse_compose_command(
         "docker compose -f .docker/c.yml --profile e2e run --rm --no-deps -T -e X=1 web_e2e npx playwright test")
-    assert parsed == {"files": [".docker/c.yml"], "profiles": ["e2e"], "sub": "run", "service": "web_e2e",
+    assert parsed == {"files": [".docker/c.yml"], "profiles": ["e2e"], "sub": "run",
+                      "options": ["--rm", "--no-deps", "-T", "-e", "X=1"], "service": "web_e2e",
                       "command": ["npx", "playwright", "test"]}
     with pytest.raises(dev_stack.WorktreeError):
         dev_stack.parse_compose_command("pnpm run test:e2e")
+
+
+def test_a_compose_line_that_does_not_parse_names_the_row_it_came_from():
+    with pytest.raises(dev_stack.WorktreeError, match="LINT_CMD does not start with"):
+        dev_stack.parse_compose_command("pnpm run lint", "LINT_CMD")
+    with pytest.raises(dev_stack.WorktreeError, match="TEST_CMD names no service"):
+        dev_stack.parse_compose_command("docker compose exec -T", "TEST_CMD")
 
 
 def test_the_e2e_runner_targets_the_worktrees_container(tmp_path):
