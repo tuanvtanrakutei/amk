@@ -428,7 +428,7 @@ Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the con
 
 **The legacy half of parity starts at G2.** The legacy cases are chosen from the contract and run through the legacy engine, so they need no new code. A tester dispatched for that half alone runs beside 3a and 3b and saves each legacy output. 4a then produces the new half and compares.
 
-**A report's legacy sample comes before Stage 2.** G2 rates a missing primary output sample HIGH (`TRACEBACK_GATES.md` §G2 evidence). On a screen that owns a print, the planner reached G2 without one, the gate stopped the run, and a legacy capture and a planner resume followed. So after Stage 1, for every report or export the scope names, the parent looks in `{{EVIDENCE_OUTPUT_DIR}}` for a sample. With none, and with legacy capture granted in `PROJECT_CONFIG.md` §Standing Permissions, the legacy tester captures it (the print preview saved as PDF or text, the export file) before the planner is dispatched, and the planner cites it. Without the grant, ask once, as for any permission.
+**A report's legacy sample comes before Stage 2.** G2 rates a missing primary output sample HIGH (`TRACEBACK_GATES.md` §G2 evidence). On a screen that owns a print, the planner reached G2 without one, the gate stopped the run, and a legacy capture and a planner resume followed. So after Stage 1, for every report or export the `Outputs` line of the scope names (when it reads "not read", the form's definition was not available: check the form's code by hand for `OpenReport` and export calls), the parent looks in `{{EVIDENCE_OUTPUT_DIR}}` for a sample. With none, and with legacy capture granted in `PROJECT_CONFIG.md` §Standing Permissions, the legacy tester captures it (the print preview saved as PDF or text, the export file) before the planner is dispatched, and the planner cites it. Without the grant, ask once, as for any permission.
 
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Traceback Gates
@@ -440,7 +440,7 @@ Four gates sit between stages. G1 to G3 check coverage; G4 checks that the verif
 - **G1** after Stage 1 — the screen has traceability rows, and every evidence item they cite is in `Evidence.json`. Computed by `screen_scope.py`.
 - **G2** after Stage 2 — every business rule in the screen's scope has a mapping row in the contract; every open decision that names the screen is cited in its gap matrix. Computed by `screen_scope.py --plan`.
 - **G3** after Stage 3b — **API coverage** (every planned endpoint has code) and **UI coverage** (every planned screen element, interaction, and validation has a component or handler).
-- **G4** after Stage 4 — **verification evidence.** Computed by `screen_verify.py` from the results of `screen_parity.py` (new output matches the saved legacy output), `screen_canary.py` (the tests can fail) and `screen_rule_tests.py` (every rule in scope is named by a test that ran and passed). A missing result is a finding, never a pass.
+- **G4** after Stage 4 — **verification evidence.** Computed by `screen_verify.py` from the results of `screen_parity.py` (new output matches the saved legacy output), `screen_canary.py` (the tests can fail) and `screen_rule_tests.py` (every rule in scope is named by a test that ran and passed). A missing result is a finding, never a pass. It takes the result files, not `--docs` or `--ak` as the other gates do: `screen_verify.py --screen "{screen}" --rule-tests <evidence>/rule-tests.json --canary <evidence>/canary-1.json [...] [--parity <evidence>/parity.json --output-screen] --fail-on HIGH --json`, where `<evidence>` is the screen's evidence folder; run with no result file it stops with exit 2.
 
 Severity drives the action: **HIGH** blocks and prompts the user with `examine` / `defer` / `cancel`; **MEDIUM** and **LOW** file a `traceability` row in `Known_Issues.md` and continue, to be confirmed by the Stage 5 reviewer.
 
@@ -571,38 +571,3 @@ G3 has two sub-checks because the pipeline now covers both tracks. Report them s
 G4 reads files that other scripts wrote. Where a rule is not in scope for the screen, the person waives it in `screen_rule_tests.py` with a reason, who accepted it and the date (`--waive "BR-X=reason;by=NAME;on=YYYY-MM-DD"`); the gate lists the waiver at LOW and does not re-judge it. A waiver with no reviewer or no date is MEDIUM: nothing records who accepted it. The coverage map's test names are looked up in the test files (`--coverage-map` with `--tests`); a name no file defines is MEDIUM.
 
 A parity difference is the owner's to accept, after Stage 5, and is not asked during the stage. The tester records it as a decision of kind `difference` in `decisions/register.json`, its cause in one plain sentence, and writes the case's `proposedDifference` as that decision id (`BACKEND_TESTING.md`, parity). Parity says PARITY PENDING and G4 lists it at MEDIUM; once the owner accepts the decision, `owner_review.py read` writes the case's `approvedDifference` and G4 lists it at LOW. The decision is its record, so no `traceability` row is filed for it; the owner's answer on the owner review moves the decision to `accepted` or `changed`, and a `changed` one goes back as a fix.
-
-<!-- from TRACEBACK_GATES.md -->
-> Source: TRACEBACK_GATES.md § Severity Ladder
-
-## Severity Ladder
-
-| Severity | Behavior |
-|---|---|
-| **HIGH** | Block immediately. Print a proposal and wait for `examine` / `defer` / `cancel` |
-| **MEDIUM** | Continue. File a `Known_Issues.md` row with `status: open (MEDIUM)`. The Stage 5 reviewer confirms it |
-| **LOW** | Continue. File a row with `status: open (LOW)`. The reviewer resolves, defers, or marks will-not-fix |
-
-**An `evidenceItem` with `status: AMBIGUOUS` (see Anchor Format) sets a floor of MEDIUM** on
-whatever finding cites it, regardless of the table below. The phase analysis already flagged
-the conflict; re-deciding it as LOW discards that signal rather than acting on it.
-
-If the enriched tier's `coverage.json` is present for this project, a non-zero `skipped`,
-`failed`, or `unsupported` count for an object type this screen depends on is a **G1 finding
-with no judgement required** — classify by what the missing object would have been (a form,
-a report, a table) using the **G2 evidence** row of the table below.
-
-### Classification Examples
-
-Anchors for judgment. **When in doubt, classify one level higher** — a reviewer downgrading is cheaper than a reviewer never seeing the issue.
-
-| Gate | HIGH | MEDIUM | LOW |
-|---|---|---|---|
-| **G1** | No traceability row names the screen, so there is nothing to plan it from. The matrix cites an evidence item for the screen's main form or output that `Evidence.json` does not hold | The matrix cites a secondary item that `Evidence.json` does not hold | `Evidence.json` holds an item the screen's rows never cite, and the contract's evidence section does not need it |
-| **G2 evidence** | The screen's main form or report export was never opened. The primary legacy output sample was never compared. In a split design, the data file was never examined. For `accdb`, data macros on a written table were never inspected | A sub-form, helper module, or secondary output file was not opened. A sub-dialog screenshot was not compared. A QueryDef used by the form was not read | An optional variant of an output sample was not compared when the main one was. A shared utility module is referenced by other screens but not clearly tied to this one |
-| **G2** | A rule describing a calculation, total, lock, or destructive side effect has no mapping row. The frontend contract is missing entirely. The control inventory is absent | A rule describing a non-destructive side effect (refresh, redirect, focus) is unmapped. A recorded difference is not cited, by its decision id, in the gap matrix | An open business decision is unmapped because it is still open rather than forgotten. An out-of-slice nice-to-have is unmapped |
-| **G3 API** | A planned endpoint has no route registered. A planned write endpoint (create, update, delete) is entirely absent | An optional endpoint was deferred with no issue row naming the deferral. A serializer field for a non-critical column is missing | An endpoint appears in narrative prose but not in the contract table, so it is unclear whether it was ever in scope |
-| **G3 UI** | A control that accepts input or triggers an action has no component. A planned validation is absent on both client and server. The screen's primary action (search, register, print, export) has no handler | A read-only display control is missing. A planned empty or error state is not implemented. Keyboard behavior recorded as preserved is not implemented | A cosmetic control (decorative label, spacer) is missing. A tooltip or help text is absent |
-| **G4** | The parity result says NO PARITY. A rule's test failed. A canary survived: no test depends on a line that matters. The rule-test result is missing. A screen that produces output has no parity result | A rule is NOT RUN, CLAIMED or UNTESTED. A canary was inconclusive or had no baseline, or none was run. The fresh-input minimum was not met. A result file cannot be read | A difference a person accepted, or a waived rule: listed so the reviewer sees the reason |
-
-The agent classifies per finding. The Stage 5 reviewer may adjust with a recorded reason.

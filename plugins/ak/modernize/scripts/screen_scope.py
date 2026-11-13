@@ -38,6 +38,14 @@ placing it is a person's decision.
 Screen names are compared exactly after Unicode normalisation, never fuzzily
 (`LEGACY_EVIDENCE.md` 6.3). A screen that matches no traceability row is a finding to raise.
 
+The scope also names the screen's outputs: the reports its form opens and the files it exports, read
+from the form's own definition in the sealed acquisition bundle (`outputs_of`). The parent looks for
+a legacy sample of each before Stage 2, and the scope used to name none, so that step never ran and
+G2 found the missing sample instead. Three states are kept apart, because "none" printed for a form
+nobody read sends a run to G2 blind: found, read and opens nothing, and not read (no bundle, or no
+definition for the form). Not read is not a finding and changes no exit status; the parent checks
+the form's code by hand.
+
 Exit status: 0 nothing found, 1 a finding (G1, G2, or a BLOCKING decision that names the screen
 directly), 2 an input cannot be read.
 
@@ -54,7 +62,12 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# Appended, so a contract module never shadows a sibling of this script.
+sys.path.append(str(Path(__file__).resolve().parents[2] / "contracts"))
+import feed_samples as feeds  # noqa: E402
+import screen_behaviour as behaviour  # noqa: E402
 import screen_decisions as sd  # noqa: E402
+import workspace as workspace_layout  # noqa: E402
 
 RULE_NAMESPACE = "BR-"
 RISK_NAMESPACES = ("RD-", "RA-", "RW-", "RS-")
@@ -284,6 +297,88 @@ def disposition_of(risk_id: str, queue: dict[str, Any] | None) -> str:
     return "not in the queue"
 
 
+def bundle_of(ak: Path) -> Path | None:
+    """The newest sealed bundle of the workspace `ak` sits in, or None.
+
+    `--ak` is the workspace, its `output/`, or its `output/registers/` (or a legacy run's outputs),
+    so the workspace is looked for here and up to three folders above.
+    """
+    here = ak.resolve()
+    for root in (here, *tuple(here.parents)[:3]):
+        found = workspace_layout.find_bundle_dirs(workspace_layout.Workspace(root))
+        if found:
+            return max(found, key=lambda path: (path / "bundle.json").stat().st_mtime)
+    return None
+
+
+def inventory_rows(raw: str) -> list[dict[str, Any]] | None:
+    """The rows of a bundle inventory, whatever the file calls its list; None when it is not JSON."""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    if isinstance(data, dict):
+        data = next((v for v in data.values() if isinstance(v, list)), [])
+    return [row for row in data if isinstance(row, dict)] if isinstance(data, list) else None
+
+
+def outputs_of(ak: Path, screen: str) -> dict[str, Any]:
+    """What the screen prints or exports, from its form's definition text in the bundle.
+
+    `status` is `found`, `none` (the definition was read and opens no report and exports no file)
+    or `not_read` (`reason` says why). A report is an `OpenReport` call, literal or built; an export
+    is an outbound `TransferText`, `TransferSpreadsheet` or `OutputTo`, read by the helper the
+    boundary inventory uses. Only the form's own text is read: a report another form opens for this
+    one, or a module this one calls, is not followed, so `none` is a statement about the form.
+    """
+    def unread(reason: str, text: str) -> dict[str, Any]:
+        return {"status": "not_read", "reason": reason, "detail": text, "items": []}
+
+    bundle = bundle_of(ak)
+    if bundle is None:
+        return unread("no_bundle", f"no acquisition bundle (bundle.json) under or above {ak}")
+    forms = bundle / "ui" / "forms"
+    raw = feeds.read_definition(forms / "inventory.json")
+    rows = inventory_rows(raw) if raw is not None else None
+    if rows is None:
+        return unread("no_form_inventory", "the bundle has no readable ui/forms/inventory.json")
+    named = [row for row in rows if sd.norm(row.get("name")) == screen]
+    if not named:
+        return unread("no_definition", "the bundle's form inventory has no form of this name")
+    # More than one database can hold a form of the name: the union is the safe superset.
+    definitions = []
+    for row in named:
+        text = row.get("text")
+        if text is None and row.get("path"):
+            text = feeds.read_definition(forms / str(row["path"]))
+        if text is not None and str(text).strip():
+            definitions.append((row, str(text)))
+    if not definitions:
+        return unread("no_definition", "the bundle lists the form but carries no definition text for it")
+    items: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for row, text in definitions:
+        for kind, name in behaviour.opens(text):
+            if kind == "report":
+                items.setdefault(("report", name, "literal"), {"kind": "report", "name": name, "how": "literal",
+                                                               "call": "DoCmd.OpenReport"})
+        for kind, expression in behaviour.built_opens(text):
+            if kind == "report":
+                items.setdefault(("report", expression, "built"), {"kind": "report", "name": expression,
+                                                                   "how": "built", "call": "DoCmd.OpenReport"})
+        record = {"name": row.get("name"), "database_id": row.get("database_id"), "text": text}
+        for feed in feeds.code_feeds([record]):
+            if feed.direction != "outbound":
+                continue
+            # A name the code writes between quotes is a literal one; anything else is a variable or
+            # an expression, and what it holds is known only at run time.
+            how = "literal" if f'"{feed.table}"' in text else "built"
+            items.setdefault(("export", feed.table, how), {
+                "kind": "export", "name": feed.table, "how": how, "call": feed.operation,
+                "file": feed.file_name or feed.path_expression})
+    ordered = [items[key] for key in sorted(items)]
+    return {"status": "found" if ordered else "none", "reason": "", "detail": "", "items": ordered}
+
+
 def build(ak: Path, screen: str, plan: Path | None, screen_id: str | None) -> dict[str, Any]:
     register = optional(ak, "*_Identifiers.json", "register")
     matrix = optional(ak, "*_TraceabilityMatrix.csv", "matrix")
@@ -297,6 +392,7 @@ def build(ak: Path, screen: str, plan: Path | None, screen_id: str | None) -> di
     if evidence is not None:
         ids = {str(i.get("id")) for i in (read_json(evidence).get("items") or []) if isinstance(i, dict) and i.get("id")}
     scope = scope_of(entries, matrix_rows(matrix), ids, screen, screen_id)
+    scope["outputs"] = outputs_of(ak, screen)
     empty = {"blocking_directly": [], "blocking_by_workflow": [], "proceeding_on_default": [],
              "settled_by_policy": [], "screen_ids": [], "workflows": [], "open_items_elsewhere": 0,
              "open_items_unattached": 0, "matrix_read": True}
@@ -327,11 +423,33 @@ def placement(item: dict[str, Any], scope: dict[str, Any]) -> str:
     return f"(through {', '.join(item['through'])}) {spread(item, scope)}"
 
 
+def outputs_line(outputs: dict[str, Any]) -> str:
+    if outputs["status"] == "not_read":
+        return (f"- Outputs: not read ({outputs['detail']}). Check the form's code by hand for reports it prints "
+                "and files it exports before Stage 2")
+    if outputs["status"] == "none":
+        return "- Outputs: none (the form's definition was read and it opens no report and exports no file)"
+    parts = []
+    for kind in ("report", "export"):
+        mine = [i for i in outputs["items"] if i["kind"] == kind]
+        if not mine:
+            continue
+        shown = []
+        for item in mine:
+            how = "name built at run time" if item["how"] == "built" else (
+                "literal open call" if kind == "report" else "literal call")
+            where = f" -> {item['file']}" if item.get("file") else ""
+            shown.append(f"{item['name']}{where}, {item['call']}, {how}" if kind == "export" else f"{item['name']}, {how}")
+        parts.append(f"{len(mine)} {kind}{'s' if len(mine) != 1 else ''} ({'; '.join(shown)})")
+    return "- Outputs: " + ", ".join(parts)
+
+
 def render(report: dict[str, Any]) -> str:
     scope, decisions = report["scope"], report["decisions"]
     out = [f"Scope of `{report['screen']}`", ""]
     flows = ", ".join(f"{w} ({n} step{'s' if n != 1 else ''})" for w, n in scope["workflows"].items()) or "none"
     out.append(f"- Traceability rows: {scope['rows']}; workflows: {flows}")
+    out.append(outputs_line(scope["outputs"]))
     out.append(f"- Evidence cited: {len(scope['evidence_ids'])}"
                + ("" if scope["evidence_checked"] else " (no Evidence.json, so not checked)")
                + (f"; missing from Evidence.json: {', '.join(scope['evidence_missing'])}" if scope["evidence_missing"] else ""))

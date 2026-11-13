@@ -124,7 +124,13 @@ minutes: 1313.7 from the first event to the last; 2480.8 inside stages
 gates passed first time: 4 of 5 (G1 pass, G2 fail (then pass after 2 runs), G3 API pass, G3 UI pass, G4 pass (then pass after 2 runs))
 ```
 
-Nothing below is fixed. Each gap made an agent or the parent guess, re-derive something, or wait.
+**Done 2026-11-13 in part** (gaps 8, 11 and 12 below): the scope prints an `Outputs` line from the form's
+definition in the bundle, `screen_verify.py` stops when it is given no result file and the parent card gives
+its arguments, and the owner review steps give `--repo`. Gap 8 was run once on the workspace of this run and
+named the screen's report; it reads the form's own text only, so a report opened by a module the form calls
+is still not named. Gaps 11 and 12 are proved by tests and by reading, not by a run.
+
+The other gaps are not fixed. Each gap made an agent or the parent guess, re-derive something, or wait.
 
 Worktree and stack (the backend half of A143):
 

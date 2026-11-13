@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -450,3 +451,158 @@ def test_the_marker_counts_as_first_line_after_blank_lines_and_a_bom_only(tmp_pa
     assert report(ws, SCREEN, "--plan", path)[0] == 1
     # quoted further down, the text is just text
     assert report(ws, SCREEN, "--plan", plan_file(tmp_path, PLAN + "\n" + DRAFT_MARKER))[0] == 0
+
+
+# --- the screen's outputs, from its form's definition in the bundle -------------------------------
+
+REPORT_NAME = "rptDispatchList"
+LITERAL_PRINT = f'Private Sub cmdPrint_Click()\n    DoCmd.OpenReport "{REPORT_NAME}", acViewPreview\nEnd Sub\n'
+BUILT_PRINT = 'Private Sub cmdLabel_Click()\n    DoCmd.OpenReport "rptLabel" & Me.fraKind, acViewPreview\nEnd Sub\n'
+OPENS_ONLY_A_FORM = 'Private Sub cmdBack_Click()\n    DoCmd.OpenForm "frmMenu"\nEnd Sub\n'
+
+
+def bundle_with(tmp_path: Path, forms: list[dict] | None, files: dict[str, str] | None = None) -> Path:
+    """A sealed bundle in the workspace layout `workspace()` sits in; `forms` None writes no form inventory."""
+    (tmp_path / "input").mkdir(exist_ok=True)
+    bundle = tmp_path / ".ak" / "bundles" / "b1"
+    (bundle / "ui" / "forms").mkdir(parents=True)
+    (bundle / "bundle.json").write_text("{}", encoding="utf-8")
+    if forms is not None:
+        (bundle / "ui" / "forms" / "inventory.json").write_text(json.dumps(forms, ensure_ascii=False), encoding="utf-8")
+    for name, text in (files or {}).items():
+        (bundle / "ui" / "forms" / name).write_text(text, encoding="utf-8")
+    return bundle
+
+
+def outputs(tmp_path: Path, forms: list[dict] | None | type(...), screen: str = SCREEN) -> dict:
+    """The scope's `outputs` for a workspace holding a bundle of `forms` (`...`: no bundle at all)."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    out = workspace(tmp_path)
+    if forms is not ...:
+        bundle_with(tmp_path, forms)
+    return report(out, screen)[1]["scope"]["outputs"]
+
+
+def form(text: str | None, name: str = SCREEN) -> dict:
+    return {"database_id": "db1", "name": name, **({} if text is None else {"text": text})}
+
+
+def test_a_report_the_form_opens_by_a_literal_name_is_an_output(tmp_path: Path) -> None:
+    found = outputs(tmp_path, [form(LITERAL_PRINT)])
+    assert found["status"] == "found"
+    assert found["items"] == [{"kind": "report", "name": REPORT_NAME, "how": "literal", "call": "DoCmd.OpenReport"}]
+    text = run("--ak", tmp_path / "output", "--screen", SCREEN).stdout
+    assert f"- Outputs: 1 report ({REPORT_NAME}, literal open call)" in text
+    lines = text.splitlines()
+    assert lines[lines.index(next(l for l in lines if l.startswith("- Traceability rows"))) + 1].startswith("- Outputs:")
+
+
+def test_a_built_report_name_is_listed_as_written_and_marked_as_built(tmp_path: Path) -> None:
+    found = outputs(tmp_path, [form(BUILT_PRINT)])
+    assert found["status"] == "found"
+    assert [(i["name"], i["how"]) for i in found["items"]] == [('"rptLabel" & Me.fraKind', "built")]
+    text = run("--ak", tmp_path / "output", "--screen", SCREEN).stdout
+    assert '"rptLabel" & Me.fraKind, name built at run time' in text
+
+
+def test_a_literal_and_a_built_call_to_the_same_report_family_are_both_listed(tmp_path: Path) -> None:
+    found = outputs(tmp_path, [form(LITERAL_PRINT + BUILT_PRINT)])
+    assert sorted(i["how"] for i in found["items"]) == ["built", "literal"]
+
+
+def test_a_commented_out_open_call_is_not_an_output(tmp_path: Path) -> None:
+    found = outputs(tmp_path, [form(f"' DoCmd.OpenReport \"{REPORT_NAME}\"\n" + OPENS_ONLY_A_FORM)])
+    assert found["status"] == "none"
+
+
+def test_a_form_whose_definition_was_read_and_opens_no_report_says_none_and_not_unread(tmp_path: Path) -> None:
+    found = outputs(tmp_path, [form(OPENS_ONLY_A_FORM)])
+    assert found == {"status": "none", "reason": "", "detail": "", "items": []}
+    assert "- Outputs: none (the form's definition was read" in run("--ak", tmp_path / "output", "--screen", SCREEN).stdout
+
+
+def test_an_export_the_form_writes_is_an_output_and_an_import_is_not(tmp_path: Path) -> None:
+    text = ('DoCmd.TransferText acExportDelim, "spec_x", "qryShipOut", "C:/example/out/ship.csv", True\n'
+            'DoCmd.TransferText acImportDelim, "spec_y", "tblIn", "C:/example/in/order.csv", True\n'
+            'DoCmd.TransferSpreadsheet acExport, 8, strQuery, "C:/example/out/stock.xls"\n')
+    found = outputs(tmp_path, [form(text)])
+    exports = {i["name"]: i for i in found["items"] if i["kind"] == "export"}
+    assert set(exports) == {"qryShipOut", "strQuery"}
+    assert exports["qryShipOut"]["how"] == "literal" and exports["qryShipOut"]["file"] == "ship.csv"
+    assert exports["strQuery"]["how"] == "built"
+    shown = run("--ak", tmp_path / "output", "--screen", SCREEN).stdout
+    assert "2 exports (qryShipOut -> ship.csv, TransferText acExportDelim, literal call;" in shown
+    assert "strQuery -> stock.xls, TransferSpreadsheet acExport, name built at run time" in shown
+
+
+def test_a_definition_kept_in_a_file_beside_the_inventory_is_read(tmp_path: Path) -> None:
+    out = workspace(tmp_path)
+    bundle_with(tmp_path, [{"database_id": "db1", "name": SCREEN, "path": "screen.txt"}], {"screen.txt": LITERAL_PRINT})
+    assert report(out)[1]["scope"]["outputs"]["status"] == "found"
+
+
+def test_no_bundle_is_not_read_and_says_why(tmp_path: Path) -> None:
+    found = outputs(tmp_path, ...)
+    assert found["status"] == "not_read" and found["reason"] == "no_bundle" and found["items"] == []
+    shown = run("--ak", tmp_path / "output", "--screen", SCREEN).stdout
+    assert "- Outputs: not read (no acquisition bundle" in shown
+    assert "Check the form's code by hand" in shown and "- Outputs: none" not in shown
+
+
+def test_a_bundle_without_the_forms_definition_is_not_read(tmp_path: Path) -> None:
+    for number, forms, reason in ((1, [form(None)], "no_definition"),                       # names only
+                                  (2, [form(LITERAL_PRINT, name=OTHER)], "no_definition"),   # another form
+                                  (3, [form("   \n")], "no_definition"),                     # blank text
+                                  (4, None, "no_form_inventory")):
+        found = outputs(tmp_path / str(number), forms)
+        assert found["status"] == "not_read" and found["reason"] == reason, (number, found)
+        assert found["items"] == [] and found["detail"]
+
+
+def test_not_read_adds_no_finding_and_changes_no_exit_status(tmp_path: Path) -> None:
+    for name in "abc":
+        (tmp_path / name).mkdir()
+    without = report(workspace(tmp_path / "a"))
+    ws = workspace(tmp_path / "b")
+    bundle_with(tmp_path / "b", [form(None)])
+    unread = report(ws)
+    ws = workspace(tmp_path / "c")
+    bundle_with(tmp_path / "c", [form(LITERAL_PRINT)])
+    read = report(ws)
+    assert without[1]["scope"]["outputs"]["status"] == unread[1]["scope"]["outputs"]["status"] == "not_read"
+    assert without[0] == unread[0] == read[0]
+    assert without[1]["findings"] == unread[1]["findings"]
+
+
+def test_the_bundle_is_found_from_the_workspace_and_from_its_output_folder(tmp_path: Path) -> None:
+    ws = workspace(tmp_path)
+    (ws / "registers").mkdir()
+    for name in list(ws.iterdir()):
+        if name.suffix == ".json":
+            (ws / "registers" / name.name).write_bytes(name.read_bytes())
+            name.unlink()
+    bundle_with(tmp_path, [form(LITERAL_PRINT)])
+    for ak in (tmp_path, ws):
+        done = run("--ak", ak, "--screen", SCREEN, "--json")
+        assert json.loads(done.stdout)["scope"]["outputs"]["status"] == "found", (ak, done.stderr)
+
+
+def test_the_newest_bundle_is_the_one_read(tmp_path: Path) -> None:
+    out = workspace(tmp_path)
+    old = bundle_with(tmp_path, [form(LITERAL_PRINT)])
+    newer = tmp_path / ".ak" / "bundles" / "b2"
+    (newer / "ui" / "forms").mkdir(parents=True)
+    (newer / "bundle.json").write_text("{}", encoding="utf-8")
+    (newer / "ui" / "forms" / "inventory.json").write_text(json.dumps([form(OPENS_ONLY_A_FORM)]), encoding="utf-8")
+    os.utime(old / "bundle.json", (1, 1))
+    assert report(out)[1]["scope"]["outputs"]["status"] == "none"
+
+
+def test_the_json_shape_of_outputs(tmp_path: Path) -> None:
+    found = outputs(tmp_path, [form(LITERAL_PRINT + 'DoCmd.OutputTo acOutputQuery, "qryStock", acFormatXLS, "C:/example/out/s.xls"\n')])
+    assert set(found) == {"status", "reason", "detail", "items"}
+    kinds = {i["kind"]: i for i in found["items"]}
+    assert set(kinds) == {"report", "export"}
+    assert set(kinds["report"]) == {"kind", "name", "how", "call"}
+    assert set(kinds["export"]) == {"kind", "name", "how", "call", "file"}
+    assert kinds["export"]["call"] == "OutputTo acOutputQuery" and kinds["export"]["file"] == "s.xls"

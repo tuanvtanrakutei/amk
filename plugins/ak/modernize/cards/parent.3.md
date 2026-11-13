@@ -5,6 +5,56 @@
 > This card has 3 parts: `parent.md`, `parent.2.md`, `parent.3.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from LEGACY_EVIDENCE.md -->
+> Source: LEGACY_EVIDENCE.md § 6.4 Why Pre-Flight Checks Exactly `phase2`/`phase4`/`phase5`, Not Fewer Or More
+
+### 6.4 Why Pre-Flight Checks Exactly `phase2`/`phase4`/`phase5`, Not Fewer Or More
+
+`ak`'s own `orchestration/waves.json` publishes phases strictly sequentially - each phase's
+publish gate depends on the previous phase's publish gate, with no parallel path between them.
+One consequence: `phase5: PUBLISHED` cannot occur unless phases 1-4 already are, so checking
+`phase5` alone would currently be logically sufficient.
+
+Pre-flight checks the three explicitly anyway, and should keep doing so: relying on the last
+phase alone hard-codes today's dependency chain from `waves.json` into this pipeline. If a
+future `ak` version parallelizes phases, a check against one gate would silently stop being
+sufficient, while `phase2`/`phase4`/`phase5` stay correct because they name the phase whose
+*content* this pipeline reads (Phase 2) and the gates it needs as a readiness signal for
+Stage 1 (Phase 4, Phase 5) - not because of how many gates happen to be implied by which other
+gates this month.
+
+**Phase 6 was retired (`ak` backlog A78).** The third name used to be `phase6`, the synthesis.
+It restated phases 1-5 in one document, and this pipeline never read its content - only its
+gate. What it consolidated is now kept where it is found: risks, unknowns and assumptions in
+the identifier register (read through `DecisionQueue.json`, §6.1), corrections in the errata
+register, rendered as `{APP}_Errata.md`. A `run-state.json` written before the retirement may
+still carry `phase6`; pre-flight ignores it, whatever its status.
+
+**`NOT_REQUESTED`.** `ak` treats phases 4 and 5 as requestable rather than assumed -
+`outputs.phases` in the manifest, defaulting to requested - because each of them degrades
+without DOCUMENT or INTERVIEW evidence that nothing upstream of them collects (backlog A19). A
+phase a project did not ask for carries `NOT_REQUESTED` in `run-state.json` from creation
+onwards, and pre-flight treats that as **satisfied**, not as a blocker: the project said it
+does not produce that document, and this pipeline reads neither phase 4's nor phase 5's
+content.
+
+The declaration is reversible, which matters for reading a `NOT_REQUESTED` gate: it means
+"not asked for as of now", not "ruled out". Setting the manifest key back to `true` promotes
+the gate on the next advance, so a screen planned today without phase 5 may sit beside one
+planned next week with it. Say which in the pre-flight announcement rather than leaving a
+reader to assume the run was uniform.
+
+`NOT_REQUESTED` means the operator declined the deliverable, and there is no status meaning
+"the evidence rules this phase out" - `ak` had one and removed it once it turned out no rule
+could produce it (its backlog A20). So a `NOT_REQUESTED` gate is always a choice somebody
+made, never a finding, and pre-flight should read it that way: ask whether the project wants
+the document, not whether the analysis could have written it.
+
+Separately: the **content** of `phase4-workflow-reconstruction.md` and
+`phase5-document-integration.md` is read by no script in this pipeline - only their *gate
+status* matters mechanically. Phase 4's workflows reach Stage 1 through
+`TraceabilityMatrix.csv`, which `screen_scope.py` reads.
+
+<!-- from LEGACY_EVIDENCE.md -->
 > Source: LEGACY_EVIDENCE.md § 6.5 When A Stage Measures The Legacy Differently: Errata
 
 ### 6.5 When A Stage Measures The Legacy Differently: Errata

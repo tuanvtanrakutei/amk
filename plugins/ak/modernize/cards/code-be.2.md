@@ -5,6 +5,15 @@
 > This card has 2 parts: `code-be.md`, `code-be.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from BACKEND_CODING.md -->
+> Source: BACKEND_CODING.md § 2. URL Convention
+
+## 2. URL Convention
+
+- Every endpoint mounts under `{{API_PREFIX}}`.
+- The module URL prefix is fixed in `Screens_Registry.md`. Changing it requires an issue-log entry, because it is a published contract.
+- Path segments are kebab-case; query and body fields are snake_case.
+
+<!-- from BACKEND_CODING.md -->
 > Source: BACKEND_CODING.md § 3. Models And Migrations
 
 ## 3. Models And Migrations
