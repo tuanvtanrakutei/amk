@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 PACKAGE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PACKAGE / "modernize" / "scripts"))
 
@@ -206,23 +208,104 @@ def test_a_baseline_that_cannot_generate_cannot_run(tmp_path, capsys):
     assert "baseline's makemigrations failed" in capsys.readouterr().out
 
 
-def test_the_container_run_mounts_the_temporary_copy_and_names_the_backend_service(tmp_path, monkeypatch):
-    calls: list[list[str]] = []
+SHOP = {
+    "name": "shop",
+    "services": {
+        "api": {
+            "command": ["gunicorn", "x.wsgi"],
+            "environment": {"DB_HOST": "db", "DB_PASSWORD": "secret"},
+            "networks": {"app_net": {"ipv4_address": "172.20.0.5"}},
+            "volumes": [{"type": "bind", "source": "/main/backend", "target": "/app"},
+                        {"type": "volume", "source": "media", "target": "/media"}],
+        },
+        "web": {"command": ["pnpm", "dev"]},
+    },
+    "networks": {"app_net": {"name": "app_network"}},
+}
 
+
+def docker_world(main: Path, calls: list[list[str]], image_built: bool = True):
+    """A fake `run` for the docker path: docker answers, git names `main` as the main checkout."""
     def fake_run(cmd, cwd, check=False, timeout=None):
         calls.append(cmd)
+        if cmd[:3] == ["git", "rev-parse", "--path-format=absolute"]:
+            return subprocess.CompletedProcess(cmd, 0, f"{main / '.git'}\n", "")
+        if cmd[:3] == ["docker", "image", "inspect"]:
+            return subprocess.CompletedProcess(cmd, 0 if image_built else 1, "", "")
         return subprocess.CompletedProcess(cmd, 0, "", "")
+    return fake_run
+
+
+def test_the_container_run_is_a_docker_run_of_the_backend_image_with_no_fixed_address(tmp_path, monkeypatch):
+    calls: list[list[str]] = []
     write(tmp_path / "docker-compose.yml", "services: {}\n")
-    monkeypatch.setattr(dev_stack, "run", fake_run)
-    monkeypatch.setattr(dev_stack, "compose_config", lambda repo, files, profiles=None: {
-        "services": {"api": {"command": ["gunicorn", "x.wsgi"]}, "web": {"command": ["pnpm", "dev"]}}})
+    monkeypatch.setattr(dev_stack, "run", docker_world(tmp_path, calls))
+    monkeypatch.setattr(dev_stack, "compose_config", lambda repo, files, profiles=None: SHOP)
     args = dev_stack.argparse.Namespace(local=False, config=None, compose=None)
     tmp = tmp_path / "tmpcopy"
     runner = dev_stack.schema_diff_runner(args, tmp_path, tmp)
     runner(tmp / "head" / "backend", ["makemigrations", "--check"])
     cmd = calls[-1]
-    assert cmd[:2] == ["docker", "compose"]
-    assert cmd[cmd.index("run"):cmd.index("run") + 4] == ["run", "--rm", "--no-deps", "-T"]
+    assert cmd[:3] == ["docker", "run", "--rm"]
+    assert "compose" not in cmd and "--ip" not in cmd and "172.20.0.5" not in " ".join(cmd)
+    assert cmd[cmd.index("--network") + 1] == "app_network"
     assert f"{tmp}:{dev_stack.SCHEMA_MOUNT}" in cmd
     assert cmd[cmd.index("-w") + 1] == f"{dev_stack.SCHEMA_MOUNT}/head/backend"
-    assert cmd[cmd.index("--entrypoint") + 1:cmd.index("--entrypoint") + 5] == ["python", "api", "manage.py", "makemigrations"]
+    assert "media:/media" in cmd and "/main/backend:/app" not in cmd
+    assert "DB_HOST=db" in cmd and "DB_PASSWORD=secret" in cmd
+    at = cmd.index("--entrypoint")
+    assert cmd[at:at + 5] == ["--entrypoint", "python", "shop-api", "manage.py", "makemigrations"]
+
+
+def test_a_backend_image_not_built_cannot_run_schema_diff(tmp_path, monkeypatch):
+    calls: list[list[str]] = []
+    write(tmp_path / "docker-compose.yml", "services: {}\n")
+    monkeypatch.setattr(dev_stack, "run", docker_world(tmp_path, calls, image_built=False))
+    monkeypatch.setattr(dev_stack, "compose_config", lambda repo, files, profiles=None: SHOP)
+    args = dev_stack.argparse.Namespace(local=False, config=None, compose=None)
+    with pytest.raises(dev_stack.WorktreeError, match=r"shop-api is not built; run `dev_stack.py up`"):
+        dev_stack.schema_diff_runner(args, tmp_path, tmp_path / "tmpcopy")
+
+
+def test_schema_diff_reads_config_and_compose_from_the_main_checkout(tmp_path, monkeypatch):
+    main, tree = tmp_path / "main", tmp_path / "wt"
+    write(main / "docker-compose.yml", "services: {}\n")
+    write(main / "docker-compose.override.yml", "{}\n")
+    tree.mkdir()
+    seen: list[list[Path]] = []
+
+    def fake_config(repo, files, profiles=None):
+        seen.append([repo] + list(files))
+        return SHOP
+    monkeypatch.setattr(dev_stack, "run", docker_world(main, []))
+    monkeypatch.setattr(dev_stack, "compose_config", fake_config)
+    args = dev_stack.argparse.Namespace(local=False, config=None, compose=None)
+    dev_stack.schema_diff_runner(args, tree, tmp_path / "tmpcopy")
+    assert seen == [[main, main / "docker-compose.yml", main / "docker-compose.override.yml"]]
+
+
+def test_schema_diff_on_a_worktree_measures_the_worktrees_branch(tmp_path, capsys):
+    repo = project(tmp_path)
+    tree = tmp_path / "wt"
+    git(repo, "worktree", "add", "-q", "-b", "feature", str(tree), "base")
+    write(tree / "backend" / "shop" / "models.txt", "code\nname\nprice\n")
+    before = migrations_on_disk(repo)
+    assert dev_stack.main(["schema-diff", "--repo", str(tree), "--base", "base", "--local"]) == 3
+    out = capsys.readouterr().out
+    assert "Add field price" in out
+    assert "(a worktree; its branch is measured)" in out
+    assert migrations_on_disk(repo) == before
+    capsys.readouterr()
+    assert dev_stack.main(["schema-diff", "--repo", str(repo), "--base", "base", "--local"]) == 0
+    assert "a worktree" not in capsys.readouterr().out
+
+
+def test_schema_diff_takes_the_backend_env_of_the_main_checkout_when_the_worktree_has_none(tmp_path, capsys):
+    repo = project(tmp_path)
+    write(repo / "backend" / ".env", "DB_NAME=x\n")
+    tree = tmp_path / "wt"
+    git(repo, "worktree", "add", "-q", "-b", "feature", str(tree), "base")
+    assert dev_stack.main(["schema-diff", "--repo", str(tree), "--base", "base", "--local"]) == 0
+    assert "env       backend/.env from the main checkout" in capsys.readouterr().out
+    assert dev_stack.main(["schema-diff", "--repo", str(repo), "--base", "base", "--local"]) == 0
+    assert "from the main checkout" not in capsys.readouterr().out

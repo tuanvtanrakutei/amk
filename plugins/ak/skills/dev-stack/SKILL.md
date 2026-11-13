@@ -40,6 +40,12 @@ health path and the frontend's page. A frontend that
 installs and builds on start takes minutes the first time: run `up` in the background and report
 when it ends.
 
+`up` stops before it creates anything when a service has a fixed address its network cannot hold
+(`cannot run: service ... has the fixed address ...`): report the command the message gives; the
+kit never picks a subnet. `status` fails when a service has no container, has stopped with an
+error, or runs a container of an earlier configuration: `up` did not finish, and its own error
+says why.
+
 `up`, `status` and `refresh` end by warming the frontend: they request its page and what the page
 imports, so the dev server compiles them now and the first browser test does not time out inside
 `page.goto`. A `warm FAILED HTTP 5xx for <file>` is a compile error in that file: report it.
@@ -48,9 +54,10 @@ imports, so the dev server compiles them now and the first browser test does not
 generates the migrations of the merge base of `HEAD` and `--base` in a temporary copy, copies
 them into a temporary copy of `HEAD`'s backend, and prints `makemigrations --check --dry-run -v 3`
 there. Exit `0`: no schema change; exit `3`: the operations are printed - put them in the code
-review. It runs in `BACKEND_SERVICE` (`docker compose run --rm --no-deps`), or with `--local`
-with the Python of the shell it runs in (inside the backend container, say). It never writes into
-the project's own backend folders.
+review. It runs in a one-off container of `BACKEND_SERVICE`'s image (`docker run --rm`, without the
+service's fixed address, so it runs beside the started stack), or with `--local` with the Python of
+the shell it runs in. Run it in a worktree, or with `--repo <worktree>`, to measure that branch. It
+never writes into the project's own backend folders.
 
 On Windows in Git Bash, prefix a `docker exec` or `docker compose exec` command that carries a
 container path (or `/dev/null`) with `MSYS_NO_PATHCONV=1`; the shell otherwise rewrites the path

@@ -206,3 +206,216 @@ def test_the_refresh_action_is_offered():
     proc = subprocess.run([sys.executable, str(PACKAGE / "modernize" / "scripts" / "dev_stack.py"), "--help"],
                           capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0 and "refresh" in proc.stdout
+
+
+# --- fixed addresses ------------------------------------------------------------------------------
+
+def addressed(external: bool = True, address: str = "172.20.0.5", subnets: list[str] | None = None) -> dict:
+    """A backend with a fixed address on one network: an external one, or one compose creates."""
+    net: dict = {"name": "lan_net"}
+    if external:
+        net["external"] = True
+    if subnets:
+        net["ipam"] = {"config": [{"subnet": s} for s in subnets]}
+    return {"name": "shop",
+            "services": {"api": {"networks": {"lan": {"ipv4_address": address}}},
+                         "web": {"networks": {"lan": None, "extra": {"ipv6_address": "fd00::9"}}}},
+            "networks": {"lan": net, "extra": {}}}
+
+
+def test_a_fixed_address_is_read_from_every_service_network():
+    found = dev_stack.static_addresses(addressed())
+
+    assert found == [
+        {"service": "api", "network": "lan", "docker_name": "lan_net", "address": "172.20.0.5"},
+        {"service": "web", "network": "extra", "docker_name": "shop_extra", "address": "fd00::9"},
+    ]
+    assert dev_stack.static_addresses(CONFIG) == []
+
+
+def test_a_fixed_address_on_a_missing_external_network_is_a_problem_that_names_the_create_command():
+    config = addressed()
+    config["services"]["web"]["networks"] = {"lan": None}
+
+    problems, notes = dev_stack.address_problems(config, lambda name: None)
+
+    assert notes == []
+    assert len(problems) == 1
+    assert "service api has the fixed address 172.20.0.5 on the external network lan_net" in problems[0]
+    assert "docker network create --subnet <a subnet holding 172.20.0.5> lan_net" in problems[0]
+    assert "172.20.0.0" not in problems[0]  # no subnet is invented
+
+
+def test_a_fixed_address_inside_the_external_networks_subnet_passes():
+    config = addressed()
+    config["services"]["web"]["networks"] = {"lan": None}
+
+    assert dev_stack.address_problems(config, lambda name: ["172.20.0.0/16"]) == ([], [])
+
+
+def test_a_fixed_address_outside_the_external_networks_subnet_is_a_problem():
+    config = addressed(address="10.9.0.5")
+    config["services"]["web"]["networks"] = {"lan": None}
+
+    problems, _ = dev_stack.address_problems(config, lambda name: ["172.20.0.0/16", "172.21.0.0/16"])
+    empty, _ = dev_stack.address_problems(config, lambda name: [])
+
+    assert "whose subnets are 172.20.0.0/16, 172.21.0.0/16" in problems[0]
+    assert "no configured subnet contains IP address" in problems[0]
+    assert "whose subnets are none" in empty[0]
+
+
+def test_a_compose_network_without_a_declared_subnet_is_only_a_note():
+    config = addressed(external=False)
+    config["services"]["web"]["networks"] = {"lan": None}
+
+    problems, notes = dev_stack.address_problems(config, lambda name: ["10.0.0.0/8"])
+
+    assert problems == []
+    assert len(notes) == 1 and "give that network an ipam subnet holding 172.20.0.5" in notes[0]
+
+
+def test_a_compose_network_with_a_declared_subnet_is_checked():
+    config = addressed(external=False, subnets=["172.20.0.0/24"])
+    config["services"]["web"]["networks"] = {"lan": None}
+    assert dev_stack.address_problems(config, lambda name: None) == ([], [])
+
+    outside = addressed(external=False, address="192.168.1.4", subnets=["172.20.0.0/24"])
+    outside["services"]["web"]["networks"] = {"lan": None}
+    problems, notes = dev_stack.address_problems(outside, lambda name: None)
+
+    assert notes == []
+    assert "whose declared subnets are 172.20.0.0/24" in problems[0]
+
+
+def test_an_address_that_does_not_parse_is_a_problem():
+    config = addressed(address="not-an-address")
+    config["services"]["web"]["networks"] = {"lan": None}
+
+    problems, _ = dev_stack.address_problems(config, lambda name: ["172.20.0.0/16"])
+
+    assert "does not parse" in problems[0]
+
+
+class FakeDocker:
+    """Answers `dev_stack.run` for `main()` without docker, and records every command."""
+
+    def __init__(self, ps: str = "", hashes: str = "", networks: dict | None = None):
+        self.calls: list[list[str]] = []
+        self.ps, self.hashes, self.networks = ps, hashes, networks or {}
+
+    def __call__(self, cmd, cwd, check=False, timeout=None):
+        self.calls.append(cmd)
+        out, code = "", 0
+        if cmd[:3] == ["docker", "network", "inspect"]:
+            if cmd[3] in self.networks:
+                out = self.networks[cmd[3]]
+            else:
+                code = 1
+        elif "ps" in cmd and "json" in cmd:
+            out = self.ps
+        elif "--hash" in cmd:
+            out = self.hashes
+        elif "manage.py" in cmd:
+            out = "connected"
+        return subprocess.CompletedProcess(cmd, code, out, "")
+
+
+def stack(tmp_path, monkeypatch, config: dict, docker: FakeDocker) -> list[str]:
+    (tmp_path / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+    monkeypatch.setattr(dev_stack, "run", docker)
+    monkeypatch.setattr(dev_stack, "compose_config", lambda repo, files, profiles=None: config)
+    return ["--repo", str(tmp_path), "--compose", "docker-compose.yml"]
+
+
+def test_up_stops_on_a_fixed_address_problem_and_creates_nothing(tmp_path, monkeypatch, capsys):
+    config = addressed()
+    config["services"]["api"]["command"] = ["gunicorn", "x.wsgi"]
+    docker = FakeDocker()
+    argv = stack(tmp_path, monkeypatch, config, docker)
+
+    assert dev_stack.main(["up"] + argv) == 2
+
+    assert "cannot run: service api has the fixed address 172.20.0.5" in capsys.readouterr().out
+    assert not [c for c in docker.calls if c[:3] == ["docker", "network", "create"]]
+    assert not [c for c in docker.calls if "up" in c]
+
+
+def test_plan_prints_the_problem_without_failing(tmp_path, monkeypatch, capsys):
+    config = addressed()
+    config["services"]["api"]["command"] = ["gunicorn", "x.wsgi"]
+    argv = stack(tmp_path, monkeypatch, config, FakeDocker())
+
+    assert dev_stack.main(["plan"] + argv) == 0
+    assert "network   PROBLEM: service api has the fixed address" in capsys.readouterr().out
+
+
+# --- the state of every service -------------------------------------------------------------------
+
+PS_LINES = ('{"Service":"web","State":"running","ExitCode":0,"Labels":"a=b,com.docker.compose.config-hash=h1,c=d"}\n'
+            '{"Service":"web","State":"exited","ExitCode":1,"Labels":""}\n'
+            '{"Service":"job","State":"exited","ExitCode":0}\n')
+
+
+def test_service_states_reads_both_json_shapes_of_compose_ps():
+    lines = dev_stack.service_states(PS_LINES)
+    array = dev_stack.service_states("[" + PS_LINES.strip().replace("}\n{", "},{") + "]")
+
+    assert lines == array
+    assert lines["web"] == {"state": "running", "exit": 0, "hash": "h1"}
+    assert lines["job"] == {"state": "exited", "exit": 0, "hash": None}
+    assert dev_stack.service_states("not json") == {}
+    assert dev_stack.service_states("") == {}
+    assert dev_stack.expected_hashes("web h1\nbad line here\njob h2\n") == {"web": "h1", "job": "h2"}
+
+
+def test_a_service_up_did_not_create_or_that_exited_with_an_error_is_a_problem():
+    states = {"web": {"state": "exited", "exit": 137, "hash": None},
+              "cache": {"state": "restarting", "exit": None, "hash": None}}
+
+    assert dev_stack.stack_problems(["web", "api", "cache"], states, {}) == [
+        "service web is exited (exit 137); run up and read its error",
+        "service api has no container: up did not create it; run up and read its error",
+        "service cache is restarting; run up and read its error",
+    ]
+
+
+def test_a_one_off_service_that_exited_0_is_not_a_problem():
+    states = {"migrate": {"state": "exited", "exit": 0, "hash": None}}
+
+    assert dev_stack.stack_problems(["migrate"], states, {}) == []
+
+
+def test_a_container_of_an_earlier_configuration_is_a_problem():
+    running = {"state": "running", "exit": 0, "hash": "old"}
+
+    assert dev_stack.stack_problems(["web"], {"web": running}, {"web": "new"}) == [
+        "service web runs a container of an earlier configuration: up did not replace it; run up and read its error"]
+    assert dev_stack.stack_problems(["web"], {"web": running}, {"web": "old"}) == []
+    assert dev_stack.stack_problems(["web"], {"web": running}, {}) == []
+    assert dev_stack.stack_problems(["web"], {"web": {**running, "hash": None}}, {"web": "new"}) == []
+
+
+def test_status_fails_when_a_service_has_no_container(tmp_path, monkeypatch, capsys):
+    config = {"name": "shop", "services": {"api": {"command": ["gunicorn", "x.wsgi"]},
+                                           "web": {"command": ["pnpm", "dev"]}}}
+    ps = '{"Service":"api","State":"running","ExitCode":0,"Labels":""}\n'
+    argv = stack(tmp_path, monkeypatch, config, FakeDocker(ps=ps))
+
+    assert dev_stack.main(["status"] + argv) == 1
+
+    out = capsys.readouterr().out
+    assert "service   service web has no container" in out
+    assert "services  1 of 2 as the compose file says" in out
+
+
+def test_status_passes_when_every_service_runs(tmp_path, monkeypatch, capsys):
+    config = {"name": "shop", "services": {"api": {"command": ["gunicorn", "x.wsgi"]},
+                                           "web": {"command": ["pnpm", "dev"]},
+                                           "e2e": {"command": ["npx"], "profiles": ["e2e"]}}}
+    ps = ('{"Service":"api","State":"running","ExitCode":0,"Labels":"com.docker.compose.config-hash=a"}\n'
+          '{"Service":"web","State":"running","ExitCode":0,"Labels":"com.docker.compose.config-hash=w"}\n')
+    argv = stack(tmp_path, monkeypatch, config, FakeDocker(ps=ps, hashes="api a\nweb w\n"))
+
+    assert dev_stack.main(["status"] + argv) == 0
+    assert "services  2 of 2 as the compose file says" in capsys.readouterr().out
