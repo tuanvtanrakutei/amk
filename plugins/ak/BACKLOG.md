@@ -164,6 +164,19 @@ real database: the `docker create` and `pg_dump`/`pg_restore` commands, the heal
 the Host and origin checks of a real backend are not tried. The first live run should be a screen with backend
 changes, started with `up --backend --dry-run`.
 
+**Done 2026-11-13 in part** (gap 6 below): `stage_brief.py --docs <docs> --screen <screen> --stage <card>
+--worktree <slug>` prints `LINT_CMD`, `TEST_CMD`, `FE_LINT_CMD` and `FE_UNIT_TEST_CMD` written as `docker compose
+... exec|run <service> <command>` as `dev_stack.py worktree exec <slug> --service <service> -- <command>`
+(carrying `-e`, `-w` and `-u`), and `FE_E2E_TEST_CMD` as `worktree e2e <slug> --`, which takes the spec paths
+`FE_E2E_SPEC_ARGS` adds, `append` or `after --`. A command it cannot rewrite with certainty (not a compose
+`exec` or `run` line, a shell pipe, redirect, expansion or glob, an option `worktree exec` has no equivalent for)
+is printed as it is, with the reason and a warning that a docker line run as it is reaches the main stack's
+containers. The script runs no command: it finds the main checkout by reading the `.git` files. Proved by
+tests with docker faked: the printed arguments are fed to `worktree_main` in a dry run and name the worktree's
+container. No run was made on a real project. A service the line names that is neither the frontend nor the
+backend service is rewritten and then refused by `worktree exec` when it runs, because the script does not read
+the compose file. `plan_batch.py` and the group envelope still copy the five commands as configured.
+
 The other gaps are not fixed. Each gap made an agent or the parent guess, re-derive something, or wait.
 
 Worktree and stack (the backend half of A143):

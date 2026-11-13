@@ -944,12 +944,13 @@ def container_exec(container: str, step: list[str], cwd: Path) -> subprocess.Com
     return proc
 
 
-def parse_compose_command(line: str) -> dict:
+def parse_compose_command(line: str, key: str = "FE_E2E_TEST_CMD") -> dict:
     """The parts of a `docker compose ... exec|run [options] <service> <command>` line: the compose
-    files, the profiles, the subcommand, the service and the command run in it."""
+    files, the profiles, the subcommand, the options of that subcommand (with their values), the
+    service and the command run in it. `key` is the config row the line came from, for the messages."""
     words = shlex.split(line, posix=True)
     if words[:2] != ["docker", "compose"]:
-        raise WorktreeError(f"FE_E2E_TEST_CMD does not start with `docker compose`: {line}")
+        raise WorktreeError(f"{key} does not start with `docker compose`: {line}")
     files, profiles, i = [], [], 2
     while i < len(words) and words[i].startswith("-"):
         word = words[i]
@@ -962,13 +963,17 @@ def parse_compose_command(line: str) -> dict:
         else:
             i += 1
     if i >= len(words) or words[i] not in ("exec", "run"):
-        raise WorktreeError(f"FE_E2E_TEST_CMD runs neither `exec` nor `run`: {line}")
+        raise WorktreeError(f"{key} runs neither `exec` nor `run`: {line}")
     sub, i = words[i], i + 1
+    options = []
     while i < len(words) and words[i].startswith("-"):
-        i += 2 if words[i] in VALUE_OPTIONS else 1
+        step = 2 if words[i] in VALUE_OPTIONS else 1
+        options += words[i:i + step]
+        i += step
     if i >= len(words):
-        raise WorktreeError(f"FE_E2E_TEST_CMD names no service: {line}")
-    return {"files": files, "profiles": profiles, "sub": sub, "service": words[i], "command": words[i + 1:]}
+        raise WorktreeError(f"{key} names no service: {line}")
+    return {"files": files, "profiles": profiles, "sub": sub, "options": options,
+            "service": words[i], "command": words[i + 1:]}
 
 
 def e2e_commands(config: dict, frontend: str, e2e: dict, main: Path, tree: Path, slug: str,

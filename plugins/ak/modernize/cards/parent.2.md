@@ -17,7 +17,7 @@ Please run the modernization pipeline for this screen:
 Read and follow MASTER_WORKFLOW.md. Resolve all {{PLACEHOLDER}} values from PROJECT_CONFIG.md first.
 Execute the stages in order with their closing gates. Do not start a stage whose predecessor's gate
 has not passed. Open every stage agent's dispatch with the output of
-`stage_brief.py --docs {{DOCS_DIR}} --screen {screen} --stage <card>`.
+`stage_brief.py --docs {{DOCS_DIR}} --screen {screen} --stage <card>` (add `--worktree <slug>` in a worktree).
 
 Pre-flight (batched, in order):
 1. Read PROJECT_CONFIG.md; resolve placeholders. Stop if a required value is unfilled.
@@ -238,8 +238,8 @@ Step B — Execute:
 2. Never write to the same backend or frontend directory from two agents at once.
 3. Never edit Screens_Registry.md or Known_Issues.md concurrently — queue those writes in the parent.
 4. Never switch the shared checkout's branch. A screen on another branch runs in its own worktree:
-   dev_stack.py worktree up <branch> (with --backend unless the screen's be_mode is skip), its checks through
-   worktree exec and worktree e2e.
+   dev_stack.py worktree up <branch> (--backend unless be_mode is skip), its checks through
+   worktree exec and e2e, its briefs through stage_brief.py --worktree <slug>.
 
 Step C — Collect:
 - Run collect_batch.py. Subagents do NOT prompt the user on a HIGH gate finding: each stops that screen and
