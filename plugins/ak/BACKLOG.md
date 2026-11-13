@@ -16,6 +16,201 @@ This file holds the entries with work still to do. The stage each one belongs to
 ## Open
 
 
+### A147 - a screen with one report cost 2.7M agent tokens, and a change of one colour cost a full coding, test and review round
+
+**Measured 2026-11-11 to 2026-11-13 on a live project**, the screen of A145, kit 2.35.0. Nothing below is
+built. The parent orchestrated in its own context; each stage ran as a kit agent on the model its
+definition declares. The figures are the totals each agent reported when it ended (a resumed agent reports
+a running total, so its last report counts). The parent's own tokens were not recorded, and the owner
+review rounds ran in another session and are not counted.
+
+| Stage | Agent (model) | Tokens | Note |
+| :--- | :--- | :--- | :--- |
+| pre-flight | gate-runner (haiku) | about 20k | |
+| 1 and 2, then the examine round | planner (opus) | about 367k | 331k for the first pass |
+| legacy half of parity | tester (sonnet) | about 393k | 50 cases on copies of the legacy files, 36 minutes |
+| 3a | backend-coder (sonnet) | about 203k | started again from nothing after a usage limit |
+| 3b, then the review fix round | frontend-coder (sonnet) | about 292k | 260k for 3b |
+| 4a | tester (sonnet) | about 419k | |
+| 4b | tester (sonnet) | about 350k | |
+| 4b fix round, fresh agent | tester (sonnet) | about 149k | the first agent could not be resumed (A145 gap 24) |
+| G4 and the record | gate-runner (haiku) | about 16k | |
+| 5, iteration 1 | reviewer (opus) | about 294k | |
+| 5, iteration 2, diff only | reviewer (opus) | about 211k | |
+| total | | about 2.7M | an earlier list screen with no report: 1.19M |
+
+Where it went:
+
+1. The scope named no report, so the legacy sample was captured after Stage 2: a planner examine round and
+   a second G2 run (A145 gap 8).
+2. Each round of the frontend test stage ran the whole e2e suite (A146).
+3. Each dispatch read its card, its brief and the screen's contract again. The contract was 50 kB. A fresh
+   agent after a lost one paid this a second time.
+4. The worktree had no backend, and every brief overrode four commands (A145 gaps 1 to 6).
+5. Both review iterations ran on the largest model. In the owner rounds a diff-only review on the middle
+   model took about 3.5 minutes and found what the larger model's review found (one comparison, one diff).
+6. An owner's change is routed through whole stages. Removing one cell background took a frontend coding
+   stage of 9 tool calls, then a frontend test round of 13 to 22 minutes with the whole suite, then a
+   review. A second change, to a shared component, rewrote 28 screenshot baselines across five screens.
+7. The first owner review page had 27 answer lines (19 decisions and 8 errata; one was answered `change`).
+   The owner needed a summary and a helper that answers a group at once before answering them.
+
+What the measure lacks:
+
+- `screen_metrics.py` records no tokens. The agent's usage figure at `stage <name> end` would give a count
+  per stage; the parent's own tokens have no source yet.
+- It cannot mark a pause (A145 gap 23), and stages that run side by side add up to more than the run.
+
+Not yet known:
+- how much of the 2.7M is the report (the earlier screen had none) and how much is the gaps above;
+- whether the middle model's diff-only review holds on more than one diff;
+- what a narrow route for a change of look would be allowed to skip without weakening G4;
+- the smallest part of the contract each stage needs.
+
+### A146 - a screen's code was checked by the same tests several times, and three minutes of each check was setup
+
+**Measured 2026-11-13 on a live project**, the screen of A145. Nothing below is built.
+
+The project has its own runner for a change before it leaves a machine: a clean clone of the committed
+HEAD, the CI images, a throwaway database, and four jobs (schema, backend tests, lint, e2e). A small file
+maps each e2e spec to the folders its screen owns; a change to shared frontend code or to the runner
+selects every spec, and the files that only register a screen select none. Through that runner:
+
+| e2e run | Tests | Total | Tests only | Setup |
+| :--- | :--- | :--- | :--- | :--- |
+| the whole suite | 223 | 495 s | 5.4 min | about 2.9 min |
+| the screen's own spec | 71 | 307 s | 2.1 min | about 3 min |
+| another screen's spec | 23 | 214 s | 44 s | about 2.8 min |
+
+The jobs are the checks the kit's stages already run on the development stack (`LINT_CMD`, `TEST_CMD`,
+`schema-diff`, `FE_LINT_CMD`, `FE_E2E_TEST_CMD`). So one screen's code met the whole e2e suite in each
+round of the frontend test stage, again in the merge request's pipeline, and again before a push. The two
+differ in purpose: the kit verifies a screen while it is built and writes evidence for the gates; the
+runner checks any change, shared code and other people's work included, and writes none.
+
+What the kit could take:
+
+1. Spec selection by changed paths in the frontend test stage: the screen's own spec plus the specs the
+   change selects, in place of "the whole suite once". The map can be derived from `Screens_Registry.md`,
+   which already holds each screen's frontend folder and route, instead of a file kept by hand. Shared
+   code selects the whole suite.
+2. Evidence reuse: when a screen's evidence stamp is at the commit being pushed or merged and its results
+   are green, a pre-push or merge check skips that job.
+3. A clean-clone runner generated from `PROJECT_CONFIG.md` keys (images, the database service, the lint,
+   test and e2e commands), with a setup cache. Setup is about three minutes of every run whatever the
+   number of tests, so this is the largest single cut.
+
+Stays with the project: the CI provider's files, runner registration and who runs where, and the team's
+merge request rules.
+
+Not yet known:
+- how often a change inside one screen's folders breaks another screen's spec; the workflow manual says the
+  whole suite "found nothing on measured runs", and no count is recorded;
+- what the three minutes of setup are made of, so what a cache would save;
+- whether a stamp at the same commit is enough for reuse when the results came from the development stack
+  and not from a clean clone;
+- the project's runner lints the frontend only; whether a generated runner should refuse to be written
+  without a backend lint job.
+
+### A145 - the first screen run with its code in a worktree: the parent built the backend by hand, and every stage overrode the kit's commands
+
+**Measured 2026-11-12 on a live project**, kit 2.35.0, one screen (a list with one editable date and one
+printed report) taken from scope to the owner review with its code in a `dev_stack.py worktree`. It is the
+first run that recorded its measures:
+
+```
+questions put to a person: 2
+minutes: 1313.7 from the first event to the last; 2480.8 inside stages
+gates passed first time: 4 of 5 (G1 pass, G2 fail (then pass after 2 runs), G3 API pass, G3 UI pass, G4 pass (then pass after 2 runs))
+```
+
+Nothing below is fixed. Each gap made an agent or the parent guess, re-derive something, or wait.
+
+Worktree and stack (the backend half of A143):
+
+1. `worktree up` starts a frontend container only. The parent started a backend container from the backend
+   image by hand, with the worktree's `backend/` mounted on its own port, gave it a copy of the development
+   database, pointed the worktree frontend's API address at it, and added the worktree frontend's origins to
+   the backend's allowed origins.
+2. `WORKTREE_COPY_FILES` copies `.env` files, and nothing copies migration files a project keeps out of git
+   (`MIGRATIONS_POLICY` per-environment). A worktree backend without them cannot migrate.
+3. `schema-diff` cannot target a worktree's container. The backend coder and the reviewer each rebuilt its
+   steps by hand.
+4. `up` and `schema-diff` fail on a service that has a static address on an external network ("no configured
+   subnet contains IP address"), and `status` then reports the stack healthy (see A119).
+5. `worktree exec` reaches the frontend container only, so backend lint and tests in a worktree have no kit
+   command.
+6. `stage_brief.py` prints the main stack's `LINT_CMD`, `TEST_CMD`, `FE_LINT_CMD` and `FE_E2E_TEST_CMD` for
+   code that is in a worktree. Every dispatch overrode them by hand.
+7. `worktree e2e` printed nothing for about 15 minutes while the test runner's image (1.5 GB) was pulled.
+
+Cards and scripts:
+
+8. `screen_scope.py` prints no line of the outputs a screen produces. The scope never named the screen's
+   report, so the step "look for a sample of every report the scope names" did not fire; the planner found
+   the report in the form's code, and G2 failed HIGH.
+9. The backend test card does not say to remove the startup form through DAO and relink the linked tables
+   before Access opens a copy. The copy's opening code relinked a table from a drive that was not there: a
+   modal error dialog, then a VBA break, reached the person's desktop.
+10. The kit has no reader for the rows a report prints. An earlier screen inferred the print order from
+    images, and the inference is wrong past the first page; this run's tester exported the report as RTF.
+11. The parent card does not give `screen_verify.py`'s arguments. It takes the result files (`--parity`,
+    `--rule-tests`, `--canary`, `--output-screen`), not `--docs`. A gate-runner given the arguments the other
+    gates take ran G4 on no input and reported a false HIGH.
+12. `owner_review.py write` and `check` read baselines from the repository found from `--docs` unless
+    `--repo` is given, and the parent card's command shows no `--repo`. With the code in a worktree the page
+    said "fix required" ("no committed baseline", 17 times) until it was written again with the worktree.
+13. `adr.py` cannot amend a recorded entry's wording: a corrected cause sentence took a new id and a
+    `supersede`, twice in the run. `supersede --by` asks for the person who decided, which a stage agent
+    does not have.
+14. `errata.py record` has no field that says whether a correction was measured or inferred.
+15. The backend coding card says "lint in check mode"; the project's lint script formats the whole backend.
+    Nothing checks that `LINT_CMD` only checks.
+16. For code with its own container, no documented command runs the canaries. The tester built `docker run`
+    lines from the container's image, network and environment.
+17. The scripts that replay new cases against the legacy and the new code exist only in an earlier screen's
+    evidence folder. The kit has no template for them.
+18. `screen_parity.py` compares bytes, so a legacy file written with CRLF differed from the same rows
+    written with LF.
+19. A script given `--docs <relative folder>` works only from the checkout root. A gate-runner whose shell
+    started in the worktree failed, and one `--write` ran against the wrong folder.
+20. The frontend test card gives no JUnit file name and no copy step, and the test runner empties its
+    results folder on each run. A first run that writes missing snapshots still exits non-zero.
+21. The card says to read a screens manual the project does not have, and the project's design document
+    was stale against the look already merged.
+22. The plain-language hook blocked writes of the review template's own word "should-fix", and of the
+    kit's own registry and issue-log text.
+
+Run measures (the measure itself, Stage 0):
+
+23. A usage limit stopped four stages, one of them twice. `screen_metrics.py` counts the pauses, a night
+    among them, as stage time, so "inside stages" is larger than the run. It has no pause event.
+24. After a session restart one stage's agent could not be resumed ("No transcript found"); a fresh agent
+    repeated its context. The parent card has no resume step for this (see A142 gap 3).
+
+Owner review, and the round after the owner asked for a change of look (added 2026-11-12):
+
+25. `owner_review.py read` takes `--docs`, `--screen`, `--by` and `--date` only; `write` also takes `--ak`
+    and `--repo`. A brief that passed `read` the arguments of `write` stopped with exit 2.
+26. After `read`, every parity difference answered `accept` prints "run parity and G4 again". The routing
+    table for a change of look names the frontend coding stage, the frontend test stage and a diff-only
+    review, and no stage that runs `screen_parity.py` and `screen_verify.py` again.
+27. `errata.py apply` found no patch for any of the 16 accepted rows of two screens. An accepted erratum
+    stays `accepted` for a person, and the kit gives that person no command or checklist for the
+    investigation text it corrects.
+28. A cell's background changed from one pale colour to another, and the test runner's default screenshot
+    tolerance passed the old baselines, so "update the changed snapshots" would have rewritten nothing. The
+    tester deleted every baseline and wrote them again. The card has no step for a change of look below
+    the tolerance.
+29. `screen_record.py --stamp` stamps the shared checkout's HEAD unless `--repo <worktree>` is passed
+    (the same default as gap 12).
+30. The worktree's frontend container served the old stylesheet after the coding commit, until the tester
+    restarted it. No step says to restart the worktree frontend after a code change.
+
+Not yet known: how many of the 2480.8 minutes were work, and whether gaps 1 to 6 are one change (a worktree
+that carries the whole stack, with `stage_brief.py` printing that stack's commands) or several.
+
+
 ### A143 - two sessions shared one checkout and switched its branch under each other
 
 **Done 2026-11-05 in part**: `dev_stack.py worktree up | exec | e2e | down`, the optional `PROJECT_CONFIG`

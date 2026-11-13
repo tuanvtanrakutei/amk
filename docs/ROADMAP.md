@@ -22,10 +22,10 @@ still open.
   - a stage card weighs 85-176 KB (A141);
   - installation needs a manual `pip install`;
   - there is one source (Access) and one target (Django REST + React).
-- Not yet measured on a real screen run: A141, A142, A143.
+- Measured on one real screen run (A145); A141, A142 and A143 are not yet closed by it.
 - Still open: gate G4 is run by a project's own script (A86), the runtime capture does not
   follow a form's opening code (A93), and deployment and environments are deferred (A87).
-- The backlog was split on 2026-11-11: of its 116 entries, 64 still name work to build and
+- The backlog was split on 2026-11-11: of its 116 entries, 64 still named work to build and
   stay in `plugins/ak/BACKLOG.md`; 52 are closed and moved, whole, to
   `plugins/ak/BACKLOG-ARCHIVE.md`. The table under "Open backlog entries by stage" gives each
   open entry a stage.
@@ -44,8 +44,12 @@ State, 2026-11-11:
 - Built: `modernize/scripts/screen_metrics.py` records a run's events (a stage starting and
   ending, a gate's result, a question put to a person) and `report` prints the three numbers
   from them. The workflow manual tells the run's parent when to record each one (Run Measures).
-- Not yet done: no screen run has recorded its events, so the numbers have been printed only
-  by the script's tests. Stage 0 closes on the first real run that prints them.
+- Done 2026-11-12: the first real run recorded its events and printed the three numbers
+  (A145): 2 questions put to a person, 1313.7 minutes from the first event to the last, 4 of 5
+  gates passed first time. Stage 0 is closed.
+- Known weakness: the minutes include every pause. A usage limit stopped that run several
+  times, one of them overnight, so its minutes say little about the work; a pause event is
+  needed before minutes are compared between runs (A145, gap 23).
 - Known weakness: the parent records the events, so an event it forgets is not counted. A gate
   script recording its own result, and a hook counting the questions, would remove that; neither
   is built.
@@ -59,11 +63,11 @@ waits for a measurement on a run, or leaves its remainder to a project or a pers
 
 | Stage | Entries |
 | :--- | :--- |
-| 1 - the pipeline and the investigation output a project relies on (52) | A143, A142, A139, A134, A132, A125, A124, A122, A119, A118, A117, A116, A115, A111, A110, A109, A108, A107, A106, A105, A101, A93, A92, A91, A90, A89, A87, A86, A85, A84, A83, A77, A66, A61, A60, A58, A57, A56, A51, A41, A40, A39, A36, A34, A24, A22, A19, A16, A15, A14, A13, A12 |
-| 2 - machine seams, packaging, measurement (9) | A141, A140, A138, A123, A114, A103, A88, A75, A70 |
+| 1 - the pipeline and the investigation output a project relies on (53) | A145, A143, A142, A139, A134, A132, A125, A124, A122, A119, A118, A117, A116, A115, A111, A110, A109, A108, A107, A106, A105, A101, A93, A92, A91, A90, A89, A87, A86, A85, A84, A83, A77, A66, A61, A60, A58, A57, A56, A51, A41, A40, A39, A36, A34, A24, A22, A19, A16, A15, A14, A13, A12 |
+| 2 - machine seams, packaging, measurement (11) | A147, A146, A141, A140, A138, A123, A114, A103, A88, A75, A70 |
 | 3 - public readiness (3) | A81, A76, A62 |
 
-Stage 1 holds 52 entries, too many to be one piece of work. Their order is under "Order of the
+Stage 1 holds 53 entries, too many to be one piece of work. Their order is under "Order of the
 Stage 1 entries" below.
 
 ## Stage 1 - Complete for the first projects
@@ -91,11 +95,11 @@ How far to trust it: each entry was placed from the one-line summary of its rema
 when the backlog was split, not from a second reading, and no entry's size was estimated. A real
 screen run outranks this table: an entry a run trips on moves to the top of Wave 1.
 
-**Wave 1 - a screen run stops, waits or reports the wrong thing (11)**
+**Wave 1 - a screen run stops, waits or reports the wrong thing (12)**
 
 | # | Entry | What is left | Why here |
 | :--- | :--- | :--- | :--- |
-| 1 | A143 | A worktree gets a frontend and no backend; its commands were never run against a live stack | A run in progress had to start a backend by hand and copy the git-ignored migration files |
+| 1 | A143, A145 | A worktree gets a frontend and no backend; the brief prints the main stack's commands; the scope names no report; the parent card lacks the arguments of G4 and of the owner review | The first measured run built the backend by hand, overrode every command, and failed G2 and G4 once each for these reasons |
 | 2 | A119 | The gates' lint and test commands do not check the stack first | A stopped database is reported as failing tests |
 | 3 | A84, A85, A86 | Nothing enforces G4; a result's age is not checked; parity is read, not run; citations are read for Python only | A green G4 that nothing ran is the costliest wrong answer in the pipeline |
 | 4 | A111 | A pipeline stop is not recorded as state; there is no run-state file | The status view of this stage, and Stage 2's run state, are built on it |
