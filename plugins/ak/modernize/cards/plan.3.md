@@ -4,6 +4,62 @@
 > Stages held: s1, s2. The source named above each block is the authority; open it when this card is not enough.
 > This card has 3 parts: `plan.md`, `plan.2.md`, `plan.3.md`. Read every part before you act: each holds different sections, and none repeats another.
 
+<!-- from BACKEND_CODING.md -->
+> Source: BACKEND_CODING.md § 12.3 Read Endpoints Are Not One Category
+
+### 12.3 Read Endpoints Are Not One Category
+
+Access applications have no per-query permission concept, so a port naturally guards the buttons — the writes — and leaves the reads open. The result looks like a deliberate convention and is usually not one. Classify every read endpoint into one of three tiers, because they carry different obligations.
+
+| Tier | What it is | Obligation |
+|---|---|---|
+| **A — Transaction read** | The screen's main list or inquiry endpoint, returning business records | **Must be protected**, with the owning screen's own view-level code. Leaving it open while the same screen's delete is guarded means the data can be read without credentials but not removed — an incoherent posture, not a policy |
+| **B — Reference lookup** | Dropdown, options, and code-list feeders; master data that exists to populate a control | **Policy decision.** Defensible to leave open, or to guard with a single generic read code. Minting a distinct code per dropdown produces a permission catalogue nobody maintains |
+| **C — Existence oracle** | Duplicate checks, availability probes, async job-status polls | **Should be protected** with the owning screen's code. A duplicate check answers a business question — whether a record exists for a given key — so it leaks the same facts as a read of that record |
+
+Tier A is the one teams miss, because a `GET` that returns a list looks like the same kind of thing as a `GET` that returns a dropdown. Judge by **what the response contains**, not by the HTTP method or the word "list" in the class name.
+
+### 12.4 Before The Permission Catalogue Exists
+
+A screen is often built before the authoritative catalogue has issued its code, and the project may have issued none at all. That is a project-level gap, not a screen's, and it does not block a screen.
+
+- The screen runs on the project's authentication baseline (§12.1), as every other screen does until codes exist. **Do not add a screen-specific permission class that refuses every caller** "until access is decided": the screen cannot be used, its tests must patch out the very check they should exercise, no browser test can reach its real route, and the class reads as a policy when it is a placeholder.
+- Record the gap **once**, as a `Known_Issues.md` row that every screen without a code points to, and make it a **release gate**: before the first production release, each screen gets its code from the catalogue, the decorator per HTTP method, and one test that a caller without the code is refused (§12.2, question 3). Tier A reads (§12.3) are why it is a gate and not a nice-to-have.
+- Keep the screens that await a code in **one named place** in each layer (a list beside the route-to-code map, a comment beside the view), so the release gate is a search, not an audit.
+
+<!-- from FRONTEND_CODING.md -->
+> Source: FRONTEND_CODING.md § 2. Routing
+
+## 2. Routing
+
+- All screens mount under `{{FE_ROUTE_BASE}}`.
+- The route path for a screen comes from the contract's frontend contract, not invented at coding time.
+- A screen reachable only from a parent screen is still a real route; deep-linking to it must work, because operators bookmark screens.
+
+<!-- from FRONTEND_CODING.md -->
+> Source: FRONTEND_CODING.md § 4. Data Fetching
+
+## 4. Data Fetching
+
+Use `{{FE_QUERY_LIB}}` for all server data.
+
+- **Query keys** are stable arrays that include every parameter affecting the result: `['orderInquiry', { storeCode, dateFrom, dateTo, cursor }]`. A key missing a filter causes stale data to be served after the user changes that filter — a defect that looks like a backend bug.
+- **Never hand-roll caching** with a store or a `useEffect`. Cache invalidation belongs to the query library.
+- **Mutations invalidate explicitly.** After a create, update, or delete, invalidate the affected query keys. If the legacy screen refreshed its grid after saving, the modern screen must too — that refresh is observable behavior, not an implementation detail.
+- **Cursor pagination** (see `{{BACKEND_RULES_DOC}}`) has no total count and no page numbers. The UI therefore offers next and previous, or infinite scroll — never a numbered pager. If the legacy screen showed a record count, that requirement belongs in the contract as a gap to resolve, not as a client-side count of the current page.
+
+<!-- from FRONTEND_CODING.md -->
+> Source: FRONTEND_CODING.md § 6. Forms And Validation
+
+## 6. Forms And Validation
+
+Use `{{FE_FORM_LIB}}`.
+
+- The validation schema mirrors the backend's validation rules and the legacy field rules recorded in the contract.
+- **Client validation never replaces server validation.** It exists to give fast feedback. The server remains authoritative, and the client must render server-side field errors returned by the API.
+- Required-field marking, input masks, and maximum lengths come from the legacy field properties captured during evidence extraction — not from a developer's assumption about what looks reasonable.
+- Numeric fields that represent money or quantity use a decimal-safe representation end to end. Do not let a value pass through a JavaScript number where precision matters; keep it as a string in the payload if the backend expects a string.
+
 <!-- from FRONTEND_CODING.md -->
 > Source: FRONTEND_CODING.md § 7. Legacy UI Parity
 

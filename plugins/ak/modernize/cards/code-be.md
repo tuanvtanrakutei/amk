@@ -185,7 +185,7 @@ Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the con
 
 **The legacy half of parity starts at G2.** The legacy cases are chosen from the contract and run through the legacy engine, so they need no new code. A tester dispatched for that half alone runs beside 3a and 3b and saves each legacy output. 4a then produces the new half and compares.
 
-**A report's legacy sample comes before Stage 2.** G2 rates a missing primary output sample HIGH (`TRACEBACK_GATES.md` §G2 evidence). On a screen that owns a print, the planner reached G2 without one, the gate stopped the run, and a legacy capture and a planner resume followed. So after Stage 1, for every report or export the scope names, the parent looks in `{{EVIDENCE_OUTPUT_DIR}}` for a sample. With none, and with legacy capture granted in `PROJECT_CONFIG.md` §Standing Permissions, the legacy tester captures it (the print preview saved as PDF or text, the export file) before the planner is dispatched, and the planner cites it. Without the grant, ask once, as for any permission.
+**A report's legacy sample comes before Stage 2.** G2 rates a missing primary output sample HIGH (`TRACEBACK_GATES.md` §G2 evidence). On a screen that owns a print, the planner reached G2 without one, the gate stopped the run, and a legacy capture and a planner resume followed. So after Stage 1, for every report or export the `Outputs` line of the scope names (when it reads "not read", the form's definition was not available: check the form's code by hand for `OpenReport` and export calls), the parent looks in `{{EVIDENCE_OUTPUT_DIR}}` for a sample. With none, and with legacy capture granted in `PROJECT_CONFIG.md` §Standing Permissions, the legacy tester captures it (the print preview saved as PDF or text, the export file) before the planner is dispatched, and the planner cites it. Without the grant, ask once, as for any permission.
 
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Traceback Gates
@@ -197,7 +197,7 @@ Four gates sit between stages. G1 to G3 check coverage; G4 checks that the verif
 - **G1** after Stage 1 — the screen has traceability rows, and every evidence item they cite is in `Evidence.json`. Computed by `screen_scope.py`.
 - **G2** after Stage 2 — every business rule in the screen's scope has a mapping row in the contract; every open decision that names the screen is cited in its gap matrix. Computed by `screen_scope.py --plan`.
 - **G3** after Stage 3b — **API coverage** (every planned endpoint has code) and **UI coverage** (every planned screen element, interaction, and validation has a component or handler).
-- **G4** after Stage 4 — **verification evidence.** Computed by `screen_verify.py` from the results of `screen_parity.py` (new output matches the saved legacy output), `screen_canary.py` (the tests can fail) and `screen_rule_tests.py` (every rule in scope is named by a test that ran and passed). A missing result is a finding, never a pass.
+- **G4** after Stage 4 — **verification evidence.** Computed by `screen_verify.py` from the results of `screen_parity.py` (new output matches the saved legacy output), `screen_canary.py` (the tests can fail) and `screen_rule_tests.py` (every rule in scope is named by a test that ran and passed). A missing result is a finding, never a pass. It takes the result files, not `--docs` or `--ak` as the other gates do: `screen_verify.py --screen "{screen}" --rule-tests <evidence>/rule-tests.json --canary <evidence>/canary-1.json [...] [--parity <evidence>/parity.json --output-screen] --fail-on HIGH --json`, where `<evidence>` is the screen's evidence folder; run with no result file it stops with exit 2.
 
 Severity drives the action: **HIGH** blocks and prompts the user with `examine` / `defer` / `cancel`; **MEDIUM** and **LOW** file a `traceability` row in `Known_Issues.md` and continue, to be confirmed by the Stage 5 reviewer.
 
@@ -593,12 +593,3 @@ Where this file conflicts with `BACKEND_CODING.md`, the backend-specific rule wi
 The `{module}` value comes from `Screens_Registry.md` for the screen being implemented. Do not invent module names.
 
 Business logic lives in the **service layer**, not in views or serializers. A view parses the request, calls a service, and maps the result or exception to a response. When a view starts containing conditionals about business rules, that logic belongs in a service.
-
-<!-- from BACKEND_CODING.md -->
-> Source: BACKEND_CODING.md § 2. URL Convention
-
-## 2. URL Convention
-
-- Every endpoint mounts under `{{API_PREFIX}}`.
-- The module URL prefix is fixed in `Screens_Registry.md`. Changing it requires an issue-log entry, because it is a published contract.
-- Path segments are kebab-case; query and body fields are snake_case.

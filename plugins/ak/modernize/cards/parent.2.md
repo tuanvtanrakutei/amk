@@ -179,11 +179,11 @@ Reporting:
 
 The owner decides once per screen, after Stage 5, from one page generated from the files: what the screen does, the recommendation, the decisions of the screen, the look beside the legacy, the differences from the legacy, the facts, and what the screen corrected in the extraction. It replaces the final-acceptance stage, the UI sign-off and every question a stage used to ask the owner. The steps, the page's sections and the routing are in the owner review template (`screen_owner_review.md`, in this card); in short:
 
-1. **Write the page** once Stage 5 returned `approved` or `approved with follow-ups` and update gate 3 is written: `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/owner_review.py" write --docs {{DOCS_DIR}} --screen "{screen}" --ak {{AK_RUN_DIR}}`, with `--legacy <PNG>` for the as-is screenshots it copies into the screen's assets folder. The page is the screen's owner review (`screens/{screen_key}/owner-review.md`). The latest UI round's candidates are committed with the screen's code first, so the pictures the page links are the ones the round's hashes describe.
+1. **Write the page** once Stage 5 returned `approved` or `approved with follow-ups` and update gate 3 is written: `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/owner_review.py" write --docs {{DOCS_DIR}} --screen "{screen}" --ak {{AK_RUN_DIR}}`, with `--legacy <PNG>` for the as-is screenshots it copies into the screen's assets folder, and with `--repo <worktree>` when the screen's code is in a worktree: `write` and `check` read the committed baselines from the repository found from `--docs` unless told, and a page written against the wrong one says "fix required" for every picture ("no committed baseline"). The page is the screen's owner review (`screens/{screen_key}/owner-review.md`). The latest UI round's candidates are committed with the screen's code first, so the pictures the page links are the ones the round's hashes describe.
 2. **Give the owner the page's path, and wait.** Ask nothing else: every question is on the page, in its answer block. In a batch, give every page at once.
 3. **Read the answers back:** `owner_review.py read --docs {{DOCS_DIR}} --screen "{screen}" --by "<owner>"`. It writes each decision's answer to the register, each erratum's to `errata.json`, and FINAL to `owner-review.json`. It refuses a page that changed after it was written, because the owner may have answered another page: write it again and give it again.
 4. **Apply the errata:** `errata.py apply --docs {{DOCS_DIR}} --ak {{AK_RUN_DIR}}` (§Errata).
-5. **Route by FINAL.** `accept`: the screen is ready to merge. `change: <list>` (the older `changes:` reads too): a change to the look goes to 3b and 4b as one batch, then one Stage 5 iteration over the diff only, then `owner_review.py write --force` (`write` refuses a page whose final answer was read back) and the owner answers the new page. A change of behavior goes back to the stage it touches. A parity difference answered `change:` keeps its `proposedDifference` and is fixed in the same batch. For each decision answered `change:`, `read` prints every line of the screen folder that names it (`adr.py cites`); the batch edits all of them, since a contract restates a decision in several sections and a review iteration found the ones an edit of the first section missed. A decision a later one replaces is marked `adr.py supersede`, and an erratum a later one corrects `errata.py supersede`; the page then shows only what holds. The forced page leaves FINAL blank: the answer read back belongs to the earlier round, which `owner-review.json` keeps under `rounds`.
+5. **Route by FINAL.** `accept`: the screen is ready to merge. `change: <list>` (the older `changes:` reads too): a change to the look goes to 3b and 4b as one batch, then one Stage 5 iteration over the diff only, then `owner_review.py write --force` (with the same `--repo`; `write` refuses a page whose final answer was read back) and the owner answers the new page. A change of behavior goes back to the stage it touches. A parity difference answered `change:` keeps its `proposedDifference` and is fixed in the same batch. For each decision answered `change:`, `read` prints every line of the screen folder that names it (`adr.py cites`); the batch edits all of them, since a contract restates a decision in several sections and a review iteration found the ones an edit of the first section missed. A decision a later one replaces is marked `adr.py supersede`, and an erratum a later one corrects `errata.py supersede`; the page then shows only what holds. The forced page leaves FINAL blank: the answer read back belongs to the earlier round, which `owner-review.json` keeps under `rounds`.
 
 The owner review writes no track status: `verified` is granted at Stage 5, and acceptance lives in `owner-review.json`.
 
@@ -660,53 +660,3 @@ needs rather than the one that comes first. The general rule both instances are 
 **verify a discoverer against the real artifact, not against a fixture shaped like the code's
 assumptions.** `plugins/ak/tests/test_scan_phase2_inventory.py` runs it against the shipped
 template; before that file there were no tests for this script at all.
-
-<!-- from LEGACY_EVIDENCE.md -->
-> Source: LEGACY_EVIDENCE.md § 6.4 Why Pre-Flight Checks Exactly `phase2`/`phase4`/`phase5`, Not Fewer Or More
-
-### 6.4 Why Pre-Flight Checks Exactly `phase2`/`phase4`/`phase5`, Not Fewer Or More
-
-`ak`'s own `orchestration/waves.json` publishes phases strictly sequentially - each phase's
-publish gate depends on the previous phase's publish gate, with no parallel path between them.
-One consequence: `phase5: PUBLISHED` cannot occur unless phases 1-4 already are, so checking
-`phase5` alone would currently be logically sufficient.
-
-Pre-flight checks the three explicitly anyway, and should keep doing so: relying on the last
-phase alone hard-codes today's dependency chain from `waves.json` into this pipeline. If a
-future `ak` version parallelizes phases, a check against one gate would silently stop being
-sufficient, while `phase2`/`phase4`/`phase5` stay correct because they name the phase whose
-*content* this pipeline reads (Phase 2) and the gates it needs as a readiness signal for
-Stage 1 (Phase 4, Phase 5) - not because of how many gates happen to be implied by which other
-gates this month.
-
-**Phase 6 was retired (`ak` backlog A78).** The third name used to be `phase6`, the synthesis.
-It restated phases 1-5 in one document, and this pipeline never read its content - only its
-gate. What it consolidated is now kept where it is found: risks, unknowns and assumptions in
-the identifier register (read through `DecisionQueue.json`, §6.1), corrections in the errata
-register, rendered as `{APP}_Errata.md`. A `run-state.json` written before the retirement may
-still carry `phase6`; pre-flight ignores it, whatever its status.
-
-**`NOT_REQUESTED`.** `ak` treats phases 4 and 5 as requestable rather than assumed -
-`outputs.phases` in the manifest, defaulting to requested - because each of them degrades
-without DOCUMENT or INTERVIEW evidence that nothing upstream of them collects (backlog A19). A
-phase a project did not ask for carries `NOT_REQUESTED` in `run-state.json` from creation
-onwards, and pre-flight treats that as **satisfied**, not as a blocker: the project said it
-does not produce that document, and this pipeline reads neither phase 4's nor phase 5's
-content.
-
-The declaration is reversible, which matters for reading a `NOT_REQUESTED` gate: it means
-"not asked for as of now", not "ruled out". Setting the manifest key back to `true` promotes
-the gate on the next advance, so a screen planned today without phase 5 may sit beside one
-planned next week with it. Say which in the pre-flight announcement rather than leaving a
-reader to assume the run was uniform.
-
-`NOT_REQUESTED` means the operator declined the deliverable, and there is no status meaning
-"the evidence rules this phase out" - `ak` had one and removed it once it turned out no rule
-could produce it (its backlog A20). So a `NOT_REQUESTED` gate is always a choice somebody
-made, never a finding, and pre-flight should read it that way: ask whether the project wants
-the document, not whether the analysis could have written it.
-
-Separately: the **content** of `phase4-workflow-reconstruction.md` and
-`phase5-document-integration.md` is read by no script in this pipeline - only their *gate
-status* matters mechanically. Phase 4's workflows reach Stage 1 through
-`TraceabilityMatrix.csv`, which `screen_scope.py` reads.

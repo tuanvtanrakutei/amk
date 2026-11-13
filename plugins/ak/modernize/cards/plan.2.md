@@ -5,6 +5,41 @@
 > This card has 3 parts: `plan.md`, `plan.2.md`, `plan.3.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from TRACEBACK_GATES.md -->
+> Source: TRACEBACK_GATES.md § Severity Ladder
+
+## Severity Ladder
+
+| Severity | Behavior |
+|---|---|
+| **HIGH** | Block immediately. Print a proposal and wait for `examine` / `defer` / `cancel` |
+| **MEDIUM** | Continue. File a `Known_Issues.md` row with `status: open (MEDIUM)`. The Stage 5 reviewer confirms it |
+| **LOW** | Continue. File a row with `status: open (LOW)`. The reviewer resolves, defers, or marks will-not-fix |
+
+**An `evidenceItem` with `status: AMBIGUOUS` (see Anchor Format) sets a floor of MEDIUM** on
+whatever finding cites it, regardless of the table below. The phase analysis already flagged
+the conflict; re-deciding it as LOW discards that signal rather than acting on it.
+
+If the enriched tier's `coverage.json` is present for this project, a non-zero `skipped`,
+`failed`, or `unsupported` count for an object type this screen depends on is a **G1 finding
+with no judgement required** — classify by what the missing object would have been (a form,
+a report, a table) using the **G2 evidence** row of the table below.
+
+### Classification Examples
+
+Anchors for judgment. **When in doubt, classify one level higher** — a reviewer downgrading is cheaper than a reviewer never seeing the issue.
+
+| Gate | HIGH | MEDIUM | LOW |
+|---|---|---|---|
+| **G1** | No traceability row names the screen, so there is nothing to plan it from. The matrix cites an evidence item for the screen's main form or output that `Evidence.json` does not hold | The matrix cites a secondary item that `Evidence.json` does not hold | `Evidence.json` holds an item the screen's rows never cite, and the contract's evidence section does not need it |
+| **G2 evidence** | The screen's main form or report export was never opened. The primary legacy output sample was never compared. In a split design, the data file was never examined. For `accdb`, data macros on a written table were never inspected | A sub-form, helper module, or secondary output file was not opened. A sub-dialog screenshot was not compared. A QueryDef used by the form was not read | An optional variant of an output sample was not compared when the main one was. A shared utility module is referenced by other screens but not clearly tied to this one |
+| **G2** | A rule describing a calculation, total, lock, or destructive side effect has no mapping row. The frontend contract is missing entirely. The control inventory is absent | A rule describing a non-destructive side effect (refresh, redirect, focus) is unmapped. A recorded difference is not cited, by its decision id, in the gap matrix | An open business decision is unmapped because it is still open rather than forgotten. An out-of-slice nice-to-have is unmapped |
+| **G3 API** | A planned endpoint has no route registered. A planned write endpoint (create, update, delete) is entirely absent | An optional endpoint was deferred with no issue row naming the deferral. A serializer field for a non-critical column is missing | An endpoint appears in narrative prose but not in the contract table, so it is unclear whether it was ever in scope |
+| **G3 UI** | A control that accepts input or triggers an action has no component. A planned validation is absent on both client and server. The screen's primary action (search, register, print, export) has no handler | A read-only display control is missing. A planned empty or error state is not implemented. Keyboard behavior recorded as preserved is not implemented | A cosmetic control (decorative label, spacer) is missing. A tooltip or help text is absent |
+| **G4** | The parity result says NO PARITY. A rule's test failed. A canary survived: no test depends on a line that matters. The rule-test result is missing. A screen that produces output has no parity result | A rule is NOT RUN, CLAIMED or UNTESTED. A canary was inconclusive or had no baseline, or none was run. The fresh-input minimum was not met. A result file cannot be read | A difference a person accepted, or a waived rule: listed so the reviewer sees the reason |
+
+The agent classifies per finding. The Stage 5 reviewer may adjust with a recorded reason.
+
+<!-- from TRACEBACK_GATES.md -->
 > Source: TRACEBACK_GATES.md § Anchor Format
 
 ## Anchor Format
@@ -677,59 +712,3 @@ The answer decides the severity, and the two cases are far apart:
 | No baseline enforced | The handler has neither authentication nor authorization | Unauthenticated access to whatever it exposes |
 
 Record which case applies in the screen's contract, so a later reader does not have to infer it — and do not describe a gap as unauthenticated access when the deployed configuration authenticates.
-
-<!-- from BACKEND_CODING.md -->
-> Source: BACKEND_CODING.md § 12.3 Read Endpoints Are Not One Category
-
-### 12.3 Read Endpoints Are Not One Category
-
-Access applications have no per-query permission concept, so a port naturally guards the buttons — the writes — and leaves the reads open. The result looks like a deliberate convention and is usually not one. Classify every read endpoint into one of three tiers, because they carry different obligations.
-
-| Tier | What it is | Obligation |
-|---|---|---|
-| **A — Transaction read** | The screen's main list or inquiry endpoint, returning business records | **Must be protected**, with the owning screen's own view-level code. Leaving it open while the same screen's delete is guarded means the data can be read without credentials but not removed — an incoherent posture, not a policy |
-| **B — Reference lookup** | Dropdown, options, and code-list feeders; master data that exists to populate a control | **Policy decision.** Defensible to leave open, or to guard with a single generic read code. Minting a distinct code per dropdown produces a permission catalogue nobody maintains |
-| **C — Existence oracle** | Duplicate checks, availability probes, async job-status polls | **Should be protected** with the owning screen's code. A duplicate check answers a business question — whether a record exists for a given key — so it leaks the same facts as a read of that record |
-
-Tier A is the one teams miss, because a `GET` that returns a list looks like the same kind of thing as a `GET` that returns a dropdown. Judge by **what the response contains**, not by the HTTP method or the word "list" in the class name.
-
-### 12.4 Before The Permission Catalogue Exists
-
-A screen is often built before the authoritative catalogue has issued its code, and the project may have issued none at all. That is a project-level gap, not a screen's, and it does not block a screen.
-
-- The screen runs on the project's authentication baseline (§12.1), as every other screen does until codes exist. **Do not add a screen-specific permission class that refuses every caller** "until access is decided": the screen cannot be used, its tests must patch out the very check they should exercise, no browser test can reach its real route, and the class reads as a policy when it is a placeholder.
-- Record the gap **once**, as a `Known_Issues.md` row that every screen without a code points to, and make it a **release gate**: before the first production release, each screen gets its code from the catalogue, the decorator per HTTP method, and one test that a caller without the code is refused (§12.2, question 3). Tier A reads (§12.3) are why it is a gate and not a nice-to-have.
-- Keep the screens that await a code in **one named place** in each layer (a list beside the route-to-code map, a comment beside the view), so the release gate is a search, not an audit.
-
-<!-- from FRONTEND_CODING.md -->
-> Source: FRONTEND_CODING.md § 2. Routing
-
-## 2. Routing
-
-- All screens mount under `{{FE_ROUTE_BASE}}`.
-- The route path for a screen comes from the contract's frontend contract, not invented at coding time.
-- A screen reachable only from a parent screen is still a real route; deep-linking to it must work, because operators bookmark screens.
-
-<!-- from FRONTEND_CODING.md -->
-> Source: FRONTEND_CODING.md § 4. Data Fetching
-
-## 4. Data Fetching
-
-Use `{{FE_QUERY_LIB}}` for all server data.
-
-- **Query keys** are stable arrays that include every parameter affecting the result: `['orderInquiry', { storeCode, dateFrom, dateTo, cursor }]`. A key missing a filter causes stale data to be served after the user changes that filter — a defect that looks like a backend bug.
-- **Never hand-roll caching** with a store or a `useEffect`. Cache invalidation belongs to the query library.
-- **Mutations invalidate explicitly.** After a create, update, or delete, invalidate the affected query keys. If the legacy screen refreshed its grid after saving, the modern screen must too — that refresh is observable behavior, not an implementation detail.
-- **Cursor pagination** (see `{{BACKEND_RULES_DOC}}`) has no total count and no page numbers. The UI therefore offers next and previous, or infinite scroll — never a numbered pager. If the legacy screen showed a record count, that requirement belongs in the contract as a gap to resolve, not as a client-side count of the current page.
-
-<!-- from FRONTEND_CODING.md -->
-> Source: FRONTEND_CODING.md § 6. Forms And Validation
-
-## 6. Forms And Validation
-
-Use `{{FE_FORM_LIB}}`.
-
-- The validation schema mirrors the backend's validation rules and the legacy field rules recorded in the contract.
-- **Client validation never replaces server validation.** It exists to give fast feedback. The server remains authoritative, and the client must render server-side field errors returned by the API.
-- Required-field marking, input masks, and maximum lengths come from the legacy field properties captured during evidence extraction — not from a developer's assumption about what looks reasonable.
-- Numeric fields that represent money or quantity use a decimal-safe representation end to end. Do not let a value pass through a JavaScript number where precision matters; keep it as a string in the payload if the backend expects a string.

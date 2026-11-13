@@ -292,3 +292,10 @@ def test_a_real_failure_beside_a_proposal_is_still_high(tmp_path):
               "cases": [{"id": "P01", "state": "differs"}, {"id": "P02", "state": "differs-proposed", "proposedDifference": "D-xx-7"}]}
     _, findings, _ = gate(tmp_path, parity=parity, rules=GOOD_RULES, canaries=[GOOD_CANARY])
     assert "HIGH" in severities(findings) and "MEDIUM" in severities(findings)
+
+
+def test_a_run_given_no_result_file_stops_and_says_which_files_it_reads(tmp_path):
+    """A gate-runner passed the arguments the other gates take; G4 read nothing and reported HIGH."""
+    code, findings, err = gate(tmp_path)
+    assert code == 2 and findings == []
+    assert "--rule-tests" in err and "--canary" in err and "evidence" in err

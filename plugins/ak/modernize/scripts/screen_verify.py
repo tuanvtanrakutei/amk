@@ -184,6 +184,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.canaries_skipped is not None and args.canary:
         print("error: --canaries-skipped with canary results: either canaries ran or they did not", file=sys.stderr)
         return 2
+    if args.parity is None and args.rule_tests is None and not args.canary:
+        # A run given the arguments the other gates take (`--docs`, `--ak`) reads nothing, and "every
+        # result is missing" then looks like a verdict on the screen. It is a verdict on the command.
+        print("error: no result file was given, so there is nothing to verify. G4 reads the files Stage 4 "
+              "wrote into the screen's evidence folder: --rule-tests <evidence>/rule-tests.json "
+              "--canary <evidence>/canary-1.json [...] [--parity <evidence>/parity.json --output-screen]",
+              file=sys.stderr)
+        return 2
     report = build(args)
     sys.stdout.write(json.dumps(report, ensure_ascii=False, indent=1) + "\n" if args.json else render(report))
     return 1 if any(RANK[f["severity"]] <= RANK[args.fail_on] for f in report["findings"]) else 0
