@@ -86,6 +86,8 @@ def project(tmp_path, monkeypatch):
         calls.append(list(cmd))
         if cmd[:3] == ["git", "rev-parse", "--path-format=absolute"]:
             return subprocess.CompletedProcess(cmd, 0, str(main / ".git") + "\n", "")
+        if cmd[:3] == ["docker", "volume", "rm"]:
+            return subprocess.CompletedProcess(cmd, 0, "", "")
         return subprocess.CompletedProcess(cmd, 1, "", "")
 
     monkeypatch.setattr(dev_stack, "run", fake_run)
@@ -334,6 +336,8 @@ def project_be(tmp_path, monkeypatch):
                 return done(code, "", err)
         if cmd[:3] == ["git", "rev-parse", "--path-format=absolute"]:
             return done(0, str(main / ".git") + "\n")
+        if cmd[:3] == ["docker", "volume", "rm"]:
+            return done()
         if cmd[:3] == ["git", "-C", str(main)] and "ls-files" in cmd:
             return done(0, IGNORED)
         if cmd[:3] == ["git", "-C", str(main)] and "worktree" in cmd and "add" in cmd and state["lenient"]:
@@ -752,3 +756,166 @@ def test_down_without_a_local_database_has_no_copy_to_drop(project, capsys):
 def test_dry_run_masks_secret_values():
     shown = dev_stack._show(["docker", "run", "-e", "DB_PASSWORD=x", "-e", "A=b", "-e", "API_TOKEN=t", "img", "DB_PASSWORD=y"])
     assert shown == "docker run -e DB_PASSWORD=*** -e A=b -e API_TOKEN=*** img DB_PASSWORD=y"
+
+
+# --- named volumes (found on the first run against a real stack) -----------------------------------------
+
+def compose_vol(main: Path) -> dict:
+    """`compose_be` plus named volumes: the backend's `export_files` (no explicit name), and for the frontend
+    and the runner a shared `cache` (no name), `dataset` (explicit name) and `ext` (external)."""
+    data = compose_be(main)
+
+    def named(key: str, target: str) -> dict:
+        return {"type": "volume", "source": key, "target": target}
+    data["services"]["web_backend"]["volumes"].append(named("export_files", "/home/app/web/exports"))
+    data["services"]["web_frontend"]["volumes"] += [named("cache", "/cache"), named("dataset", "/data"),
+                                                    named("ext", "/ext")]
+    data["services"]["web_e2e"]["volumes"].append(named("cache", "/cache"))
+    data["volumes"] = {"export_files": {}, "cache": {}, "dataset": {"name": "team-dataset"},
+                       "ext": {"name": "ext-vol", "external": True}}
+    return data
+
+
+OWN = "shop-wtbe-f-12_export_files"
+
+
+def with_volumes(monkeypatch, main: Path, data: dict | None = None) -> None:
+    monkeypatch.setattr(dev_stack, "compose_config", lambda repo, files, profiles=None: data or compose_vol(main))
+
+
+def test_a_volume_is_named_as_compose_names_it_never_by_its_key():
+    data = {"name": "shop", "volumes": {"plain": {}, "none": None, "named": {"name": "team-data"},
+                                        "ext": {"external": True}, "ext_named": {"name": "x", "external": True}}}
+
+    assert dev_stack.volume_name(data, "plain") == "shop_plain"
+    assert dev_stack.volume_name(data, "none") == "shop_none"
+    assert dev_stack.volume_name(data, "named") == "team-data"
+    assert dev_stack.volume_name(data, "ext") == "ext"
+    assert dev_stack.volume_name(data, "ext_named") == "x"
+
+
+def test_a_volume_key_the_config_does_not_declare_stops_with_the_key_and_what_to_check():
+    for data in ({"name": "shop", "volumes": {}}, {"name": "shop"}):
+        with pytest.raises(dev_stack.WorktreeError) as exc:
+            dev_stack.volume_name(data, "orphan", "web_backend")
+        text = str(exc.value)
+        assert "'orphan'" in text and "web_backend" in text and "top-level `volumes`" in text
+        assert "docker compose config" in text
+
+
+def test_the_frontend_shares_other_named_volumes_by_resolved_name_and_owns_node_modules(tmp_path):
+    main = tmp_path / "repo"
+    (main / "frontend").mkdir(parents=True)
+    (main / "frontend" / "package.json").write_text("{}", encoding="utf-8")
+
+    run = dev_stack.frontend_commands(compose_vol(main), "web_frontend", main, main / "wt", "f-12", 3105, "pnpm")[0]
+
+    assert "shop_cache:/cache" in run and "team-dataset:/data" in run and "ext-vol:/ext" in run
+    assert not any(a in run for a in ("cache:/cache", "dataset:/data", "ext:/ext"))  # no bare key
+    assert "shop-wt-f-12-node_modules:/app/node_modules" in run
+
+
+def test_a_frontend_volume_the_config_cannot_name_stops_before_docker_makes_one(tmp_path):
+    main = tmp_path / "repo"
+    (main / "frontend").mkdir(parents=True)
+    (main / "frontend" / "package.json").write_text("{}", encoding="utf-8")
+    data = compose_vol(main)
+    del data["volumes"]["cache"]
+
+    with pytest.raises(dev_stack.WorktreeError, match="'cache'"):
+        dev_stack.frontend_commands(data, "web_frontend", main, main / "wt", "f-12", 3105, "pnpm")
+
+
+def test_the_e2e_runner_shares_a_named_volume_by_resolved_name(tmp_path):
+    main = tmp_path / "repo"
+    (main / "frontend").mkdir(parents=True)
+    (main / "frontend" / "package.json").write_text("{}", encoding="utf-8")
+    e2e = dev_stack.parse_compose_command("docker compose --profile e2e run --rm web_e2e npx playwright test")
+
+    cmd = dev_stack.e2e_commands(compose_vol(main), "web_frontend", e2e, main, main / "wt", "f-12", [])
+
+    assert "shop_cache:/cache" in cmd and "cache:/cache" not in cmd
+    broken = compose_vol(main)
+    del broken["volumes"]["cache"]
+    with pytest.raises(dev_stack.WorktreeError, match="'cache'"):
+        dev_stack.e2e_commands(broken, "web_frontend", e2e, main, main / "wt", "f-12", [])
+
+
+def test_the_worktree_backend_mounts_its_own_volume_never_the_main_stacks(tmp_path):
+    main, tree = tmp_path / "repo", tmp_path / "repo" / ".claude" / "worktrees" / "f-12"
+    data = compose_vol(main)
+
+    create = dev_stack.backend_commands(data, "web_backend", main, tree, "f-12", 3102, {"DB_NAME": "x"}, 3103)[0]
+
+    assert f"{OWN}:/home/app/web/exports" in create
+    assert not any(a.split(":")[0] in ("export_files", "shop_export_files") for a in create if ":/" in a)
+    assert dev_stack.backend_volumes(data, "web_backend", "f-12") == [("export_files", OWN)]
+
+
+def test_backend_volumes_of_two_worktrees_cannot_share_a_name():
+    # slug `a` with key `b-c`, and slug `a-b` with key `c`: a dash between them would name both the same.
+    cfg = {"name": "shop"}
+    assert dev_stack.backend_volume_name(cfg, "a", "b-c") != dev_stack.backend_volume_name(cfg, "a-b", "c")
+
+
+def test_up_backend_dry_run_creates_the_backends_own_volume_before_the_container_and_says_it_is_empty(
+        project_be, monkeypatch, capsys):
+    main, _, _ = project_be
+    with_volumes(monkeypatch, main)
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--dry-run", "--backend"]) == 0
+    out = capsys.readouterr().out
+    run_lines = would_run(out)
+
+    create_volume = f"docker volume create --label ak.worktree=f-12 {OWN}"
+    assert create_volume in run_lines
+    create = next(i for i, line in enumerate(run_lines) if line.startswith("docker create --name shop-wtbe-f-12"))
+    assert run_lines.index(create_volume) < create
+    assert f"-v {OWN}:/home/app/web/exports" in run_lines[create]
+    assert (f"volume    {OWN} starts empty: web_backend's export_files is the worktree's own; "
+            "the main stack's shop_export_files is not copied or touched") in out
+    assert out.count("starts empty") == 1  # one line per volume of the backend
+    assert not any(" shop_export_files" in line or " export_files:" in line for line in run_lines)
+    frontend = next(line for line in run_lines if line.startswith("docker run -d --name shop-wt-f-12"))
+    assert "-v shop_cache:/cache" in frontend and "-v team-dataset:/data" in frontend and "-v ext-vol:/ext" in frontend
+
+
+def test_up_stops_on_a_volume_key_the_config_does_not_declare(project_be, monkeypatch, capsys):
+    main, _, _ = project_be
+    for key, extra in (("export_files", ["--backend"]), ("cache", [])):  # the backend's, then the frontend's
+        data = compose_vol(main)
+        del data["volumes"][key]
+        with_volumes(monkeypatch, main, data)
+
+        assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--dry-run"] + extra) == 2
+
+        out = capsys.readouterr().out
+        assert f"cannot run: volume '{key}'" in out and not would_run(out)
+
+
+def test_down_dry_run_removes_exactly_the_worktrees_volumes(project_be, monkeypatch, capsys):
+    main, _, _ = project_be
+    with_volumes(monkeypatch, main)
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--dry-run", "--keep-worktree"]) == 0
+    out = capsys.readouterr().out
+
+    removed = [line for line in would_run(out) if line.startswith("docker volume rm")]
+    assert removed == ["docker volume rm shop-wt-f-12-node_modules", f"docker volume rm {OWN}"]
+    assert "removed   shop-wt-f-12-node_modules" in out and f"removed   {OWN}" in out
+    assert "shop_export_files" not in out and "team-dataset" not in out and "shop_cache" not in out
+
+
+def test_down_removes_the_backends_volume_and_reports_one_that_is_gone_or_stuck(project_be, monkeypatch, capsys):
+    main, calls, state = project_be
+    with_volumes(monkeypatch, main)
+    state["lenient"] = True
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--keep-worktree"]) == 0
+    assert f"removed   {OWN}" in capsys.readouterr().out
+    assert [c[3] for c in calls if c[:3] == ["docker", "volume", "rm"]] == ["shop-wt-f-12-node_modules", OWN]
+
+    state["fail"] = {f"volume rm {OWN}": (1, "Error response from daemon: get x: no such volume")}
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--keep-worktree"]) == 0
+    assert f"absent    {OWN}" in capsys.readouterr().out
+
+    state["fail"] = {f"volume rm {OWN}": (1, "Error response from daemon: remove x: volume is in use")}
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--keep-worktree"]) == 1
+    assert f"left      {OWN}: Error response from daemon: remove x: volume is in use" in capsys.readouterr().out

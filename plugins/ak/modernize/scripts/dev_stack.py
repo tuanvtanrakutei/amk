@@ -18,7 +18,8 @@ This script does the assembling, the same way on every project:
           the schema operations HEAD makes against its merge base with REF, for a project
           whose migrations are not in git (exit 0 none, 3 printed, 2 could not run)
   status  the same checks against a running stack
-          and the state of every service: one `up` did not create, or left on an earlier configuration, fails
+          and the state of every service: one with no container, or stopped with an error, fails; one
+          created from an earlier configuration or image only warns (it works; `up` would replace it)
   refresh restart the frontend, then the same checks: a frontend whose code is bind-mounted
           from a Windows host can go on serving the code it first compiled after files change
   down    stop the stack; the database volume is kept
@@ -34,13 +35,14 @@ no rows, and its new dev server was cold, so the first `page.goto` timed out.
           files `WORKTREE_COPY_FILES` lists, start a frontend container of its own on a free
           port of `WORKTREE_PORTS` (node_modules in a Docker volume, a shared pnpm store),
           wait for it and warm it with the same import-graph walk; with --backend, first a
-          backend container of its own (the worktree's code mounted, a copy of the local
+          backend container of its own (its named volumes are its own, empty at the start; the
+          worktree's code mounted, a copy of the local
           database `<db>_wt_<slug>` unless --db shared, the ignored migration files copied from
           the main checkout and MIGRATIONS_POLICY's steps run), the frontend pointed at it
   worktree exec <slug> [--backend] -- <command>   run a command in the frontend (or backend) container
   worktree e2e <slug> [runner args]      run `FE_E2E_TEST_CMD` against that container
   worktree down <slug> [--keep-worktree] [--force]
-          remove the containers, the node_modules volume and the database copy (unless
+          remove the containers, the worktree's volumes (node_modules, the backend's own) and the database copy (unless
           --keep-database), then the worktree; a worktree with uncommitted changes is kept unless --force
 
 The frontend container repeats the compose frontend service (`FRONTEND_SERVICE` of
@@ -217,46 +219,54 @@ def _inside(address: str, subnets: list[str]) -> bool | None:
         return None
 
 
-def address_problems(config: dict, subnets_of) -> tuple[list[str], list[str]]:
+def address_problems(config: dict, subnets_of, running=None) -> tuple[list[str], list[str]]:
     """(problems, notes) for the fixed addresses. `subnets_of(docker_name)` is `network_subnets`
-    bound to a folder. A problem stops `up` before anything is created; a note is printed only.
-    No subnet is ever guessed."""
+    bound to a folder. A problem is what `up` would stop on, before anything is created; a note is
+    printed only. No subnet is ever guessed. `running(item)` (plan and status, which do not stop)
+    returns a sentence about the service's container when it already runs on that network, which
+    is added to the problem."""
     problems, notes = [], []
     for item in static_addresses(config):
-        s, a, n = item["service"], item["address"], item["docker_name"]
-        declared = (config.get("networks") or {}).get(item["network"]) or {}
-        if declared.get("external"):
-            subnets = subnets_of(n)
-            if subnets is None:
-                problems.append(
-                    f"service {s} has the fixed address {a} on the external network {n}, which does not exist. "
+        problem = _address_problem(config, item, subnets_of, notes)
+        if problem and running is not None and (extra := running(item)):
+            problem += f" {extra}"
+        if problem:
+            problems.append(problem)
+    return problems, notes
+
+
+def _address_problem(config: dict, item: dict, subnets_of, notes: list[str]) -> str | None:
+    s, a, n = item["service"], item["address"], item["docker_name"]
+    declared = (config.get("networks") or {}).get(item["network"]) or {}
+    if declared.get("external"):
+        subnets = subnets_of(n)
+        if subnets is None:
+            return (f"service {s} has the fixed address {a} on the external network {n}, which does not exist. "
                     "dev_stack.py would create it without a subnet, and docker then refuses the address "
                     f'("{SUBNET_REFUSAL}"). Create it with the subnet your project\'s setup gives '
                     f"(docker network create --subnet <a subnet holding {a}> {n}), then run up again.")
-                continue
-        else:
-            subnets = declared_subnets(config, item["network"])
-            if not subnets:
-                notes.append(
-                    f"service {s} has the fixed address {a} on the network {n}, which compose creates with a "
-                    f'subnet docker picks; if up fails with "{SUBNET_REFUSAL}", give that network an ipam '
-                    f"subnet holding {a}.")
-                continue
-        listed = ", ".join(subnets) or "none"
-        inside = _inside(a, subnets)
-        if inside is None:
-            problems.append(f"service {s} has the fixed address {a} on the network {n}, and the address "
-                            f"or a subnet ({listed}) does not parse.")
-        elif inside is False and declared.get("external"):
-            problems.append(
-                f"service {s} has the fixed address {a} on the network {n}, whose subnets are {listed}; "
+    else:
+        subnets = declared_subnets(config, item["network"])
+        if not subnets:
+            notes.append(
+                f"service {s} has the fixed address {a} on the network {n}, which compose creates with a "
+                f'subnet docker picks; if up fails with "{SUBNET_REFUSAL}", give that network an ipam '
+                f"subnet holding {a}.")
+            return None
+    listed = ", ".join(subnets) or "none"
+    inside = _inside(a, subnets)
+    if inside is None:
+        return (f"service {s} has the fixed address {a} on the network {n}, and the address "
+                f"or a subnet ({listed}) does not parse.")
+    if inside is False and declared.get("external"):
+        return (f"service {s} has the fixed address {a} on the network {n}, whose subnets are {listed}; "
                 f'docker refuses an address outside them ("{SUBNET_REFUSAL}"). Recreate {n} with a subnet '
                 f"that holds {a} (stop the containers on it first), or change the address in the compose "
                 "file, then run up again.")
-        elif inside is False:
-            problems.append(f"service {s} has the fixed address {a} on the network {n}, whose declared "
-                            f"subnets are {listed}; change the address or the subnet in the compose file.")
-    return problems, notes
+    if inside is False:
+        return (f"service {s} has the fixed address {a} on the network {n}, whose declared "
+                f"subnets are {listed}; change the address or the subnet in the compose file.")
+    return None
 
 
 def read_env(path: Path) -> dict[str, str]:
@@ -348,8 +358,34 @@ def service_states(ps_json: str) -> dict[str, dict]:
         code = row.get("ExitCode")
         out[str(row["Service"])] = {"state": str(row.get("State") or "unknown"),
                                     "exit": code if isinstance(code, int) else None,
-                                    "hash": found.group(1) if found else None}
+                                    "hash": found.group(1) if found else None,
+                                    "id": str(row.get("ID") or "") or None}
     return out
+
+
+def container_address(container: str, docker_name: str, cwd: Path) -> str | None:
+    """The address a container actually has on a network, from `docker inspect`; None when unknown."""
+    proc = run(["docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", container], cwd)
+    try:
+        nets = json.loads(proc.stdout.strip() or "null") if proc.returncode == 0 else None
+    except ValueError:
+        return None
+    found = (nets or {}).get(docker_name) if isinstance(nets, dict) else None
+    return str(found["IPAddress"]) if isinstance(found, dict) and found.get("IPAddress") else None
+
+
+def running_on_network(states: dict[str, dict], cwd: Path):
+    """The `running` argument of `address_problems`: says that a service's container is already up on
+    the network the fixed address names, with its real address when `docker inspect` gives it."""
+    def note(item: dict) -> str | None:
+        seen = states.get(item["service"])
+        if not seen or seen["state"] != "running":
+            return None
+        actual = container_address(seen["id"], item["docker_name"], cwd) if seen.get("id") else None
+        if actual:
+            return f"The container of {item['service']} is running on {item['docker_name']} at {actual}."
+        return f"The container of {item['service']} is running."
+    return note
 
 
 def expected_hashes(text: str) -> dict[str, str]:
@@ -362,22 +398,26 @@ def expected_hashes(text: str) -> dict[str, str]:
     return out
 
 
-def stack_problems(expected: list[str], states: dict[str, dict], hashes: dict[str, str]) -> list[str]:
-    """What `up` left undone, per service the stack should run."""
-    problems = []
+def stack_problems(expected: list[str], states: dict[str, dict],
+                   hashes: dict[str, str]) -> tuple[list[str], list[str]]:
+    """(problems, warnings) per service the stack should run. A service with no container, or one that
+    stopped with an error, is a problem: `status` once said healthy after `up` had failed. A running
+    container whose configuration differs from the compose file now (the image was rebuilt, or the file
+    edited, after it started) works, so it is only a warning."""
+    problems, warnings = [], []
     for name in expected:
         seen = states.get(name)
         if seen is None:
-            problems.append(f"service {name} has no container: up did not create it; run up and read its error")
+            problems.append(f"service {name} has no container; `up` creates it")
         elif seen["state"] == "exited" and seen["exit"] == 0:
             continue  # a one-off service, such as a migration job
         elif seen["state"] != "running":
             code = f" (exit {seen['exit']})" if seen["exit"] not in (None, 0) else ""
             problems.append(f"service {name} is {seen['state']}{code}; run up and read its error")
         elif seen["hash"] and hashes.get(name) and seen["hash"] != hashes[name]:
-            problems.append(f"service {name} runs a container of an earlier configuration: "
-                            "up did not replace it; run up and read its error")
-    return problems
+            warnings.append(f"service {name} runs a container created from an earlier configuration or image; "
+                            "up would replace it")
+    return problems, warnings
 
 
 def _ping_result(proc: subprocess.CompletedProcess) -> tuple[bool, str]:
@@ -398,11 +438,22 @@ def container_database_check(container: str, cwd: Path) -> tuple[bool, str]:
                             cwd, timeout=120))
 
 
+REQUEST_TIMEOUT = 15  # seconds one request may take; the overall wait is a separate, longer deadline
+STATUS_WAIT = 30  # seconds `status` waits for a service that does not answer (`up` waits for a build)
+
+
+def _request_timeout(deadline: float) -> float:
+    """One request waits at most REQUEST_TIMEOUT, and not past the overall deadline."""
+    return max(1.0, min(REQUEST_TIMEOUT, deadline - time.time()))
+
+
 def wait_http(url: str, seconds: int) -> tuple[bool, str]:
+    """Ask until the URL answers below 500, for at most `seconds`; each request has its own short timeout,
+    so one that never answers does not hold the whole wait."""
     deadline, last = time.time() + seconds, ""
     while time.time() < deadline:
         try:
-            with urllib.request.urlopen(url, timeout=5) as resp:
+            with urllib.request.urlopen(url, timeout=_request_timeout(deadline)) as resp:
                 if resp.status < 500:
                     return True, f"HTTP {resp.status}"
                 last = f"HTTP {resp.status}"
@@ -464,21 +515,25 @@ def warm_page(url: str, seconds: int) -> tuple[bool, str]:
 
     A dev server compiles a module when it is first asked for it, and a browser asks for the
     imports of a module only after it has read the module, so one request per file is a walk of
-    the import graph. The walk stops at WARM_LIMIT files; 5xx is a compile error.
+    the import graph. The walk stops at WARM_LIMIT files; 5xx is a compile error. `seconds` is the
+    deadline of the whole walk; each request has its own short timeout (a slow module is skipped).
     """
+    deadline = time.time() + seconds
     try:
-        with urllib.request.urlopen(url, timeout=seconds) as resp:
+        with urllib.request.urlopen(url, timeout=_request_timeout(deadline)) as resp:
             page_url, html = resp.geturl(), resp.read().decode("utf-8", errors="replace")
     except (urllib.error.URLError, OSError) as exc:
         return False, type(exc).__name__
     queue, seen = asset_urls(html, page_url), set()
     while queue and len(seen) < WARM_LIMIT:
+        if time.time() >= deadline:
+            return False, f"not finished after {seconds} s ({len(seen)} files requested)"
         asset = queue.pop(0)
         if asset in seen:
             continue
         seen.add(asset)
         try:
-            with urllib.request.urlopen(asset, timeout=seconds) as resp:
+            with urllib.request.urlopen(asset, timeout=_request_timeout(deadline)) as resp:
                 body = resp.read().decode("utf-8", errors="replace") if "javascript" in (resp.headers.get("Content-Type") or "") else ""
         except urllib.error.HTTPError as exc:
             if exc.code >= 500:
@@ -615,12 +670,57 @@ def main_checkout(repo: Path) -> Path:
     return common.parent
 
 
+def _project(config: dict) -> str:
+    return re.sub(r"[^a-z0-9_.-]+", "-", str(config.get("name") or "stack").lower()).strip("-") or "stack"
+
+
 def names_for(config: dict, slug: str) -> dict[str, str]:
-    project = re.sub(r"[^a-z0-9_.-]+", "-", str(config.get("name") or "stack").lower()).strip("-") or "stack"
+    project = _project(config)
     # `wtbe`, not `wt-<slug>-backend`: that is the frontend of a slug ending in `-backend`. A dash,
     # not an underscore: Django refuses a Host header with an underscore.
     return {"container": f"{project}-wt-{slug}", "backend": f"{project}-wtbe-{slug}",
             "node_modules": f"{project}-wt-{slug}-node_modules", "store": f"{project}-pnpm-store"}
+
+
+def volume_name(config: dict, key: str, service: str | None = None) -> str:
+    """The Docker name of a named volume of the compose file, from its top-level `volumes`: its `name`,
+    else the key itself when it is `external`, else `<project>_<key>` (compose prefixes the project).
+    The bare key is never used for a volume compose prefixes: docker would silently create an empty
+    volume of that name. A key the config does not declare stops the run."""
+    declared = config.get("volumes")
+    if not isinstance(declared, dict) or key not in declared:
+        where = f" (used by service {service})" if service else ""
+        raise WorktreeError(
+            f"volume {key!r}{where} is not in the top-level `volumes` of the compose config, so its Docker name "
+            "is unknown, and docker would create an empty volume of that name. Check that the compose file "
+            "declares it and that `docker compose config --format json` lists it under `volumes`.")
+    entry = declared[key] if isinstance(declared[key], dict) else {}
+    if entry.get("name"):
+        return str(entry["name"])
+    if entry.get("external"):
+        return key
+    return f"{config.get('name') or 'stack'}_{key}"
+
+
+def backend_volume_name(config: dict, slug: str, key: str) -> str:
+    """The worktree backend's own copy of a named volume. `_` before the key, not `-`: a slug has no
+    underscore, so slug `a` with key `b-c` and slug `a-b` with key `c` cannot name the same volume
+    (`down` of one would remove the other's data)."""
+    return f"{_project(config)}-wtbe-{slug}_{key}"
+
+
+def named_volume_keys(service: dict) -> list[str]:
+    """The compose keys of the named volumes a service mounts, once each, in order."""
+    keys: list[str] = []
+    for vol in service.get("volumes") or []:
+        if isinstance(vol, dict) and vol.get("type") == "volume" and vol.get("source") and vol["source"] not in keys:
+            keys.append(str(vol["source"]))
+    return keys
+
+
+def backend_volumes(config: dict, backend: str, slug: str) -> list[tuple[str, str]]:
+    """[(compose key, the worktree's own volume)] for the backend service's named volumes."""
+    return [(k, backend_volume_name(config, slug, k)) for k in named_volume_keys(config["services"][backend])]
 
 
 def service_image(config: dict, service: str) -> str:
@@ -651,11 +751,12 @@ def _under(path: str, root: Path) -> Path | None:
         return None
 
 
-def mount_args(service: dict, main: Path, tree: Path, node_modules: str,
+def mount_args(config: dict, service: dict, main: Path, tree: Path, node_modules: str,
                package_host: Path | None = None) -> tuple[list[str], Path | None]:
     """`-v` arguments for a service: every bind under the main checkout pointed at the worktree, and
     node_modules in the worktree's own volume (a host node_modules under a long Windows path is what
-    stopped a worktree's removal; a volume has none).
+    stopped a worktree's removal; a volume has none). Any other named volume is shared with the main
+    stack, by its resolved Docker name (`volume_name`), never by its compose key.
 
     For the frontend (`package_host` None) the node_modules folder is the one its compose file
     mounts, else the one beside the package.json of a bind, else the one in its working_dir. The
@@ -679,7 +780,7 @@ def mount_args(service: dict, main: Path, tree: Path, node_modules: str,
             binds.append((host, target.rstrip("/") or "/", Path(str(source))))
             args += ["-v", f"{host}:{target}"]
         elif kind == "volume" and source:
-            args += ["-v", f"{source}:{target}"]
+            args += ["-v", f"{volume_name(config, str(source))}:{target}"]
         elif target:
             args += ["-v", target]
     if frontend:
@@ -732,7 +833,7 @@ def frontend_commands(config: dict, frontend: str, main: Path, tree: Path, slug:
     if target is None:
         raise WorktreeError(f"service {frontend} publishes no port; the worktree's container has nothing to map")
     nets = service_networks(config, frontend)
-    mounts, _ = mount_args(svc, main, tree, names["node_modules"])
+    mounts, _ = mount_args(config, svc, main, tree, names["node_modules"])
     cmd = ["docker", "run", "-d", "--name", names["container"], "--label", f"ak.worktree={slug}"]
     cmd += [a for k, v in (labels or {}).items() for a in ("--label", f"{k}={v}")]
     cmd += ["--network", nets[0], "-p", f"{port}:{target}"] + mounts
@@ -820,9 +921,10 @@ def shown_env(name: str, value: str) -> str:
     return f"{name}={'***' if SECRET_NAME_RE.search(name) else value}"
 
 
-def backend_mount_args(service: dict, main: Path, tree: Path) -> tuple[list[str], bool]:
+def backend_mount_args(config: dict, service: dict, main: Path, tree: Path, slug: str) -> tuple[list[str], bool]:
     """`-v` arguments for the backend: binds under the main checkout pointed at the worktree, others
-    as they are, named volumes shared. The flag says whether any bind is the checkout's code."""
+    as they are, and every named volume as the worktree's own (`backend_volume_name`): the backend
+    must never write into the main stack's data. The flag says whether any bind is the checkout's code."""
     args, ours = [], False
     for vol in service.get("volumes") or []:
         if not isinstance(vol, dict):
@@ -833,7 +935,7 @@ def backend_mount_args(service: dict, main: Path, tree: Path) -> tuple[list[str]
             ours |= rel is not None
             args += ["-v", f"{tree / rel if rel is not None else Path(str(source))}:{target}"]
         elif kind == "volume" and source:
-            args += ["-v", f"{source}:{target}"]
+            args += ["-v", f"{backend_volume_name(config, slug, str(source))}:{target}"]
         elif target:
             args += ["-v", target]
     return args, ours
@@ -850,7 +952,7 @@ def backend_commands(config: dict, backend: str, main: Path, tree: Path, slug: s
     if target is None:
         raise WorktreeError(f"service {backend} publishes no port; the worktree's backend has nothing to map")
     nets = service_networks(config, backend)
-    mounts, _ = backend_mount_args(svc, main, tree)
+    mounts, _ = backend_mount_args(config, svc, main, tree, slug)
     cmd = ["docker", "create", "--name", names["backend"], "--label", f"ak.worktree={slug}",
            "--label", "ak.worktree.role=backend", "--label", f"{FRONTEND_PORT_LABEL}={frontend_port}",
            "--network", nets[0], "-p", f"{port}:{target}"] + mounts + env_args(environment)
@@ -993,8 +1095,10 @@ def e2e_commands(config: dict, frontend: str, e2e: dict, main: Path, tree: Path,
     fsvc = config["services"][frontend]
     hosts = {frontend} | ({str(fsvc["container_name"])} if fsvc.get("container_name") else set())
     pattern = re.compile(r"(?<=//)(" + "|".join(re.escape(h) for h in sorted(hosts)) + r")(?=[:/]|$)")
-    _, package_host = mount_args(fsvc, main, tree, names["node_modules"])
-    mounts, _ = mount_args(svc, main, tree, names["node_modules"], package_host=package_host or tree)
+    # The runner is a one-off `docker run --rm`: it shares the main stack's named volumes (resolved
+    # names) and owns none.
+    _, package_host = mount_args(config, fsvc, main, tree, names["node_modules"])
+    mounts, _ = mount_args(config, svc, main, tree, names["node_modules"], package_host=package_host or tree)
     cmd = ["docker", "run", "--rm", "--network", service_networks(config, frontend)[0]] + mounts
     to_backend = (url_rewriter(backend["hosts"], backend["container"], backend["published"], backend["port"])
                   if backend else (lambda v: v))
@@ -1113,7 +1217,9 @@ def backend_plan(args: argparse.Namespace, ctx: dict, config: dict, frontend: st
     main, values = ctx["main"], ctx["values"]
     backend = backend_service(ctx, config)
     bsvc, fsvc = config["services"][backend], config["services"][frontend]
-    if not backend_mount_args(bsvc, main, tree)[1]:
+    volumes = [(key, own, volume_name(config, key, backend))  # the main name: stops here when unresolved
+               for key, own in backend_volumes(config, backend, slug)]
+    if not backend_mount_args(config, bsvc, main, tree, slug)[1]:
         raise WorktreeError(f"service {backend} mounts no folder of the checkout, so a container of its image would "
                             "run the main branch's code, not the worktree's; --backend needs a service that "
                             "bind-mounts its code (as a development compose file does)")
@@ -1165,7 +1271,7 @@ def backend_plan(args: argparse.Namespace, ctx: dict, config: dict, frontend: st
         raise WorktreeError(f"image {image} is not built; run dev_stack.py up in the main checkout first")
     health = (args.health_path or values.get("HEALTH_PATH") or "health/").lstrip("/")
     return {"service": backend, "rel": rel, "policy": policy, "db": db, "fe_rows": fe_rows,
-            "be_rows": be_rows, "health": health, "image": image}
+            "be_rows": be_rows, "health": health, "image": image, "volumes": volumes}
 
 
 def worktree_up(args: argparse.Namespace, ctx: dict) -> int:
@@ -1177,6 +1283,8 @@ def worktree_up(args: argparse.Namespace, ctx: dict) -> int:
     steps = Steps(main, args.dry_run)
     config, frontend = worktree_config(ctx)
     names = names_for(config, slug)
+    # A volume the config cannot name stops the run before anything is created.
+    mount_args(config, config["services"][frontend], main, tree, names["node_modules"])
     print(f"worktree  {tree}")
     print(f"branch    {args.branch}" + (f" (new, from {args.from_ref})" if args.from_ref else ""))
     plan = backend_plan(args, ctx, config, frontend, slug, tree) if args.backend else None
@@ -1322,6 +1430,13 @@ def worktree_up_backend(args: argparse.Namespace, ctx: dict, config: dict, front
     if wired:
         print(f"running   {names['backend']} on port {be_port}")
     else:
+        for key, own, main_name in plan["volumes"]:
+            if not dry and run(["docker", "volume", "inspect", own], main).returncode == 0:
+                print(f"present   volume {own} (reused with its data; worktree down removes it)")
+                continue
+            steps.act(["docker", "volume", "create", "--label", f"ak.worktree={slug}", own])
+            print(f"volume    {own} starts empty: {backend}'s {key} is the worktree's own; "
+                  f"the main stack's {main_name} is not copied or touched")
         for cmd in backend_commands(config, backend, main, tree, slug, be_port, env, fe_port):
             steps.act(cmd)
         print(f"started   {names['backend']} on port {be_port}")
@@ -1469,6 +1584,20 @@ def drop_worktree_database(ctx: dict, config: dict, slug: str, steps: Steps, mai
     return True
 
 
+def remove_volume(steps: Steps, name: str) -> bool:
+    """Remove one of the worktree's own volumes and say what happened; True when it was left behind."""
+    proc = steps.act(["docker", "volume", "rm", name], check=False)
+    if proc.returncode == 0:
+        print(f"removed   {name}")
+        return False
+    message = ((proc.stderr or proc.stdout).strip().splitlines() or ["no message"])[-1]
+    if "no such volume" in message.lower():
+        print(f"absent    {name}")
+        return False
+    print(f"left      {name}: {message}")
+    return True
+
+
 def worktree_down(args: argparse.Namespace, ctx: dict) -> int:
     main = ctx["main"]
     config, _ = worktree_config(ctx)
@@ -1484,8 +1613,15 @@ def worktree_down(args: argparse.Namespace, ctx: dict) -> int:
         print("kept      the database copy (--keep-database)")
     else:
         left = drop_worktree_database(ctx, config, args.slug, steps, main)
-    steps.act(["docker", "volume", "rm", names["node_modules"]], check=False)
-    print(f"removed   {names['node_modules']}")
+    # The volumes of the worktree's own, never the main stack's: the node_modules volume and one per
+    # named volume of the backend service (made by `up --backend`).
+    own_volumes = [names["node_modules"]]
+    try:
+        own_volumes += [own for _, own in backend_volumes(config, backend_service(ctx, config), args.slug)]
+    except WorktreeError:
+        pass  # no backend service: it has no volumes of its own either
+    for volume in own_volumes:
+        left |= remove_volume(steps, volume)
     print("kept      the main stack's containers and database (never touched)")
     tree = main / WORKTREES_DIR / args.slug
     if args.keep_worktree or not tree.exists():
@@ -1854,7 +1990,21 @@ def schema_diff_main(argv: list[str]) -> int:
     return status
 
 
+def default_waits(action: str) -> tuple[int, int]:
+    """(backend, frontend) seconds to wait when the flags are not given: `up` waits for a build."""
+    return (STATUS_WAIT, STATUS_WAIT) if action == "status" else (180, 900)
+
+
+def frontend_path(values: dict[str, str]) -> str:
+    """`/` or `/<FE_ROUTE_BASE>/`: a frontend served under a base path answers nothing at `/`."""
+    route = (values.get("FE_ROUTE_BASE") or "").strip("/")
+    return "/" + (f"{route}/" if route else "")
+
+
 def main(argv: list[str] | None = None) -> int:
+    # Output that is piped or redirected is block-buffered, so a check that takes minutes printed nothing.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["worktree"]:
         return worktree_main(argv[1:])
@@ -1872,10 +2022,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--db-env", default="POSTGRES_HOST,POSTGRES_PORT,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB",
                     help="the backend's environment names for host, port, user, password and database")
     ap.add_argument("--health-path", default="health/", help="backend path that answers when it is up")
-    ap.add_argument("--backend-timeout", type=int, default=180)
-    ap.add_argument("--frontend-timeout", type=int, default=900,
-                    help="a frontend that installs and builds on start takes minutes")
+    ap.add_argument("--backend-timeout", type=int, default=None,
+                    help=f"seconds to wait for the backend (180; {STATUS_WAIT} for status)")
+    ap.add_argument("--frontend-timeout", type=int, default=None,
+                    help=f"seconds to wait for the frontend (900, as one that installs and builds on start takes "
+                         f"minutes; {STATUS_WAIT} for status)")
     args = ap.parse_args(argv)
+    # `status` looks at a stack that is already up: a service that does not answer is a finding, not a wait.
+    default_backend, default_frontend = default_waits(args.action)
+    args.backend_timeout = default_backend if args.backend_timeout is None else args.backend_timeout
+    args.frontend_timeout = default_frontend if args.frontend_timeout is None else args.frontend_timeout
 
     repo = Path(args.repo).resolve()
     if run(["docker", "info", "--format", "{{.ServerVersion}}"], repo).returncode != 0:
@@ -1898,17 +2054,21 @@ def main(argv: list[str] | None = None) -> int:
     print(f"backend   {backend} (port {published_port(config['services'][backend]) or '-'})")
     print(f"frontend  {frontend or '-'}" + (f" (port {published_port(config['services'][frontend]) or '-'})" if frontend else ""))
     print(f"networks  external: {', '.join(externals) or '-'}")
-    problems: list[str] = []
+    states: dict[str, dict] | None = None
     if args.action != "down":
-        problems, notes = address_problems(config, lambda name: network_subnets(name, repo))
+        if args.action in ("status", "refresh"):
+            states = service_states(run(base + ["ps", "-a", "--format", "json"], repo).stdout)
+        problems, notes = address_problems(config, lambda name: network_subnets(name, repo),
+                                           running=running_on_network(states, repo) if states else None)
         for note in notes:
             print(f"network   note: {note}")
         if args.action == "up" and problems:
             for problem in problems:
                 print(f"cannot run: {problem}")
             return 2
+        # Only `up` is stopped by an address docker would refuse; plan and status say what `up` would hit.
         for problem in problems:
-            print(f"network   PROBLEM: {problem}")
+            print(f"network   WARNING: up would stop on this: {problem}")
     print(f"override  {override.relative_to(repo)} ({'present' if override.is_file() else 'to be written'})")
     policy = migrations_policy(repo, args.config)
     print(f"migrations {policy}: {' -> '.join(step_label(s) for s in migration_steps(policy)) or '-'}")
@@ -1963,15 +2123,19 @@ def main(argv: list[str] | None = None) -> int:
         if not ran:
             return 1
 
-    failed = missing or bool(problems)
+    failed = missing
     expected = [n for n, s in (config.get("services") or {}).items() if not s.get("profiles")]
     expected += [DB_SERVICE] if override.is_file() and DB_SERVICE not in expected else []
-    states = service_states(run(base + ["ps", "-a", "--format", "json"], repo).stdout)
+    if args.action != "status" or states is None:  # up and refresh changed the containers since
+        states = service_states(run(base + ["ps", "-a", "--format", "json"], repo).stdout)
     hashed = run(base + ["config", "--hash", "*"], repo)
-    stale = stack_problems(expected, states, expected_hashes(hashed.stdout) if hashed.returncode == 0 else {})
+    stale, drifted = stack_problems(expected, states, expected_hashes(hashed.stdout) if hashed.returncode == 0 else {})
     for problem in stale:
         print(f"service   {problem}")
-    print(f"services  {len(expected) - len(stale)} of {len(expected)} as the compose file says")
+    for warning in drifted:
+        print(f"service   WARNING: {warning}")
+    print(f"services  {len(expected) - len(stale)} of {len(expected)} have a container in a good state"
+          + (f" ({len(drifted)} created from an earlier configuration)" if drifted else ""))
     failed |= bool(stale)
     if override.is_file():
         shown = ' '.join(compose_command(compose.relative_to(repo), override.relative_to(repo)))
@@ -1993,11 +2157,14 @@ def main(argv: list[str] | None = None) -> int:
     if frontend:
         fport = published_port(config["services"][frontend])
         if fport:
-            ok, detail = wait_http(f"http://127.0.0.1:{fport}/", args.frontend_timeout)
-            print(f"frontend  http://127.0.0.1:{fport}/  {'ok' if ok else 'FAILED'} {detail}")
+            cfg = find_project_config(repo, args.config)
+            furl = f"http://127.0.0.1:{fport}" + frontend_path(
+                config_values(cfg.read_text(encoding="utf-8", errors="replace")) if cfg else {})
+            ok, detail = wait_http(furl, args.frontend_timeout)
+            print(f"frontend  {furl}  {'ok' if ok else 'FAILED'} {detail}")
             failed |= not ok
             if ok:
-                ok, detail = warm_page(f"http://127.0.0.1:{fport}/", args.frontend_timeout)
+                ok, detail = warm_page(furl, args.frontend_timeout)
                 print(f"warm      {'ok' if ok else 'FAILED'} {detail}")
                 failed |= not ok
     return 1 if failed else 0
