@@ -708,16 +708,18 @@ A stage agent that a usage or rate limit stopped is resumed, not replaced: send 
 <!-- card: orch -->
 ## Run Measures
 
-How automated a screen's run was is three numbers: the questions put to a person, the minutes it took, and the gates that passed on their first run. The parent records each event when it happens with `scripts/screen_metrics.py --docs <docs folder> --screen-key {screen_key}`, and the script computes the numbers. Nobody types a count or a duration from memory.
+Questions put to a person, minutes and gates passed first time say how automated a screen's run was. The parent records each event with `scripts/screen_metrics.py --docs <docs folder> --screen-key {screen_key}`, which computes them. Nobody types a count or duration from memory.
 
 | When | Record |
 |---|---|
-| A stage agent is dispatched, and when it returns | `stage <stage> start`, then `stage <stage> end` |
-| A gate was run, every time it is run | `gate G1 pass` or `gate G1 fail` (the same for G2, G3 API, G3 UI and G4); `fail` is a result that stops the stage |
+| A stage agent is dispatched, and returns | `stage <stage> start`, then `stage <stage> end --tokens <N> --model <model>` (N: its last usage figure) |
+| A gate was run, every time | `gate G1 pass` or `fail` (also G2, G3 API, G3 UI, G4); `fail` stops the stage |
+| Tokens outside a stage: the parent's, a gate-runner's, a fresh agent after a lost one | `tokens <N> --who <who> --model <model>` |
 | A person is asked anything: a question, a HIGH finding to examine, defer or cancel, the owner review | `question "<what was asked>" --to owner` (or `--to lead`) |
-| A screen that already has a recorded run is run again from Stage 1 | `begin`, before the first event |
+| A stopped run resumes | `pause "<reason>" --since-last`, before anything else |
+| A screen with a recorded run is rerun from Stage 1 | `begin`, before the first event |
 
-A review iteration that sends the screen back to a coding stage stays in the same run: record its stages and gates as they happen, without `begin`. When the screen's run ends, run `report` and put its output in the closing report as printed. A measure the script calls `not measured` is reported as that.
+A review iteration sent back to a coding stage stays in the same run, without `begin`. When the run ends, put the `report` output in the closing report as printed, `not measured` included.
 
 <!-- /card -->
 <!-- card: s3a s3b s5 orch -->

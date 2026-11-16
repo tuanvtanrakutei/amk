@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+The screen run measure (`screen_metrics.py`) records tokens and pauses, and its report tells the minutes of work from the minutes of the run. The first real run showed three holes: a usage limit stopped stages and the pauses were counted as stage time (so "inside stages" was larger than the run), stages that run side by side were summed, and no tokens were recorded (A147, A145 gap 23).
+
+### Added
+
+- `screen_metrics.py stage <name> end --tokens N [--model M]` records one agent's total as the harness reported it when the agent ended (a resumed agent reports a running total, so its last report is the figure). A stage may end more than once in a run (a fix round, a second review iteration): each `end` with `--tokens` is one entry, and the report sums them per stage and counts the entries. `tokens N --who WHO [--model M] [--note T]` records tokens that belong to no stage (the parent's own, a gate-runner's, a fresh agent after a lost one). A stage that ended without a figure is listed as `not recorded` and nothing is estimated. A count that is not a whole number of at least 0 is exit 2, and so is `--tokens` on a `start`.
+- `screen_metrics.py pause "REASON" (--from ISO | --since-last) [--to ISO]` records an interval in which nobody worked (a usage limit, a night away, a machine off). `--to` defaults to `--at` or the clock; `--since-last` starts at the last recorded event, so on resuming a stopped run the parent records the gap in one command. An interval that ends before it starts, or starts before the run's first event, is exit 2, and so is `--since-last` on a file with no event. Pauses may overlap; the report uses their union.
+- `report` adds, after the three numbers: `minutes of work` (the run's minutes minus the pauses) and the pauses (count, minutes counted once, each with its reason, start and end); `inside stages counted once` (the union of the stage intervals minus the pauses) beside `summed over stages` (the old sum), and each stage's own minutes minus the pauses inside it; the tokens in total, per stage (with model and number of entries), outside stages by `--who`, and `not recorded: <stages>`. `--json` carries these under the new keys `pauses`, `work_minutes`, `stage_minutes` and `tokens`; no existing key is renamed or changed.
+- A `run-events.jsonl` written before this has no pause and no token events: the report reads it as it did and says `no pause recorded` and `no tokens recorded`, with no minutes of work and no zero tokens, since "nothing paused" and "nobody said" look alike in the file.
+- The parent's Run Measures table (workflow manual, parent card) says to pass `--tokens` and `--model` at `stage <name> end`, to record non-stage tokens with `tokens`, and to record `pause "<reason>" --since-last` first when a stopped run resumes. The section's wording was tightened to make room, with no rule or command dropped.
+
+Proved by tests on invented events (two stage pairs side by side, an overnight pause, a fresh agent after a lost one); not tried on a live run. The parent types each token figure from the agent's usage report and has no source for its own tokens.
+
 ## [2.36.1] - 2026-11-13
 
 `worktree up --backend` no longer makes docker create a stray volume, the worktree backend has volumes of its own, and `status` neither hangs nor fails a stack that works. All of it was found on the first run against a real stack, and the worktree backend has now run once for real.
