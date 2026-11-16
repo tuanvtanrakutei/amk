@@ -19,10 +19,26 @@ This file holds the entries with work still to do. The stage each one belongs to
 ### A147 - a screen with one report cost 2.7M agent tokens, and a change of one colour cost a full coding, test and review round
 
 **Measured 2026-11-11 to 2026-11-13 on a live project**, the screen of A145, kit 2.35.0. Nothing below is
-built. The parent orchestrated in its own context; each stage ran as a kit agent on the model its
+built, except the measure (next paragraph). The parent orchestrated in its own context; each stage ran as a kit agent on the model its
 definition declares. The figures are the totals each agent reported when it ended (a resumed agent reports
 a running total, so its last report counts). The parent's own tokens were not recorded, and the owner
 review rounds ran in another session and are not counted.
+
+**Done 2026-11-13 in part** (the measure; cost items 1 to 7 below are not touched):
+`modernize/scripts/screen_metrics.py` records tokens and pauses, and its report tells them apart from the
+three numbers. `stage <name> end --tokens N [--model M]` records one agent's total; the same stage may end
+more than once and the report sums the entries per stage and counts them; `tokens N --who WHO [--model M]
+[--note T]` records tokens that belong to no stage; a stage that ended without a figure is listed as `not
+recorded`, never estimated. `pause "REASON" (--from T | --since-last) [--to T]` records an interval nobody
+worked in; overlapping pauses count once. The report adds the minutes of work (the run minus the pauses), the
+stages' minutes counted once (their union minus the pauses) beside the old sum over stages, each stage's own
+minutes minus the pauses inside it, and the tokens in total, per stage and outside stages. A file written
+before this reads as it did, with `no pause recorded` and `no tokens recorded` and no zeros. The parent card's
+Run Measures table says to pass `--tokens` and `--model` at `stage <name> end`, to record the parent's own and
+any non-stage agent's tokens, and to record `pause --since-last` first when a stopped run resumes. Proved by
+tests on invented events, among them a run with two stage pairs side by side, an overnight pause and a fresh
+agent after a lost one. Not tried on a live run. The parent still types each token figure from the agent's
+usage report, and has no source for its own tokens.
 
 | Stage | Agent (model) | Tokens | Note |
 | :--- | :--- | :--- | :--- |
@@ -55,11 +71,12 @@ Where it went:
 7. The first owner review page had 27 answer lines (19 decisions and 8 errata; one was answered `change`).
    The owner needed a summary and a helper that answers a group at once before answering them.
 
-What the measure lacks:
+What the measure still lacks:
 
-- `screen_metrics.py` records no tokens. The agent's usage figure at `stage <name> end` would give a count
-  per stage; the parent's own tokens have no source yet.
-- It cannot mark a pause (A145 gap 23), and stages that run side by side add up to more than the run.
+- The parent's own tokens have no source yet: the figure is typed, with `tokens N --who parent`, from
+  whatever the harness shows, and a run that never records it leaves the total without its largest part.
+- A pause is recorded by the parent after the stop. A run that was never resumed through the parent, or a
+  parent that forgot `pause --since-last`, still counts the stop as work.
 
 Not yet known:
 - how much of the 2.7M is the report (the earlier screen had none) and how much is the gaps above;
@@ -163,6 +180,10 @@ the script does not read it. Proved by tests with docker faked. No run was made 
 real database: the `docker create` and `pg_dump`/`pg_restore` commands, the health and database checks, and
 the Host and origin checks of a real backend are not tried. The first live run should be a screen with backend
 changes, started with `up --backend --dry-run`.
+
+**Done 2026-11-13 in part** (gap 23 below, with A147): `screen_metrics.py pause` records an interval nobody
+worked in, and the report subtracts the pauses from the run's minutes and from the stages'. Proved by tests on
+invented events, not by a live run.
 
 **Done 2026-11-13 in part** (gap 6 below): `stage_brief.py --docs <docs> --screen <screen> --stage <card>
 --worktree <slug>` prints `LINT_CMD`, `TEST_CMD`, `FE_LINT_CMD` and `FE_UNIT_TEST_CMD` written as `docker compose
@@ -274,6 +295,8 @@ Run measures (the measure itself, Stage 0):
 
 23. A usage limit stopped four stages, one of them twice. `screen_metrics.py` counts the pauses, a night
     among them, as stage time, so "inside stages" is larger than the run. It has no pause event.
+    **Done 2026-11-13** (A147): `pause` records the gap, and the report gives the minutes of work and the
+    stages' minutes counted once, with the old sum beside them.
 24. After a session restart one stage's agent could not be resumed ("No transcript found"); a fresh agent
     repeated its context. The parent card has no resume step for this (see A142 gap 3).
 
