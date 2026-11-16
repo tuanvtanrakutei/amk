@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.37.0] - 2026-11-16
 
 The screen run measure (`screen_metrics.py`) records tokens and pauses, and its report tells the minutes of work from the minutes of the run. The first real run showed three holes: a usage limit stopped stages and the pauses were counted as stage time (so "inside stages" was larger than the run), stages that run side by side were summed, and no tokens were recorded (A147, A145 gap 23).
 

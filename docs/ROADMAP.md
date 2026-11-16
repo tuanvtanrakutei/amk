@@ -50,6 +50,8 @@ State, 2026-11-11:
 - Known weakness: the minutes include every pause. A usage limit stopped that run several
   times, one of them overnight, so its minutes say little about the work; a pause event is
   needed before minutes are compared between runs (A145, gap 23).
+- Built 2026-11-16: `screen_metrics.py` can now record tokens and pauses (A147), and the report
+  tells the minutes of work and the stage minutes counted once. No real run has used either yet.
 - Known weakness: the parent records the events, so an event it forgets is not counted. A gate
   script recording its own result, and a hook counting the questions, would remove that; neither
   is built.
