@@ -6,6 +6,6 @@ authors:
   - family-names: "Vo"
     given-names: "Ta Tuan"
     email: "vo-ta-tuan@anrakutei.vn"
-version: 2.37.0
-date-released: 2026-11-16
+version: 2.38.0
+date-released: 2026-11-17
 license: Apache-2.0
