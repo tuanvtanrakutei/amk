@@ -18,6 +18,8 @@ The pipeline reads this file at pre-flight. If a screen is absent, the agent run
 | `priority` | Implementation order | Sequencing across screens |
 | `status_be` | Backend implementation state | Resolves `be_mode` for Stages 3a and 4a |
 | `status_fe` | Frontend implementation state | Resolves `fe_mode` for Stages 3b and 4b |
+| `e2e_spec` | Optional. The screen's end-to-end spec, one path from the repository root | Stage 4b: the screen's own spec; wins over `FE_E2E_SPEC` |
+| `owns` | Optional. Comma-separated paths from the repository root the screen owns (`dir/` a folder, else a file) | Stage 4b: replaces the module's folders as the screen's own code in `screen_specs.py` |
 
 ### Why Two Status Columns
 
@@ -43,10 +45,10 @@ Do not set `verified` at the coding stage. Only a Stage 5 approval earns it.
 
 ## Active Screens
 
-| # | screen | screen_key | url_segment | module | module_prefix | fe_route | status_be | status_fe |
-|---|---|---|---|---|---|---|---|---|
-| 1 | `{{SCREEN_1}}` | `{{SCREEN_1_KEY}}` | `{{SCREEN_1_URL}}` | `{{SCREEN_1_MODULE}}` | `{{SCREEN_1_PREFIX}}` | `{{SCREEN_1_FE_ROUTE}}` | `not_started` | `not_started` |
-| 2 | | | | | | | | |
+| # | screen | screen_key | url_segment | module | module_prefix | fe_route | status_be | status_fe | e2e_spec | owns |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | `{{SCREEN_1}}` | `{{SCREEN_1_KEY}}` | `{{SCREEN_1_URL}}` | `{{SCREEN_1_MODULE}}` | `{{SCREEN_1_PREFIX}}` | `{{SCREEN_1_FE_ROUTE}}` | `not_started` | `not_started` | | |
+| 2 | | | | | | | | | | |
 
 ## Future Scope
 
