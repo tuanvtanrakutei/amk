@@ -38,7 +38,7 @@ Run Measures table says to pass `--tokens` and `--model` at `stage <name> end`, 
 any non-stage agent's tokens, and to record `pause --since-last` first when a stopped run resumes. Proved by
 tests on invented events, among them a run with two stage pairs side by side, an overnight pause and a fresh
 agent after a lost one. Not tried on a live run. The parent still types each token figure from the agent's
-usage report, and has no source for its own tokens.
+usage report, and has no source for its own tokens. Released in 2.37.0; cost items 1 to 7 are still open.
 
 | Stage | Agent (model) | Tokens | Note |
 | :--- | :--- | :--- | :--- |
@@ -104,7 +104,7 @@ The registry's Active Screens table now takes two optional columns, `e2e_spec` a
 `screen_specs.py` reads them: a screen's own spec and owned paths, a backend file matched to its importers by
 file instead of by module, the whole suite whenever a path or an importer is not placed. Proved by tests on
 invented repositories; it has not run on a real project yet, so how close the declared ownership is to what
-a change really touches is not measured.
+a change really touches is not measured. Released in 2.38.0; items 2 and 3 are still not built.
 
 The project has its own runner for a change before it leaves a machine: a clean clone of the committed
 HEAD, the CI images, a throwaway database, and four jobs (schema, backend tests, lint, e2e). A small file
@@ -242,7 +242,19 @@ folder. Afterwards the project's git state, the containers (same ids and states)
 the volume list, the database list and sizes, and the main database's table count and migration history were the
 same as before the run. Not run: the backend test command in the worktree, the e2e suite, `--db shared`,
 `--fresh-db`, `down --force`, and two worktrees at once. The run showed three gaps, numbered 31 to 33 below; none
-is fixed.
+was fixed that day.
+
+**Done 2026-11-17 (gaps 31 to 33):** `worktree down` also drops `test_<copy name>`, the database the test runner
+makes for the copy, in the same container and the same way as the copy, and says `removed database ...` or
+`absent` on its own line. It drops that exact name only, never a pattern; a name past PostgreSQL's 63
+characters is not dropped (the cut name could be another database) and `down` exits 1; with `--db shared` it says
+nothing about test databases. `worktree up` creates the frontend's `node_modules` volume with
+`docker volume create --label ak.worktree=<slug>` before `docker run`, or reports it `present`. The template's
+permission row states its limits as the limit granted, and names the test database among the databases it covers.
+Proved by tests with docker faked; no run was made against real docker or a real database, so that a test
+runner's database is named `test_` plus the copy's name on a real project is read from the gap, not measured again.
+The worktree section's wording of the workflow manual was made clearer the same day (2026-11-17): the commands and
+files it names, one rule for when to use `--backend`.
 
 The other gaps are not fixed. Each gap made an agent or the parent guess, re-derive something, or wait.
 

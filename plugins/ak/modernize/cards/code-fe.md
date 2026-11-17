@@ -135,7 +135,7 @@ Repeat the check with `{{FRONTEND_ROOT}}` before Stage 3b.
 The checkout the run started in stays on its branch. Work on another branch (a fix on a merged
 screen, a second screen's branch, a branch a brief names) runs in a worktree of its own, never in a
 branch switch: two sessions that switched the shared checkout changed files under each other's
-edits.
+edits and test runs.
 
 ```bash
 python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree up <branch> [--name <slug>] [--from <ref>] [--backend [--db copy|shared]]
@@ -145,21 +145,25 @@ python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree down <slu
 ```
 
 `up` adds the worktree under `.claude/worktrees/<slug>`, copies the ignored files `WORKTREE_COPY_FILES` (`PROJECT_CONFIG.md` §12)
-lists (git checks out tracked files only: no `.env`, no rows loaded), and starts a
-frontend container of its own on a free port of `WORKTREE_PORTS`, warmed as `status` warms the main
-one (a cold server timed out the first `page.goto`). Edit and commit inside the worktree's folder.
+lists (git checks out tracked files only: without the copied files the worktree had no `.env` and the
+screen loaded no rows), and starts a
+frontend container of its own on a free port of `WORKTREE_PORTS`, warmed as `dev_stack.py status` warms
+the main stack's frontend (a cold server timed out the first `page.goto`). Edit and commit inside the worktree's folder.
 `e2e` runs `{{FE_E2E_TEST_CMD}}` against that container. Without `--backend` the worktree shares the
-main stack's backend; a branch that changes backend code needs `--backend`: a backend container of its
+main stack's backend; use `--backend` when the branch changes backend code (for a screen: when its
+`be_mode` is not `skip`): a backend container of its
 own with the worktree's code mounted, a copy of the development database (`--db copy`, the default, dropped by `down`;
 `--db shared` uses the main one, no migrations), the git-ignored migration files copied from the
 main checkout and `{{MIGRATIONS_POLICY}}`'s steps run in it, and the frontend pointed at it (`WORKTREE_FRONTEND_ENV`,
-`WORKTREE_BACKEND_ENV`). After a model change run `up --backend` again. When the §14 row for a
+`WORKTREE_BACKEND_ENV`, §12). After a model change run `up --backend` again. When the
+`PROJECT_CONFIG.md` §14 row for a
 worktree's containers and database copy is not `yes`, ask once ("May the pipeline
 start and remove containers of its own for a worktree and, with `--backend`, copy the development database into a
 new database `<database>_wt_<slug>` that `worktree down` drops? The main stack is never changed.") and write the
 answer there. `down` refuses a worktree with uncommitted changes and says what it removed and left. A brief that sends an agent to
 another branch names the `up` command and the worktree's folder, never `git checkout` or `git switch`, and opens with
-`stage_brief.py ... --worktree <slug>`, so no dispatch rewrites one.
+`stage_brief.py --docs {{DOCS_DIR}} --screen "{screen}" --stage <card> --worktree <slug>`, so no dispatch
+rewrites the stage's lint and test commands by hand.
 
 <!-- from MASTER_WORKFLOW.md -->
 > Source: MASTER_WORKFLOW.md § Parallelism Rules

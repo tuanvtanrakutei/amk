@@ -42,8 +42,8 @@ no rows, and its new dev server was cold, so the first `page.goto` timed out.
   worktree exec <slug> [--backend] -- <command>   run a command in the frontend (or backend) container
   worktree e2e <slug> [runner args]      run `FE_E2E_TEST_CMD` against that container
   worktree down <slug> [--keep-worktree] [--force]
-          remove the containers, the worktree's volumes (node_modules, the backend's own) and the database copy (unless
-          --keep-database), then the worktree; a worktree with uncommitted changes is kept unless --force
+          remove the containers, the worktree's volumes (node_modules, the backend's own) and the database copy and
+          its test database (unless --keep-database), then the worktree; a worktree with uncommitted changes is kept unless --force
 
 The frontend container repeats the compose frontend service (`FRONTEND_SERVICE` of
 `COMPOSE_FILE`): its image, networks, environment, command and container port, with every bind
@@ -558,6 +558,7 @@ VALUE_OPTIONS = {"-e", "--env", "-u", "--user", "-w", "--workdir", "--index", "-
 GLOBAL_VALUE_OPTIONS = {"-f", "--file", "-p", "--project-name", "--profile", "--env-file",
                         "--project-directory", "--ansi", "--parallel", "--progress"}
 DB_COPY_SUFFIX = "_wt_"
+TEST_DB_PREFIX = "test_"  # what Django puts before the database NAME for its test database
 PG_IDENT_MAX = 63
 DB_IDENT_RE = re.compile(r"^[A-Za-z0-9_]+$")
 BACKEND_LABEL = "ak.worktree.backend"  # on the frontend: "<backend container>:<backend host port>"
@@ -849,6 +850,18 @@ def frontend_commands(config: dict, frontend: str, main: Path, tree: Path, slug:
     entry, rest = command_args(svc)
     cmd += entry + [service_image(config, frontend)] + rest
     return [cmd] + [["docker", "network", "connect", n, names["container"]] for n in nets[1:]]
+
+
+def create_frontend_volume(steps: "Steps", cmds: list[list[str]], volume: str, slug: str, cwd: Path) -> None:
+    """Create the frontend's node_modules volume with the worktree's label before `docker run` would
+    create it without one, so `docker volume ls --filter label=ak.worktree=<slug>` finds every volume.
+    A frontend that does not mount that volume gets none."""
+    if not any(arg.startswith(f"{volume}:") for arg in cmds[0]):
+        return
+    if not steps.dry and run(["docker", "volume", "inspect", volume], cwd).returncode == 0:
+        print(f"present   volume {volume} (reused with its data; worktree down removes it)")
+        return
+    steps.act(["docker", "volume", "create", "--label", f"ak.worktree={slug}", volume])
 
 
 def host_names(config: dict, service: str) -> set[str]:
@@ -1322,7 +1335,9 @@ def worktree_up(args: argparse.Namespace, ctx: dict) -> int:
         image = service_image(config, frontend)
         if not args.dry_run and run(["docker", "image", "inspect", image], main).returncode != 0:
             raise WorktreeError(f"image {image} is not built; run `dev_stack.py up` in the main checkout first")
-        for cmd in frontend_commands(config, frontend, main, tree, slug, port, values.get("PACKAGE_MANAGER")):
+        cmds = frontend_commands(config, frontend, main, tree, slug, port, values.get("PACKAGE_MANAGER"))
+        create_frontend_volume(steps, cmds, names["node_modules"], slug, main)
+        for cmd in cmds:
             steps.act(cmd)
         print(f"started   {names['container']} on port {port}")
     route = (values.get("FE_ROUTE_BASE") or "").strip("/")
@@ -1476,8 +1491,10 @@ def worktree_up_backend(args: argparse.Namespace, ctx: dict, config: dict, front
         image = service_image(config, frontend)
         if not dry and run(["docker", "image", "inspect", image], main).returncode != 0:
             raise WorktreeError(f"image {image} is not built; run `dev_stack.py up` in the main checkout first")
-        for cmd in frontend_commands(config, frontend, main, tree, slug, fe_port, values.get("PACKAGE_MANAGER"),
-                                     environment=fe_env, labels={BACKEND_LABEL: f"{names['backend']}:{be_port}"}):
+        cmds = frontend_commands(config, frontend, main, tree, slug, fe_port, values.get("PACKAGE_MANAGER"),
+                                 environment=fe_env, labels={BACKEND_LABEL: f"{names['backend']}:{be_port}"})
+        create_frontend_volume(steps, cmds, names["node_modules"], slug, main)
+        for cmd in cmds:
             steps.act(cmd)
         print(f"started   {names['container']} on port {fe_port}")
     else:
@@ -1554,7 +1571,8 @@ def worktree_e2e(args: argparse.Namespace, ctx: dict) -> int:
 
 
 def drop_worktree_database(ctx: dict, config: dict, slug: str, steps: Steps, main: Path) -> bool:
-    """Drop the worktree's database copy; True when one was left behind."""
+    """Drop the worktree's database copy and the test database the test runner made for it;
+    True when one was left behind."""
     try:
         backend = backend_service(ctx, config)
         db = override_database(ctx["compose"], backend)
@@ -1565,23 +1583,49 @@ def drop_worktree_database(ctx: dict, config: dict, slug: str, steps: Steps, mai
         print("database  none to drop (no local database)")
         return False
     target = worktree_database(db["database"], slug)
+    # Django's test runner names its database `test_` + NAME, and the backend's NAME is the copy. Only
+    # that exact name is dropped: PostgreSQL cuts a longer one at 63 characters, which could cut off
+    # the copy's suffix and name another database.
+    test_target = TEST_DB_PREFIX + target
     if steps.dry:
         steps.act(drop_database_command(DRY_DB_CONTAINER, db["user"], target))
+        if len(test_target) <= PG_IDENT_MAX:
+            steps.act(drop_database_command(DRY_DB_CONTAINER, db["user"], test_target))
         return False
     container = db_container(compose_command(ctx["compose"], db["override"]), main)
     if container is None:
         print(f"left      database {target}: the main stack's {DB_SERVICE} service is not running; "
               f"start it and run worktree down {slug} --keep-worktree again")
         return True
-    if not database_exists(container, db["user"], target, main):
-        print(f"absent    database {target}")
-        return False
-    proc = steps.act(drop_database_command(container, db["user"], target), check=False)
+    copy = drop_database(steps, main, container, db["user"], target,
+                         f"the worktree's copy; {db['database']} is untouched", say_absent=True)
+    # With --db shared no copy was made and no test database exists: say nothing about it then.
+    copy_known = copy != "absent"
+    left = copy == "left"
+    if len(test_target) > PG_IDENT_MAX:
+        if copy_known:
+            print(f"left      database {test_target}: the name is past {PG_IDENT_MAX} characters, so PostgreSQL "
+                  "cut it and the test database's real name is not known; drop it by hand")
+        return left or copy_known
+    test = drop_database(steps, main, container, db["user"], test_target,
+                         f"the test runner's database for the copy; {db['database']} is untouched",
+                         say_absent=copy_known)
+    return left or test == "left"
+
+
+def drop_database(steps: Steps, cwd: Path, container: str, user: str, target: str, what: str,
+                  say_absent: bool) -> str:
+    """Drop one database of a worktree if it exists and say so: "absent", "removed" or "left"."""
+    if not database_exists(container, user, target, cwd):
+        if say_absent:
+            print(f"absent    database {target}")
+        return "absent"
+    proc = steps.act(drop_database_command(container, user, target), check=False)
     if proc.returncode == 0:
-        print(f"removed   database {target} (the worktree's copy; {db['database']} is untouched)")
-        return False
+        print(f"removed   database {target} ({what})")
+        return "removed"
     print(f"left      database {target}: {((proc.stderr or proc.stdout).strip().splitlines() or ['no message'])[-1]}")
-    return True
+    return "left"
 
 
 def remove_volume(steps: Steps, name: str) -> bool:

@@ -210,7 +210,7 @@ Actions with an effect outside the repository, granted once for the project inst
 |---|---|---|---|---|
 | Capture from the legacy runtime (run the legacy application or its engine to save screenshots and outputs for parity) | {{fill: yes or no}} | {{fill: name}} | {{fill: YYYY-MM-DD}} | e.g. read-only queries; the reference copy only, never the live file |
 | Start, restart and stop the development stack (`dev_stack.py up`, `refresh`, `down`) | {{fill: yes or no}} | {{fill: name}} | {{fill: YYYY-MM-DD}} | e.g. only the containers of `COMPOSE_FILE` |
-| Start and remove a worktree's own containers (`dev_stack.py worktree up`, `worktree down`), and with `--backend` copy the development database into a new database and drop that copy, and create and remove the backend's own empty volumes | {{fill: yes or no}} | {{fill: name}} | {{fill: YYYY-MM-DD}} | e.g. only containers named `<project>-wt-*` and `<project>-wtbe-*`, volumes named `<project>-wt-<slug>-*` and `<project>-wtbe-<slug>_*`, and databases ending `_wt_<slug>` |
+| Start and remove a worktree's own containers (`dev_stack.py worktree up`, `worktree down`), and with `--backend` copy the development database into a new database and drop that copy, and create and remove the backend's own empty volumes | {{fill: yes or no}} | {{fill: name}} | {{fill: YYYY-MM-DD}} | Only containers named `<project>-wt-*` and `<project>-wtbe-*`, volumes named `<project>-wt-<slug>-*` and `<project>-wtbe-<slug>_*`, and databases ending `_wt_<slug>`, which includes the copy's test database (`test_<database>_wt_<slug>`) |
 
 ## Validation Checklist
 

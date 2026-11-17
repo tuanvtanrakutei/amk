@@ -227,21 +227,25 @@ def registry_screens(docs: Path, header: str = "screen") -> set[str] | None:
     if not path.is_file():
         return None
     names: set[str] = set()
-    inside, column = False, None
+    inside, column, found = False, None, False
     for line in read_text(path).split("\n"):
         mark = re.match(r"^#{1,6}\s+(.*)$", line)
         if mark:
             inside, column = bool(re.match(r"Active Screens\b", mark.group(1), re.I)), None
             continue
-        if not inside or not line.startswith("|"):
+        if not inside:
+            continue
+        if not line.startswith("|"):
+            column = None  # a table ends at its first line that is not a row, as screen_record.find_tables reads it
             continue
         cells = [norm(c).replace("`", "") for c in line.strip().strip("|").split("|")]
         if column is None:
             column = next((i for i, c in enumerate(cells) if c.casefold() == header), None)
+            found = found or column is not None  # a later heading resets `column`, but not what was found
         elif column < len(cells) and cells[column] and not set(cells[column]) <= set("-: ") \
                 and "{{" not in cells[column]:
             names.add(cells[column])
-    return names if (column is not None or header == "screen") else None
+    return names if (found or header == "screen") else None
 
 
 # --- the register side (--ak) ---------------------------------------------------------

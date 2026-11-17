@@ -348,6 +348,19 @@ def test_check_screens_are_registry_values_or_all(docs: Path) -> None:
     assert ("ADR-001", "screens") in kinds(docs)
 
 
+def test_registry_screens_keeps_the_active_rows_when_a_heading_and_another_table_follow(docs: Path) -> None:
+    (docs / "Screens_Registry.md").write_text(REGISTRY + """
+## Future Scope
+
+| # | screen | screen_key | status_be | status_fe |
+|---|---|---|---|---|
+| 3 | `Planned` | `planned` | `not started` | `not started` |
+""", encoding="utf-8", newline="\n")
+    assert adr.registry_screens(docs) == {"OrderEntry", "OrderList"}
+    # The `screen_key` column read as None once a heading followed the table.
+    assert adr.registry_screens(docs, "screen_key") == {"order-entry", "order-list"}
+
+
 def test_check_evidence_resolves_only_when_ak_is_given(docs: Path, ak: Path) -> None:
     path = good(docs)
     fill(path, Evidence="Q7, RD-05, A99-P3-CODE-002")
