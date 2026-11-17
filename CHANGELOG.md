@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2.38.0] - 2026-11-17
+
+A screen can name its e2e spec and the paths it owns in two optional registry columns, so Stage 4b runs only the specs a change touches on a project whose screens share one module (A146). It was compared with a real project's own selector on 30 commits and never chose fewer specs; no Stage 4b round has used it yet.
 
 ### Added
 
