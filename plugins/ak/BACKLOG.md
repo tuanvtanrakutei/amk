@@ -96,6 +96,16 @@ agent use it. It needs the config row `FE_E2E_SPEC` (a screen's spec path), and 
 `plan_batch.py` reads them. Proved by tests on a synthetic repository, not by a run on a project: how often
 the selection is wider or narrower than the project's own map is not measured. Items 2 and 3 are not built.
 
+**Done 2026-11-16** (item 1, per-screen declaration): the first real project showed the module default and
+the single `FE_E2E_SPEC` pattern are not enough. Every screen sat in one module, so any change selected every
+screen; spec files were not named after the screen key; each screen owned its own folders and files in a
+layout no registry value named; and one backend app held per-screen files that a shared URL file imported.
+The registry's Active Screens table now takes two optional columns, `e2e_spec` and `owns`, and
+`screen_specs.py` reads them: a screen's own spec and owned paths, a backend file matched to its importers by
+file instead of by module, the whole suite whenever a path or an importer is not placed. Proved by tests on
+invented repositories; it has not run on a real project yet, so how close the declared ownership is to what
+a change really touches is not measured.
+
 The project has its own runner for a change before it leaves a machine: a clean clone of the committed
 HEAD, the CI images, a throwaway database, and four jobs (schema, backend tests, lint, e2e). A small file
 maps each e2e spec to the folders its screen owns; a change to shared frontend code or to the runner

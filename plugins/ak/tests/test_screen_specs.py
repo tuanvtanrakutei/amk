@@ -508,3 +508,364 @@ def test_the_json_has_the_documented_keys(repo):
     set_config(repo, FE_E2E_TEST_CMD="npm run x")
     assert {"path", "why", "text"} <= set(run(repo)[1]["reasons"][0])
     assert {"text"} <= set(run(repo)[1]["findings"][0])
+
+
+# --- a project that declares each screen's spec and owned paths ---------------------------------------
+#
+# One module, `orders`, whose screens own their own folders and files below it, as a project does when its
+# screens sit side by side in one app: two screens share the leaf `inquiry` under different parents, the
+# backend is one app with per-screen files that one `urls.py` imports, and a spec's file name is not its
+# screen key. `FE_E2E_SPEC` is not set: the registry's `e2e_spec` column turns selection on.
+
+def owned(name: str) -> str:
+    return ", ".join([
+        f"frontend/src/pages/orders/{name}/inquiry/", f"frontend/src/api/orders/{name}/inquiry/",
+        f"frontend/src/constants/message/orders/{name}/inquiry/",
+        f"frontend/src/constants/query-keys/orders/{name}/inquiry.ts",
+        f"backend/app/orders/{name}_views.py", f"backend/app/orders/services/{name}_inquiry.py",
+        f"backend/app/orders/tests/test_{name}_inquiry.py", f"backend/app/orders/templates/{name}/"])
+
+
+ENTRY_OWNS = ("frontend/src/pages/orders/entry/, backend/app/orders/entry_views.py, "
+              "backend/app/orders/services/entry_save.py")
+ROWS = {"OrderEntry": ("order-entry", "frontend/e2e/s01.spec.ts", ENTRY_OWNS),
+        "InquiryFood": ("order-inquiry-food", "frontend/e2e/s02.spec.ts", owned("food")),
+        "InquiryFresh": ("order-inquiry-fresh", "frontend/e2e/s03.spec.ts", owned("fresh"))}
+
+
+def declared_registry(rows: dict[str, tuple[str, str, str]] | None = None, columns: bool = True) -> str:
+    head = "| # | screen | screen_key | url_segment | module | module_prefix | fe_route | status_be | status_fe |"
+    lines = [head + (" e2e_spec | owns |" if columns else ""),
+             "|---|---|---|---|---|---|---|---|---|" + ("---|---|" if columns else "")]
+    for n, (screen, (key, spec, owns)) in enumerate((rows or ROWS).items(), 1):
+        cells = f"| {n} | `{screen}` | `{key}` | `{key}` | `orders` | `orders/` | `/orders/{key}` | `implemented` | `implemented` |"
+        if columns:
+            cells += f" {'`' + spec + '`' if spec else ''} | {'`' + owns + '`' if owns else ''} |"
+        lines.append(cells)
+    return "# Screens Registry\n\n## Active Screens\n\n" + "\n".join(lines) + "\n"
+
+
+CONFIG_DECLARED = {**CONFIG, "FE_E2E_SPEC": None,
+                   "FE_E2E_SELECTS_NONE": "frontend/src/router.tsx, backend/app/orders/urls.py"}
+
+FILES_DECLARED = {
+    "frontend/package.json": "{}\n",
+    "frontend/src/router.tsx": 'import Entry from "./pages/orders/entry/Page";\nimport Food from "@/pages/orders/food/inquiry/Page";\n'
+                               'import Fresh from "@/pages/orders/fresh/inquiry/Page";\n',
+    "frontend/src/pages/orders/entry/Page.tsx": "export default 1;\n",
+    "frontend/src/pages/orders/food/inquiry/Page.tsx": 'import { get } from "@/api/orders/food/inquiry/client";\nexport default 2;\n',
+    "frontend/src/pages/orders/fresh/inquiry/Page.tsx": 'import { get } from "@/api/orders/fresh/inquiry/client";\nexport default 3;\n',
+    "frontend/src/pages/orders/common/helper.ts": "export const h = 1;\n",
+    "frontend/src/pages/legacy/Page.tsx": "export default 6;\n",
+    "frontend/src/api/orders/food/inquiry/client.ts": "export const get = 1;\n",
+    "frontend/src/api/orders/fresh/inquiry/client.ts": "export const get = 2;\n",
+    "frontend/src/constants/message/orders/food/inquiry/messages.ts": "export const m = 1;\n",
+    "frontend/src/constants/query-keys/orders/food/inquiry.ts": "export const k = 1;\n",
+    "frontend/src/constants/query-keys/orders/fresh/inquiry.ts": "export const k = 2;\n",
+    "frontend/e2e/helpers.ts": "export const wait = 1;\n",
+    "frontend/e2e/s01.spec.ts": "test('a', () => {});\n",
+    "frontend/e2e/s02.spec.ts": "test('b', () => {});\n",
+    "frontend/e2e/s03.spec.ts": "test('c', () => {});\n",
+    "backend/app/orders/urls.py": "from .entry_views import Entry\nfrom .food_views import Food\nfrom .fresh_views import Fresh\n",
+    "backend/app/orders/entry_views.py": "from .services.entry_save import save\n",
+    "backend/app/orders/food_views.py": "from .services.food_inquiry import run\n",
+    "backend/app/orders/fresh_views.py": "from .services.fresh_inquiry import run\n",
+    "backend/app/orders/models.py": "class Order: pass\n",
+    "backend/app/orders/services/entry_save.py": "def save(): pass\n",
+    "backend/app/orders/services/food_inquiry.py": "def run(): pass\n",
+    "backend/app/orders/services/fresh_inquiry.py": "def run(): pass\n",
+    "backend/app/orders/tests/test_food_inquiry.py": "from orders.services.food_inquiry import run\n",
+    "backend/app/orders/tests/test_fresh_inquiry.py": "from orders.services.fresh_inquiry import run\n",
+    "backend/app/orders/templates/food/a.html": "<p>a</p>\n",
+    "backend/app/common/util.py": "def u(): pass\n",
+}
+
+FOOD_PAGE = "frontend/src/pages/orders/food/inquiry/Page.tsx"
+FRESH_PAGE = "frontend/src/pages/orders/fresh/inquiry/Page.tsx"
+FOOD_CLIENT = "frontend/src/api/orders/food/inquiry/client.ts"
+FOOD_SERVICE = "backend/app/orders/services/food_inquiry.py"
+LEGACY_PAGE = "frontend/src/pages/legacy/Page.tsx"
+LEGACY_ROW = {"OrderLegacy": ("order-legacy", "", "frontend/src/pages/legacy/")}
+S01, S02, S03 = ["e2e/s01.spec.ts"], ["e2e/s02.spec.ts"], ["e2e/s03.spec.ts"]
+
+
+def commit_as_base(repo: Path, message: str) -> None:
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", message)
+    git(repo, "branch", "-f", "main", "HEAD")
+
+
+@pytest.fixture
+def declared(repo) -> Path:
+    """The ordinary fixture repository with the declared project laid over it and committed as the base."""
+    git(repo, "rm", "-rq", "--", "frontend", "backend")
+    shutil.rmtree(repo / "frontend", ignore_errors=True)
+    shutil.rmtree(repo / "backend", ignore_errors=True)
+    put(repo, "docs/Screens_Registry.md", declared_registry())
+    put(repo, "docs/PROJECT_CONFIG.md", config_text(CONFIG_DECLARED))
+    for rel, text in FILES_DECLARED.items():
+        put(repo, rel, text)
+    commit_as_base(repo, "declared base")
+    return repo
+
+
+def set_declared(repo: Path, rows: dict[str, tuple[str, str, str]] | None = None, **config: str | None) -> None:
+    put(repo, "docs/Screens_Registry.md", declared_registry(rows))
+    put(repo, "docs/PROJECT_CONFIG.md", config_text({**CONFIG_DECLARED, **config}))
+    commit_as_base(repo, "registry")
+
+
+def edit(repo: Path, rel: str, text: str = "export default 99;\n") -> None:
+    put(repo, rel, text)
+
+
+def test_a_registry_spec_turns_selection_on_and_an_owned_folder_selects_only_its_screen(declared):
+    edit(declared, FOOD_PAGE)
+    code, report, _ = run(declared)
+    assert code == 0 and report["selection"] == "specs" and report["whole"] is False
+    assert keys(report) == ["order-inquiry-food"] and report["selected"][0]["because"] == [FOOD_PAGE]
+    assert report["runnerArgs"] == {"own": S01, "others": S02} and report["runnerRoot"] == "frontend"
+    assert report["paths"][0]["via"] == ["registry owns"]
+
+
+def test_two_screens_that_share_a_leaf_do_not_select_each_other(declared):
+    edit(declared, FRESH_PAGE)
+    code, report, _ = run(declared, screen="InquiryFood")
+    assert code == 0 and report["whole"] is False and keys(report) == ["order-inquiry-fresh"]
+    assert report["runnerArgs"] == {"own": S02, "others": S03}
+    git(declared, "checkout", "-q", "--", FRESH_PAGE)
+    edit(declared, FOOD_CLIENT)
+    code, report, _ = run(declared, screen="InquiryFresh")
+    assert report["whole"] is False and keys(report) == ["order-inquiry-food"] and report["runnerArgs"]["others"] == S02
+    code, report, _ = run(declared, screen="InquiryFood")    # its own folders select nothing else
+    assert report["whole"] is False and keys(report) == [] and report["runnerArgs"]["others"] == []
+
+
+def test_files_the_screen_owns_outside_the_module_folders_select_it(declared):
+    for rel in ("frontend/src/constants/query-keys/orders/food/inquiry.ts",
+                "frontend/src/constants/message/orders/food/inquiry/messages.ts",
+                "backend/app/orders/templates/food/a.html"):
+        edit(declared, rel, "x\n")
+        code, report, _ = run(declared)
+        assert code == 0 and report["whole"] is False and keys(report) == ["order-inquiry-food"], rel
+        git(declared, "checkout", "-q", "--", rel)
+
+
+def test_a_registry_spec_wins_over_FE_E2E_SPEC_and_a_row_without_one_uses_the_pattern(declared):
+    put(declared, "frontend/e2e/order-legacy.spec.ts", "test('l', () => {});\n")
+    put(declared, "frontend/e2e/order-inquiry-food.spec.ts", "test('pattern', () => {});\n")
+    set_declared(declared, {**ROWS, **LEGACY_ROW}, FE_E2E_SPEC="frontend/e2e/{screen_key}.spec.ts")
+    edit(declared, FOOD_PAGE)
+    edit(declared, LEGACY_PAGE)
+    code, report, _ = run(declared)
+    assert code == 0 and report["whole"] is False
+    assert [(s["screenKey"], s["specs"], s["specFrom"]) for s in report["selected"]] == [
+        ("order-inquiry-food", ["frontend/e2e/s02.spec.ts"], "registry e2e_spec"),
+        ("order-legacy", ["frontend/e2e/order-legacy.spec.ts"], "FE_E2E_SPEC")]
+    assert report["runnerArgs"]["others"] == S02 + ["e2e/order-legacy.spec.ts"]
+    assert report["ownSpecFrom"] == "registry e2e_spec"
+
+
+def test_a_screen_with_no_spec_at_all_selects_the_whole_suite_and_says_so(declared):
+    set_declared(declared, {**ROWS, **LEGACY_ROW})
+    edit(declared, LEGACY_PAGE)
+    code, report, _ = run(declared)
+    assert code == 1 and report["whole"] is True and whys(report) == {"no-spec"}
+    assert "no `e2e_spec` in its registry row, no FE_E2E_SPEC" in report["findings"][0]["text"]
+    code, report, _ = run(declared, screen="OrderLegacy")
+    assert code == 1 and "own-spec-missing" in whys(report) and "has no `e2e_spec`" in report["findings"][0]["text"]
+    assert report["ownSpecFrom"] == "none"
+
+
+def test_a_missing_registry_spec_file_is_a_finding_and_selects_the_whole_suite(declared):
+    (declared / "frontend/e2e/s01.spec.ts").unlink()
+    code, report, _ = run(declared)
+    assert code == 1 and report["whole"] is True and "own-spec-missing" in whys(report)
+    assert "is not at `frontend/e2e/s01.spec.ts`" in report["findings"][0]["text"]
+
+
+def test_a_registry_specs_snapshots_and_the_runner_files_beside_it_are_placed(declared):
+    edit(declared, "frontend/e2e/s02.spec.ts-snapshots/a.png", "x\n")
+    code, report, _ = run(declared)
+    assert code == 0 and report["whole"] is False and keys(report) == ["order-inquiry-food"]
+    edit(declared, "frontend/e2e/helpers.ts", "export const wait = 2;\n")
+    code, report, _ = run(declared)
+    assert report["whole"] is True and whys(report) == {"runner"}
+
+
+def test_a_row_without_owns_keeps_the_module_default_beside_rows_with_owns(declared):
+    set_declared(declared, {**ROWS, "InquiryFresh": ("order-inquiry-fresh", "frontend/e2e/s03.spec.ts", "")})
+    helper = "frontend/src/pages/orders/common/helper.ts"
+    edit(declared, helper)
+    code, report, _ = run(declared)
+    assert code == 0 and report["whole"] is False and keys(report) == ["order-inquiry-fresh"]
+    assert report["selected"][0]["ownershipFrom"] == "module default" and report["paths"][0]["via"] == ["module default"]
+    # A path some `owns` covers belongs to that row alone: the module default does not take it too.
+    git(declared, "checkout", "-q", "--", helper)
+    edit(declared, FOOD_PAGE)
+    code, report, _ = run(declared)
+    assert report["whole"] is False and keys(report) == ["order-inquiry-food"]
+    git(declared, "checkout", "-q", "--", FOOD_PAGE)
+    edit(declared, "frontend/src/pages/orders/entry/Page.tsx")
+    assert keys(run(declared, screen="InquiryFood")[1]) == ["order-entry"]
+
+
+def test_a_module_path_no_row_owns_is_shared(declared):
+    for rel in ("frontend/src/pages/orders/common/helper.ts", "backend/app/orders/models.py"):
+        edit(declared, rel, "x\n")
+        code, report, _ = run(declared)
+        assert code == 0 and report["whole"] is True and whys(report) == {"shared"}, rel
+        assert f"{rel} is shared code (no module or `owns` owns it)" in report["reasons"][0]["text"]
+        git(declared, "checkout", "-q", "--", rel)
+
+
+def test_two_rows_that_own_one_path_are_both_selected(declared):
+    both = ("order-inquiry-food", "frontend/e2e/s02.spec.ts", owned("food") + ", frontend/src/pages/orders/entry/")
+    set_declared(declared, {**ROWS, "InquiryFood": both})
+    edit(declared, "frontend/src/pages/orders/entry/Page.tsx")
+    code, report, _ = run(declared, screen="InquiryFresh")
+    assert code == 0 and report["whole"] is False and keys(report) == ["order-entry", "order-inquiry-food"]
+    assert report["runnerArgs"]["others"] == S01 + S02
+
+
+def test_a_backend_screen_file_selects_its_screen_and_urls_importing_it_does_not_widen(declared):
+    for rel in (FOOD_SERVICE, "backend/app/orders/food_views.py", "backend/app/orders/tests/test_food_inquiry.py"):
+        edit(declared, rel, "def run():\n    return 1\n")
+        code, report, _ = run(declared)
+        assert code == 0 and report["whole"] is False and keys(report) == ["order-inquiry-food"], rel
+        git(declared, "checkout", "-q", "--", rel)
+    edit(declared, "backend/app/orders/urls.py", "urlpatterns = []\n")    # the registration file itself
+    code, report, _ = run(declared)
+    assert report["whole"] is False and classes(report) == {"backend/app/orders/urls.py": "selects-none"}
+
+
+@pytest.mark.parametrize("importer", ["from .food_inquiry import run\n", "from orders.services.food_inquiry import run\n",
+                                      "import orders.services.food_inquiry\n", "import orders.services.food_inquiry as fi\n",
+                                      "from . import food_inquiry\n", "from .services import (\n    other,\n    food_inquiry,\n)\n",
+                                      "def f():\n    from .services import food_inquiry as fi\n"])
+def test_an_importer_owned_by_another_screen_adds_that_screen(declared, importer):
+    into_base(declared, {"backend/app/orders/fresh_views.py": importer})
+    edit(declared, FOOD_SERVICE, "def run():\n    return 1\n")
+    code, report, _ = run(declared)
+    assert code == 0 and report["whole"] is False and keys(report) == ["order-inquiry-food", "order-inquiry-fresh"]
+    assert report["selected"][1]["tags"] == ["imports the changed file"]
+
+
+@pytest.mark.parametrize("importer", ["from .food_inquiry_extra import run\n", "from orders.services.fresh_inquiry import run\n",
+                                      "# from .food_inquiry import run\n", "from .services import other\n"])
+def test_a_file_level_match_does_not_take_a_neighbour_with_a_similar_name(declared, importer):
+    into_base(declared, {"backend/app/orders/fresh_views.py": importer})
+    edit(declared, FOOD_SERVICE, "def run():\n    return 1\n")
+    code, report, _ = run(declared)
+    assert code == 0 and report["whole"] is False and keys(report) == ["order-inquiry-food"]
+
+
+@pytest.mark.parametrize("importer", ["from orders.services.food_inquiry import run\n", "import orders.services.food_inquiry\n"])
+def test_a_backend_file_imported_by_an_unlisted_shared_module_selects_the_whole_suite(declared, importer):
+    into_base(declared, {"backend/app/common/util.py": importer})
+    edit(declared, FOOD_SERVICE, "def run():\n    return 1\n")
+    code, report, _ = run(declared)
+    assert code == 0 and report["whole"] is True and whys(report) == {"imported-by-shared"}
+    assert "backend/app/common/util.py (shared) imports " + FOOD_SERVICE in report["reasons"][0]["text"]
+    assert keys(report) == ["order-inquiry-food"]
+
+
+def test_a_frontend_file_owned_through_owns_is_checked_for_importers_as_before(declared):
+    into_base(declared, {"frontend/src/components/Panel.tsx": 'import { get } from "@/api/orders/food/inquiry/client";\n'})
+    edit(declared, FOOD_CLIENT, "export const get = 5;\n")
+    code, report, _ = run(declared)
+    assert code == 0 and report["whole"] is True and whys(report) == {"imported-by-shared"}
+
+
+def test_a_frontend_importer_owned_by_another_screen_adds_that_screen(declared):
+    into_base(declared, {"frontend/src/pages/orders/entry/Page.tsx": 'import { get } from "@/api/orders/food/inquiry/client";\n'})
+    edit(declared, FOOD_CLIENT, "export const get = 6;\n")
+    code, report, _ = run(declared, screen="InquiryFresh")
+    assert code == 0 and report["whole"] is False and keys(report) == ["order-entry", "order-inquiry-food"]
+
+
+def test_selection_stays_off_without_FE_E2E_SPEC_or_any_registry_spec(declared):
+    set_declared(declared, {k: (key, "", owns) for k, (key, _spec, owns) in ROWS.items()})
+    edit(declared, FOOD_PAGE)
+    code, report, _ = run(declared)
+    assert code == 0 and report["selection"] == "off" and report["whole"] is True and report["reasons"][0]["why"] == "off"
+    assert report["ownSpecFrom"] == "none" and report["ownershipFrom"] == "registry owns"
+
+
+def test_a_registry_without_the_two_columns_behaves_as_before(declared):
+    set_declared(declared, ROWS, FE_E2E_SPEC="frontend/e2e/{module}/{screen_key}.spec.ts")
+    put(declared, "docs/Screens_Registry.md", declared_registry(columns=False))
+    for key in ("order-entry", "order-inquiry-food", "order-inquiry-fresh"):
+        put(declared, f"frontend/e2e/orders/{key}.spec.ts", "x\n")
+    commit_as_base(declared, "pattern specs")
+    edit(declared, FOOD_PAGE)
+    code, report, _ = run(declared)    # the module default: every screen of `orders`
+    assert code == 0 and report["whole"] is False and keys(report) == ["order-inquiry-food", "order-inquiry-fresh"]
+    assert report["ownSpecFrom"] == "FE_E2E_SPEC" and report["ownershipFrom"] == "module default"
+    assert {s["specFrom"] for s in report["selected"]} == {"FE_E2E_SPEC"}
+
+
+def test_the_report_says_where_the_spec_and_the_ownership_came_from(declared):
+    edit(declared, FOOD_PAGE)
+    code, report, _ = run(declared)
+    assert report["ownSpecFrom"] == "registry e2e_spec" and report["ownershipFrom"] == "registry owns"
+    assert {"specFrom", "ownershipFrom"} <= set(report["selected"][0]) and DOCUMENTED <= set(report)
+    code, text, _ = run(declared, as_json=False)
+    assert "- Sources: own spec from registry e2e_spec; own paths from registry owns" in text
+    assert "(spec from registry e2e_spec)" in text and "owns the changed path" in text
+
+
+# --- a row that declares nothing beside rows that declare `owns` ----------------------------------------
+# The module default is for the paths no `owns` covers. Before that rule, such a row (a menu screen, no spec)
+# was selected by every change inside another screen's own folder, and its module-level import check took
+# an importer of any other file of the module for an importer of the changed one.
+
+MENU_ROW = {"OrderMenu": ("order-menu", "", "")}
+
+
+def with_menu(repo: Path, status: str = "implemented") -> None:
+    lines = declared_registry({**ROWS, **MENU_ROW}).split("\n")
+    lines = [line.replace("`implemented` | `implemented`", f"`{status}` | `{status}`") if "`OrderMenu`" in line else line
+             for line in lines]
+    put(repo, "docs/Screens_Registry.md", "\n".join(lines))
+    put(repo, "docs/PROJECT_CONFIG.md", config_text(CONFIG_DECLARED))
+    commit_as_base(repo, "menu row")
+
+
+def test_a_change_in_one_rows_owned_folder_does_not_select_a_row_that_declares_nothing(declared):
+    with_menu(declared)
+    for rel in (FOOD_PAGE, FOOD_CLIENT, FOOD_SERVICE, "backend/app/orders/templates/food/a.html"):
+        edit(declared, rel, "x\n")
+        code, report, _ = run(declared)
+        assert code == 0 and report["whole"] is False and report["findings"] == [], rel
+        assert keys(report) == ["order-inquiry-food"], rel
+        git(declared, "checkout", "-q", "--", rel)
+
+
+def test_a_module_path_no_owns_covers_still_goes_to_the_row_that_declares_nothing(declared):
+    with_menu(declared)
+    edit(declared, "frontend/src/pages/orders/common/helper.ts")
+    code, report, _ = run(declared)
+    assert code == 1 and report["whole"] is True and keys(report) == ["order-menu"] and whys(report) == {"no-spec"}
+    assert "`OrderMenu`'s code changed and it has no spec" in report["findings"][0]["text"]
+    assert report["paths"][0]["via"] == ["module default"]
+
+
+def test_a_file_owned_through_owns_is_not_imported_by_a_shared_module_that_imports_another_file(declared):
+    with_menu(declared)
+    into_base(declared, {"backend/app/common/util.py": "from orders.services.fresh_inquiry import run\nimport orders\n"})
+    edit(declared, FOOD_SERVICE, "def run():\n    return 1\n")
+    code, report, _ = run(declared)
+    assert code == 0 and report["whole"] is False and report["reasons"] == [] and keys(report) == ["order-inquiry-food"]
+
+
+def test_the_precedence_holds_when_the_row_that_declares_nothing_is_not_started(declared):
+    with_menu(declared, "not_started")
+    edit(declared, FOOD_PAGE)
+    code, report, _ = run(declared)
+    assert code == 0 and report["whole"] is False and keys(report) == ["order-inquiry-food"] and report["notes"] == []
+    git(declared, "checkout", "-q", "--", FOOD_PAGE)
+    edit(declared, "frontend/src/pages/orders/common/helper.ts")
+    code, report, _ = run(declared)
+    assert code == 0 and report["whole"] is False and keys(report) == ["order-menu"]
+    assert any("not_started" in n for n in report["notes"]) and report["runnerArgs"]["others"] == []

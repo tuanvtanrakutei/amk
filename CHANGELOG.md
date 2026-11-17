@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `screen_specs.py` reads two optional columns of the registry's Active Screens table, so a project whose screens share one module, or whose spec files are not named after the screen key, can still get a narrow selection (A146). `e2e_spec` is the screen's spec, one repository-relative path; it wins over `FE_E2E_SPEC` for that row, and selection is on when `FE_E2E_SPEC` is set or any row has one. `owns` is a comma-separated list of repository-relative paths the screen owns (`dir/` a folder, otherwise a file); it replaces the module folders as that row's ownership. A path that any row's `owns` covers belongs to the rows whose `owns` cover it and to no one else; the module default of a row without `owns` applies only to paths no `owns` covers. Two rows that own one path are both selected. A path under a module folder that nothing owns (every row of the module declares `owns` and none covers it) is shared code and selects the whole suite.
+- For a backend `.py` file owned through `owns`, importers are matched by file, not by module: an importer matches when it imports the file's dotted module path or the tail of it (relative imports, `from pkg import name`, a multi-line name list, `import a.b.c`). An importer owned by another screen adds that screen, one in `FE_E2E_SELECTS_NONE` adds nothing, and any other importer selects the whole suite with the reason. Rows without `owns` keep the module-level check. A backend file that is not Python, owned through `owns`, has no importer check.
+- The report says where each screen's spec and ownership came from: new JSON keys `ownSpecFrom` and `ownershipFrom` (and `specFrom`, `ownershipFrom` per selected screen, `via` per path), and a `Sources` line in the text. No existing key is renamed. The `Screens_Registry.md` template has the two columns, and the `FE_E2E_SPEC` row of `PROJECT_CONFIG.md` points to them. A registry with neither column behaves as before.
+
+Proved by tests on invented repositories; not run on a real project yet.
+
 ## [2.37.0] - 2026-11-16
 
 The screen run measure (`screen_metrics.py`) records tokens and pauses, and its report tells the minutes of work from the minutes of the run. The first real run showed three holes: a usage limit stopped stages and the pauses were counted as stage time (so "inside stages" was larger than the run), stages that run side by side were summed, and no tokens were recorded (A147, A145 gap 23).
