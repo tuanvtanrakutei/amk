@@ -4,6 +4,51 @@
 > Stages held: s3a. The source named above each block is the authority; open it when this card is not enough.
 > This card has 2 parts: `code-be.md`, `code-be.2.md`. Read every part before you act: each holds different sections, and none repeats another.
 
+<!-- from CONVENTIONS.md -->
+> Source: CONVENTIONS.md § 5. Logging
+
+## 5. Logging
+
+### 5.1 Setup
+
+```python
+import logging
+
+logger = logging.getLogger(__name__)
+```
+
+Always `__name__`; never a hardcoded logger name. Hardcoding breaks per-module filtering, which is what makes production logs searchable.
+
+### 5.2 Levels
+
+| Level | Use for |
+|---|---|
+| `debug` | Internal flow useful only while debugging. Off in production |
+| `info` | Significant business events: import started and finished, export generated, batch job boundaries, register and delete completed |
+| `warning` | Recoverable anomaly: a dependency was slow, a retry succeeded, an ambiguous input took a default |
+| `error` | An unrecoverable failure that became a 5xx. Include `exc_info=True` |
+| `critical` | System-level failure — database unreachable, file share unmounted. Should trigger an alert |
+
+### 5.3 What Never To Log
+
+- **Personal data** — names, addresses, phone numbers. Log identifiers instead. Logs are usually forwarded to systems with broader access than the database.
+- **Secrets** — passwords, tokens, connection credentials.
+- **Full request bodies** on write endpoints. Log the operation and the key identifiers.
+
+### 5.4 Correlation
+
+Where the project sets a trace or request identifier in middleware, it is attached automatically; do not add it by hand. For management commands and batch jobs, ensure one is established at entry so a batch failure can be traced across log lines.
+
+## What This File Is Not
+
+- Not the workflow — `MASTER_WORKFLOW.md`.
+- Not architecture or scope constraints — `{{ARCHITECTURE_DOC}}`.
+- Not Django or DRF patterns — `BACKEND_CODING.md`.
+- Not frontend rules — `FRONTEND_CODING.md`.
+- Not the per-screen design — the screen's contract (`screens/{screen_key}/contract.md`).
+
+Where this file conflicts with `BACKEND_CODING.md`, the backend-specific rule wins. Record the conflict in `Known_Issues.md`.
+
 <!-- from BACKEND_CODING.md -->
 > Source: BACKEND_CODING.md § 1. Project Layout
 

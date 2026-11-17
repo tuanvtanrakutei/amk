@@ -7,6 +7,7 @@ image, behind a profile, reaching the frontend by its service name.
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -454,7 +455,9 @@ def test_the_copy_is_dump_and_restore_and_a_drop_takes_only_a_copy():
     assert "--exit-on-error" in cmds[2] and cmds[2][-2:] == ["shop_wt_f_12", "/tmp/ak-wt-f-12.dump"]
     assert dev_stack.drop_database_command("dbid", "postgres", "shop_wt_f_12")[3:] == [
         "dropdb", "-U", "postgres", "--if-exists", "shop_wt_f_12"]
-    for not_a_copy in ("shop", "shop_wt_x; drop", "wt"):
+    # The test database of a copy is a copy's name with `test_` before it.
+    assert dev_stack.drop_database_command("dbid", "postgres", "test_shop_wt_f_12")[-1] == "test_shop_wt_f_12"
+    for not_a_copy in ("shop", "shop_wt_x; drop", "wt", "test_shop"):
         with pytest.raises(dev_stack.WorktreeError):
             dev_stack.drop_database_command("dbid", "postgres", not_a_copy)
 
@@ -919,3 +922,147 @@ def test_down_removes_the_backends_volume_and_reports_one_that_is_gone_or_stuck(
     state["fail"] = {f"volume rm {OWN}": (1, "Error response from daemon: remove x: volume is in use")}
     assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--keep-worktree"]) == 1
     assert f"left      {OWN}: Error response from daemon: remove x: volume is in use" in capsys.readouterr().out
+
+
+# --- the copy's test database, and the frontend's labelled volume (A145 gaps 31 and 32) ---------------------
+
+TEST_COPY = "test_shop_wt_f_12"
+
+
+def fake_databases(monkeypatch, calls: list, present: set[str]) -> None:
+    """The main stack's database holds exactly `present`; a `dropdb` in `calls` removes a name."""
+    def exists(container, user, name, cwd):
+        return name in present and name not in dropped(calls)
+    monkeypatch.setattr(dev_stack, "database_exists", exists)
+
+
+def dropped(calls: list) -> list[str]:
+    return [c[-1] for c in calls if c[:2] == ["docker", "exec"] and "dropdb" in c]
+
+
+def test_down_dry_run_prints_the_drop_of_the_copy_and_of_its_test_database(project_be, capsys):
+    main, _, _ = project_be
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--dry-run", "--keep-worktree"]) == 0
+    run_lines = would_run(capsys.readouterr().out)
+    drops = [line for line in run_lines if "dropdb" in line]
+    assert drops == [f"docker exec <db container> dropdb -U postgres --if-exists {name}"
+                     for name in ("shop_wt_f_12", TEST_COPY)]
+
+
+def test_down_drops_the_test_database_with_the_copy_and_only_that_name(project_be, monkeypatch, capsys):
+    main, calls, state = project_be
+    state["lenient"] = True
+    # Other databases that a pattern would catch: the main one, its test database, another worktree's pair.
+    fake_databases(monkeypatch, calls, {"shop", "test_shop", "shop_wt_f_12", TEST_COPY, "shop_wt_g_1", "test_shop_wt_g_1"})
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--keep-worktree"]) == 0
+    out = capsys.readouterr().out
+    assert "removed   database shop_wt_f_12 (the worktree's copy; shop is untouched)" in out
+    assert f"removed   database {TEST_COPY} (the test runner's database for the copy; shop is untouched)" in out
+    assert dropped(calls) == ["shop_wt_f_12", TEST_COPY]
+
+
+def test_down_drops_a_test_database_left_after_the_copy_is_gone(project_be, monkeypatch, capsys):
+    main, calls, state = project_be
+    state["lenient"] = True
+    fake_databases(monkeypatch, calls, {TEST_COPY})
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--keep-worktree"]) == 0
+    out = capsys.readouterr().out
+    assert "absent    database shop_wt_f_12" in out and f"removed   database {TEST_COPY}" in out
+    assert dropped(calls) == [TEST_COPY]
+
+
+def test_down_says_absent_for_a_test_database_that_a_copy_run_never_made(project_be, monkeypatch, capsys):
+    main, calls, state = project_be
+    state["lenient"] = True
+    fake_databases(monkeypatch, calls, {"shop_wt_f_12"})
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--keep-worktree"]) == 0
+    out = capsys.readouterr().out
+    assert f"absent    database {TEST_COPY}" in out and dropped(calls) == ["shop_wt_f_12"]
+
+
+def test_down_after_a_shared_database_run_says_nothing_about_test_databases(project_be, monkeypatch, capsys):
+    # --db shared made no copy, so neither database exists: the output holds the copy's old "absent" line only.
+    main, calls, state = project_be
+    state["lenient"] = True
+    fake_databases(monkeypatch, calls, {"shop", "test_shop"})
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--keep-worktree"]) == 0
+    out = capsys.readouterr().out
+    assert "absent    database shop_wt_f_12" in out and "test_" not in out
+    assert dropped(calls) == []
+
+
+def test_down_leaves_a_test_database_it_cannot_drop_and_exits_1(project_be, monkeypatch, capsys):
+    main, calls, state = project_be
+    state["lenient"] = True
+    state["fail"] = {f"dropdb -U postgres --if-exists {TEST_COPY}": (1, "dropdb: database is being accessed")}
+    fake_databases(monkeypatch, calls, {"shop_wt_f_12", TEST_COPY})
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--keep-worktree"]) == 1
+    out = capsys.readouterr().out
+    assert "removed   database shop_wt_f_12" in out
+    assert f"left      database {TEST_COPY}: dropdb: database is being accessed" in out
+
+
+def test_down_never_drops_a_test_database_whose_name_postgres_would_cut(project_be, monkeypatch, capsys):
+    # `test_` + a 63-character copy is 68 characters; PostgreSQL keeps the first 63, which are another name.
+    main, calls, state = project_be
+    state["lenient"] = True
+    long_name = "d" * 60
+    copy = dev_stack.worktree_database(long_name, "f-12")
+    monkeypatch.setattr(dev_stack, "override_database", lambda compose, backend: {
+        "user": "postgres", "database": long_name, "name_env": "DB_NAME", "override": main / "x.yml"})
+    fake_databases(monkeypatch, calls, {copy})
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--keep-worktree"]) == 1
+    out = capsys.readouterr().out
+    assert f"removed   database {copy}" in out and "drop it by hand" in out
+    assert dropped(calls) == [copy]
+
+
+def test_down_keep_database_leaves_the_test_database_too(project_be, capsys):
+    main, _, _ = project_be
+    assert dev_stack.main(["worktree", "down", "f-12", "--repo", str(main), "--dry-run", "--keep-worktree",
+                           "--keep-database"]) == 0
+    assert "test_" not in capsys.readouterr().out
+
+
+NM = "shop-wt-f-12-node_modules"
+
+
+def test_up_dry_run_creates_the_frontends_node_modules_volume_with_the_label_before_docker_run(project, capsys):
+    main, _ = project
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--dry-run"]) == 0
+    run_lines = would_run(capsys.readouterr().out)
+    create = f"docker volume create --label ak.worktree=f-12 {NM}"
+    start = next(i for i, line in enumerate(run_lines) if line.startswith("docker run -d --name shop-wt-f-12"))
+    assert run_lines.index(create) < start and f"-v {NM}:/app/node_modules" in run_lines[start]
+
+
+def test_up_with_a_backend_creates_the_same_labelled_volume_before_the_frontend(project_be, capsys):
+    main, _, _ = project_be
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--dry-run", "--backend"]) == 0
+    run_lines = would_run(capsys.readouterr().out)
+    create = f"docker volume create --label ak.worktree=f-12 {NM}"
+    start = next(i for i, line in enumerate(run_lines) if line.startswith("docker run -d --name shop-wt-f-12"))
+    assert run_lines.index(create) < start
+
+
+def run_up(main: Path, monkeypatch, capsys) -> str:
+    monkeypatch.setattr(dev_stack, "wait_container", lambda *a, **k: (True, "ok"))
+    monkeypatch.setattr(dev_stack, "warm_page", lambda *a, **k: (True, "ok"))
+    assert dev_stack.main(["worktree", "up", "feature/F-12", "--repo", str(main), "--name", "f-12"]) == 0
+    return capsys.readouterr().out
+
+
+def test_up_creates_a_missing_node_modules_volume_and_reuses_one_that_exists(project_be, monkeypatch, capsys):
+    main, calls, state = project_be
+    state["lenient"] = True
+    state["fail"] = {f"volume inspect {NM}": (1, "no such volume")}
+    out = run_up(main, monkeypatch, capsys)
+    assert ["docker", "volume", "create", "--label", "ak.worktree=f-12", NM] in calls
+    assert f"present   volume {NM}" not in out
+
+    calls.clear()
+    state["fail"] = {}
+    shutil.rmtree(main / ".claude" / "worktrees" / "f-12")  # the fake git made the folder; start from none again
+    out = run_up(main, monkeypatch, capsys)
+    assert f"present   volume {NM} (reused with its data; worktree down removes it)" in out
+    assert not any(c[:3] == ["docker", "volume", "create"] for c in calls)

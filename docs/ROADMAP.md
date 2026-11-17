@@ -22,7 +22,9 @@ still open.
   - a stage card weighs 85-176 KB (A141);
   - installation needs a manual `pip install`;
   - there is one source (Access) and one target (Django REST + React).
-- Measured on one real screen run (A145); A141, A142 and A143 are not yet closed by it.
+- Measured on one real screen run (A145). As of 2026-11-17, releases 2.36.0 to 2.38.0 shipped the fixes
+  that run asked for (under Stage 1 and Stage 2 below); none of them has run in a second screen run yet,
+  so A141 to A143 stay open.
 - Still open: gate G4 is run by a project's own script (A86), the runtime capture does not
   follow a form's opening code (A93), and deployment and environments are deferred (A87).
 - The backlog was split on 2026-11-11: of its 116 entries, 64 still named work to build and
@@ -101,7 +103,7 @@ screen run outranks this table: an entry a run trips on moves to the top of Wave
 
 | # | Entry | What is left | Why here |
 | :--- | :--- | :--- | :--- |
-| 1 | A143, A145 | A worktree gets a frontend and no backend; the brief prints the main stack's commands; the scope names no report; the parent card lacks the arguments of G4 and of the owner review | The first measured run built the backend by hand, overrode every command, and failed G2 and G4 once each for these reasons |
+| 1 | A143, A145 | Done: in A145 gaps 1 to 6, 8, 11, 12, 23 and 31 to 33 (a worktree backend with its own database copy, the brief's worktree commands, the report named in the scope, the parent card's arguments for G4 and the owner review); the worktree backend ran once for real. Left: the rest of A145, and a second screen run that shows the fixes work | The first measured run built the backend by hand, overrode every command, and failed G2 and G4 once each for these reasons |
 | 2 | A119 | The gates' lint and test commands do not check the stack first | A stopped database is reported as failing tests |
 | 3 | A84, A85, A86 | Nothing enforces G4; a result's age is not checked; parity is read, not run; citations are read for Python only | A green G4 that nothing ran is the costliest wrong answer in the pipeline |
 | 4 | A111 | A pipeline stop is not recorded as state; there is no run-state file | The status view of this stage, and Stage 2's run state, are built on it |
@@ -169,6 +171,10 @@ screen run outranks this table: an entry a run trips on moves to the top of Wave
 - A small web page for the owner: the decision queue, screen review, and the changes to each
   phase.
 - Each run records its measurements without being asked.
+
+Started: A146 item 1, spec selection for Stage 4b, with a per-screen declaration in 2.38.0, and the
+measure of A147 (tokens and pauses, 2.37.0) are done. Neither has run on a real project yet. The other
+items of A146 (2 and 3) and A147's cost items 1 to 7 are open.
 
 Done when: a new project goes from install to its first accepted screen with no script typed
 by a person.

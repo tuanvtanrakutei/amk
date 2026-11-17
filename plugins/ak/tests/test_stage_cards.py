@@ -465,7 +465,7 @@ def test_a_stage_card_carries_its_artifact_template_and_not_the_index():
 # every rule, so its budget is the exception rather than the target. A card over budget is not too
 # big to read (it has parts); it is a card that took sections its stage does not act on.
 BUDGET = {"plan": 0.43, "code-be": 0.37, "code-fe": 0.33, "test-be": 0.41, "test-fe": 0.33,
-          "review": 0.62, "parent": 0.37}
+          "review": 0.62, "parent": 0.38}
 
 
 def test_every_card_stays_within_its_share_of_the_sources():

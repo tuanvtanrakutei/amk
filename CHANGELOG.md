@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `dev_stack.py worktree down` also drops the test database of the copy (`test_<copy name>`), which Django's test runner creates in the main stack's database container and `down` left behind (A145 gap 31). It drops that exact name in the same container and the same way as the copy, and says so on its own line (`removed database ...` or `absent`); never a pattern, never another database. A name PostgreSQL would cut at 63 characters is not dropped, because the cut name could be another database; `down` says so and exits 1. With `--db shared` no copy exists, and `down` says nothing about test databases. `--dry-run` prints the command.
+- `dev_stack.py worktree up` creates the frontend's `node_modules` volume itself with the `ak.worktree=<slug>` label, before `docker run` would create it without one, so every volume of a worktree can be found by label (A145 gap 32). A volume that already exists is reused and reported as `present`.
+- `adr.py`: `registry_screens` kept the Active Screens rows for the `screen` column but returned None for `screen_key` when a heading followed the table, because it reset its column at every heading. It now remembers the column it found, and starts a new table at the first line that is not a row, as `screen_record.find_tables` does.
+
+### Changed
+
+- The permission row of the `PROJECT_CONFIG.md` template for a worktree's containers and database copy states its limits as the limit granted, not as an example (A145 gap 33): containers `<project>-wt-*` and `<project>-wtbe-*`, volumes `<project>-wt-<slug>-*` and `<project>-wtbe-<slug>_*`, and databases ending `_wt_<slug>`, which also covers the copy's test database.
+- The workflow manual's section "Another Branch Runs In A Worktree Of Its Own" and parallelism rule 4 are clearer. They name the commands and documents (`dev_stack.py status`, the `PROJECT_CONFIG.md` §14 row, §12 for `WORKTREE_BACKEND_ENV`) and the real arguments of `stage_brief.py --worktree`. They say plainly what a worktree lacks without the copied files, use `worktree e2e`, and give one criterion for `--backend`: use it when the branch changes backend code, which for a screen is when its `be_mode` is not `skip`. Every rule, command and the permission question are as before.
+- The `parent` stage card's budget is 38% of its sources, from 37% (`test_stage_cards.py`). The card holds 37.1% after the manual's wording above; the other budgets are unchanged and the cards are regenerated.
+
 ## [2.38.0] - 2026-11-17
 
 A screen can name its e2e spec and the paths it owns in two optional registry columns, so Stage 4b runs only the specs a change touches on a project whose screens share one module (A146). It was compared with a real project's own selector on 30 commits and never chose fewer specs; no Stage 4b round has used it yet.
@@ -1010,6 +1024,14 @@ works.
   correctly. A field-count check alone would have missed a renamed column, which is why
   the header comparison is part of the check and not a refinement of it.
 
+- `BACKEND_CODING.md` sections 8.4-8.5 and a matching `BACKEND_TESTING.md` coverage bullet: rules for
+  **import and upload** endpoints. Section 8 previously covered output only, so the first upload endpoint
+  in a project had to invent its own policy for extension and size limits, CSV decode order, header
+  matching, operator-visible row numbers, and the transaction boundary of a replace-all. Section 8.5
+  records why a structural failure and a per-row failure must not share a status code: the client has to
+  choose between showing a message and showing a table, and an error body is the wrong place to learn
+  which. Generalized from a real screen that imports a legacy CSV contract the same project exports.
+
 ### Changed
 
 - **The evidence-class gate now runs where its answer is stored (A26).**
@@ -1292,18 +1314,6 @@ findings and the remaining work; this release lands the cross-cutting half.
 - Simplify the public README to the user journey: install, initialize one app, and ask an agent.
 
 All notable changes to this project are documented in this file. The format follows Keep a Changelog principles and versions use semantic versioning.
-
-## [Unreleased]
-
-### Added
-
-- `BACKEND_CODING.md` sections 8.4-8.5 and a matching `BACKEND_TESTING.md` coverage bullet: rules for
-  **import and upload** endpoints. Section 8 previously covered output only, so the first upload endpoint
-  in a project had to invent its own policy for extension and size limits, CSV decode order, header
-  matching, operator-visible row numbers, and the transaction boundary of a replace-all. Section 8.5
-  records why a structural failure and a per-row failure must not share a status code: the client has to
-  choose between showing a message and showing a table, and an error body is the wrong place to learn
-  which. Generalized from a real screen that imports a legacy CSV contract the same project exports.
 
 ### Planned
 
