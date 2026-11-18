@@ -439,12 +439,14 @@ def check_registry(f: Findings, docs_dir: str, registry_path: str) -> None:
     # the first table mentioning "screen" matched a legend table earlier in the file
     # and declared a perfectly good registry unparseable.
     header = None
-    for line in text.split("\n"):
+    header_line = 0
+    for number, line in enumerate(text.split("\n"), 1):
         if not line.startswith("|"):
             continue
         cells = [c.strip().strip("*` ").lower() for c in line.split("|")]
         if "status_be" in cells and "status_fe" in cells:
             header = cells
+            header_line = number
             break
     if header is None:
         f.add("HIGH", "registry-unparseable", where_base,
@@ -465,8 +467,15 @@ def check_registry(f: Findings, docs_dir: str, registry_path: str) -> None:
 
     keys: dict[str, int] = {}
     prefixes: dict[str, int] = {}
+    # Only the Active Screens table: the rows that follow its header, to its first line that is not
+    # a row. Another table (Removed From Scope, Future Scope) has its own columns, and reading its
+    # rows by these indexes raised a duplicate key for two rows that shared a status.
     for line_no, line in enumerate(text.split("\n"), 1):
-        if not line.startswith("|") or set(line.strip()) <= set("|- "):
+        if line_no <= header_line:
+            continue
+        if not line.startswith("|"):
+            break
+        if set(line.strip()) <= set("|- "):
             continue
         cells = [c.strip() for c in line.split("|")]
         if len(cells) <= max(i_be, i_fe) or cells == header:
@@ -506,6 +515,48 @@ def check_registry(f: Findings, docs_dir: str, registry_path: str) -> None:
                           % (prefix, prefixes[prefix]))
                 else:
                     prefixes[prefix] = line_no
+    check_removed(f, text, where_base, keys)
+
+
+def check_removed(f: Findings, text: str, where_base: str, active_keys: dict[str, int]) -> None:
+    """The Removed From Scope table: a screen dropped after it was built. Nothing works on these rows.
+
+    A key that is also in Active Screens is a screen the pipeline would still plan; a status
+    outside the vocabulary is one no reader knows.
+    """
+    lines = text.split("\n")
+    start = next((n for n, line in enumerate(lines)
+                  if re.match(r"^#{1,6}\s+Removed From Scope\b", line, re.IGNORECASE)), None)
+    if start is None:
+        return
+    header: list[str] | None = None
+    for n in range(start + 1, len(lines)):
+        line = lines[n]
+        if re.match(r"^#{1,6}\s", line):
+            return
+        if not line.startswith("|"):
+            if header is not None:
+                return
+            continue
+        cells = [c.strip().strip("*` ") for c in line.strip().strip("|").split("|")]
+        if header is None:
+            header = [c.lower() for c in cells]
+            continue
+        if set(line.strip()) <= set("|-: "):
+            continue
+        row = dict(zip(header, cells))
+        where = "%s:%d" % (where_base, n + 1)
+        key = row.get("screen_key", "")
+        if key and "{{" not in key and key in active_keys:
+            f.add("HIGH", "registry-removed-and-active", where,
+                  "screen_key %r is in Removed From Scope and in Active Screens (line %d): "
+                  "it is dropped or it is active, not both" % (key, active_keys[key]))
+        status = row.get("status when dropped", "")
+        # One status, or `<back-end> / <front-end>` when the two tracks differed.
+        parts = [part.strip("*` ") for part in status.split("/")]
+        if status and "{{" not in status and (len(parts) > 2 or any(part not in REGISTRY_STATUSES for part in parts)):
+            f.add("MEDIUM", "registry-status-unknown", where,
+                  "status when dropped is %r: one status of the vocabulary, or two separated by `/`" % status)
 
 
 # ----------------------------------------------------------- checklist checks

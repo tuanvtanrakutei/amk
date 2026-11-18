@@ -8,6 +8,8 @@
     $ak decisions --app-root P --link Q5=5      record that Q5 was posted as Q&A 5, then build
     $ak decisions --app-root P --decide --by N  put the decider's open dispositions to them,
                                                 record the answers, then build
+    $ak decisions --app-root P --record FILE    turn a hand-written record in input/target-intent/
+                                                into evidence and close the items its rows decide
 
 The register already says who can answer each open item, what waits on it, and what the
 pipeline proceeds on meanwhile (slice 1). This puts that in the order a person works in:
@@ -35,9 +37,15 @@ default, `N=<choice>` overrides one. Each answer is a row of a TARGET_INTENT rec
 `input/target-intent/` and an evidence item citing it, and the item is closed against that
 evidence - an answer is evidence, never queue text.
 
-Writes nothing but its own three outputs - the register only for `--link` and `--decide`, and
-the evidence register and a target-intent record only for `--decide`, with every previous
-register kept under `.ak/backups/`. It will not overwrite a QuestionList.md or a Decisions.md
+`--record` (A148) is for a decision a person wrote: a customer's change of scope arrives as a
+document, and nothing made it evidence. The record must name `Decided by` and `Decided on` and
+hold a table with `Item` and `Decision` columns; each row becomes one TARGET_INTENT item citing the
+file by its SHA-256, and closes the register item of that code when it is open. The file itself is
+never written, and a record already cited is refused.
+
+Writes nothing but its own three outputs - the register only for `--link`, `--decide` and
+`--record`, and the evidence register for `--decide` and `--record` (a target-intent record only
+for `--decide`), with every previous register kept under `.ak/backups/`. It will not overwrite a QuestionList.md or a Decisions.md
 it did not write: one project's question list was written by hand with its own question
 numbers, which is how A12 happened.
 
@@ -47,6 +55,7 @@ reference that points nowhere), 2 when the command cannot run.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -66,6 +75,7 @@ import decision_place as da_place  # noqa: E402
 import decision_batch as batch  # noqa: E402
 import decision_page as dpage  # noqa: E402
 import decision_precheck as dp  # noqa: E402
+import decision_record as drec  # noqa: E402
 import decision_queue as dq  # noqa: E402
 import decision_register as dr  # noqa: E402
 import workspace as workspace_contract  # noqa: E402
@@ -226,6 +236,89 @@ def decide(space: workspace_contract.Workspace, output: Path, register_file: Pat
     return True
 
 
+def record_file(space: workspace_contract.Workspace, output: Path, register_file: Path,
+                register: dict[str, Any], parties: dq.Parties | None, args: argparse.Namespace) -> bool:
+    """Turn a hand-written decision record into evidence (A148). Returns True when written.
+
+    The record is never touched: it is the customer's statement and the evidence carries its
+    SHA-256. Each row becomes one TARGET_INTENT item; a row naming an open register item also
+    closes it, and a row naming a closed item or none (a new decision code) closes nothing.
+    """
+    folder = space.input_dir("target-intent").resolve()
+    path = Path(args.record)
+    if not path.is_absolute() and not path.exists():
+        path = space.root / path
+    path = path.resolve()
+    if folder not in path.parents:
+        raise Problem(f"nothing recorded: {args.record} is not under {folder}; a decision record "
+                      "lives in input/target-intent/")
+    if not path.is_file():
+        raise Problem(f"nothing recorded: {args.record} is not a file")
+    raw = path.read_bytes()
+    try:
+        record = drec.parse(raw.decode("utf-8-sig"))
+        people = ((parties.parties.get(dq.DECIDER) if parties else None) or {}).get("people") or []
+        person = record.person(people)
+    except (drec.RecordProblem, UnicodeDecodeError) as problem:
+        raise Problem(f"nothing recorded: {problem}") from None
+
+    relative = path.relative_to(space.root.resolve()).as_posix()
+    evidence_file = dr.evidence_path(output)
+    evidence = dr.read_register(evidence_file)
+    existing = list(evidence.get("items") or [])
+    already = [str(i.get("id")) for i in existing if str(i.get("source_path") or "") == relative]
+    if already:
+        raise Problem(f"nothing recorded: {relative} is already recorded as {', '.join(already)}; "
+                      "record a change as a new record, not by recording this one again")
+
+    entries = register["entries"]
+    by_id = {str(e["id"]): e for e in entries if e.get("id")}
+    phases = dr.phase_documents(output)
+    serial = batch.next_serial(existing, str(register.get("app_id") or ""))
+    app = str(register.get("app_id") or "")
+    digest = hashlib.sha256(raw).hexdigest()
+    created_at = datetime.now().astimezone().isoformat(timespec="seconds")
+    made = [batch.target_item(
+        app, serial=serial + offset, phase=max(phases) if phases else 1, code=row.code,
+        statement=drec.statement(row),
+        notes=(f"The decider's decision on {row.code}, read from a record a person wrote and recorded "
+               "with `$ak decisions --record`. It says what the replacement does, and nothing about "
+               "what the legacy application does (EC-07)."
+               + ("" if record.decided_on_cell == record.decided_on else
+                  f" The record's `Decided on` cell reads: {record.decided_on_cell}.")),
+        decided_by=person, decided_on=record.decided_on, created_at=created_at,
+        run_id=str((existing[-1] if existing else {}).get("run_id") or "decisions"),
+        record_path=relative, digest=digest, source_location=f"row {row.code}")
+        for offset, row in enumerate(record.rows)]
+    problems = _schema_problems(made)
+    if problems:
+        raise Problem("nothing recorded: the evidence items would not validate: " + "; ".join(problems[:3]))
+
+    closing = [m for m in made if m["attribution"]["question_id"] in by_id
+               and dq.is_open(by_id[m["attribution"]["question_id"]])]
+    for item in made:
+        code = item["attribution"]["question_id"]
+        if item in closing:  # the same dict, not an equal one
+            state = "closes it"
+        elif code in by_id:
+            state = "already closed, nothing closed"
+        else:
+            state = "in no register, nothing closed"
+        print(f"{code}: {item['id']} ({state})")
+    if args.dry_run:
+        print(f"dry run: would write {len(made)} evidence item(s) citing {relative}, "
+              f"closing {len(closing)} item(s)")
+        return False
+    for line in batch.close(entries, closing):
+        print(f"closes: {line}")
+    backup = dr.write_register(space, evidence_file, {**evidence, "items": existing + made})
+    print(f"wrote {evidence_file}; the previous file is {backup}")
+    if closing:
+        backup = dr.write_register(space, register_file, register)
+        print(f"wrote {register_file}; the previous file is {backup}")
+    return True
+
+
 def assume(space: workspace_contract.Workspace, output: Path, register_file: Path,
            register: dict[str, Any], parties: dq.Parties | None, args: argparse.Namespace) -> None:
     """Allocate an assumption and make it the question's default (A80)."""
@@ -298,6 +391,10 @@ def main() -> int:
     parser.add_argument("--note", action="append", default=[], metavar="ITEM=TEXT",
                         help="With --decide: what narrows the decision on ITEM, written beside it "
                              "in the record and its evidence, e.g. the part of a Mitigation not taken.")
+    parser.add_argument("--record", metavar="FILE",
+                        help="Turn a hand-written decision record in input/target-intent/ into "
+                             "TARGET_INTENT evidence, closing the open items its rows decide. "
+                             "Who and when come from the record.")
     parser.add_argument("--place", action="append", default=[], metavar="ID=F-nnn[,F-nnn]",
                         help="Place a business rule or a risk on the screens it belongs to, so the "
                              "modernize scope stops linking it by evidence; `ID=` removes it. Needs --by.")
@@ -316,6 +413,9 @@ def main() -> int:
         parser.error("--assume writes the register; run it apart from --decide and --party")
     if args.assume and not (args.that and args.if_wrong and args.by):
         parser.error("--assume needs --that, --if-wrong and --by")
+    if args.record and (args.decide or args.party or args.assume or args.place or args.by or args.on):
+        parser.error("--record takes who decided and when from the record and writes the evidence; "
+                     "run it apart from --decide, --party, --assume, --place, --by and --on")
     if args.place and (args.decide or args.party or args.assume):
         parser.error("--place writes the register; run it apart from --decide, --party and --assume")
 
@@ -354,6 +454,9 @@ def main() -> int:
             else:
                 backup = dr.write_register(space, register_file, register)
                 print(f"wrote {register_file}; the previous file is {backup}")
+
+        if args.record:
+            record_file(space, output, register_file, register, parties, args)
 
         if args.decide:
             decide(space, output, register_file, register, parties, interviews, policy, args)

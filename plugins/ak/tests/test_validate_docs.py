@@ -572,3 +572,77 @@ def test_a_config_section_the_template_has_and_the_project_lacks_is_reported(tmp
     quiet = validate_docs.Findings()
     validate_docs.check_config_sections(quiet, str(docs), str(MODERNIZE_SCRIPTS.parent), str(docs / "PROJECT_CONFIG.md"))
     assert quiet.rows == []
+
+
+# --- Removed From Scope (A148) -------------------------------------------------
+
+ACTIVE_TABLE = (
+    "## Active Screens\n\n"
+    "| # | screen | screen_key | status_be | status_fe |\n|---|---|---|---|---|\n"
+    "| 1 | `OrderEntry` | `order-entry` | `verified` | `verified` |\n\n")
+
+
+def _registry_text(tmp_path: Path, text: str) -> list:
+    docs = tmp_path / "docs"
+    docs.mkdir(exist_ok=True)
+    path = docs / "Screens_Registry.md"
+    path.write_text(text, encoding="utf-8")
+    findings = validate_docs.Findings()
+    validate_docs.check_registry(findings, str(docs), str(path))
+    return [(sev, kind) for sev, kind, _where, _why in findings.rows]
+
+
+def _removed(*rows: str) -> str:
+    return ("## Removed From Scope\n\n| # | screen | screen_key | status when dropped | decision | built code |\n"
+            "|---|---|---|---|---|---|\n" + "".join(r + "\n" for r in rows) + "\n## Future Scope\n")
+
+
+def test_removed_rows_sharing_a_status_are_not_a_duplicate_key(tmp_path: Path) -> None:
+    assert _registry_text(tmp_path, ACTIVE_TABLE + _removed(
+        "| 1 | `OldReport` | `old-report` | `verified` | `Scope_2026-11-01.md` | none |",
+        "| 2 | `OldQuery` | `old-query` | `verified` | `Scope_2026-11-01.md` | none |")) == []
+
+
+def test_a_key_both_active_and_removed_is_high(tmp_path: Path) -> None:
+    assert _registry_text(tmp_path, ACTIVE_TABLE + _removed(
+        "| 1 | `OrderEntry` | `order-entry` | `verified` | `Scope_2026-11-01.md` | none |")
+    ) == [("HIGH", "registry-removed-and-active")]
+
+
+def test_an_unknown_status_when_dropped_is_medium(tmp_path: Path) -> None:
+    assert _registry_text(tmp_path, ACTIVE_TABLE + _removed(
+        "| 1 | `OldReport` | `old-report` | `built` | `Scope_2026-11-01.md` | none |",
+        "| 2 | | | | | |")) == [("MEDIUM", "registry-status-unknown")]
+
+
+def test_an_empty_active_table_with_removed_rows_is_still_empty(tmp_path: Path) -> None:
+    repo, docs = _checklist_project(tmp_path, "| 1 | `{{SCREEN_1}}` | `{{SCREEN_1_KEY}}` | `not_started` | `not_started` |")
+    registry = docs / "Screens_Registry.md"
+    registry.write_text(registry.read_text(encoding="utf-8").replace(
+        "\n\n## Future Scope\n", "\n\n" + _removed(
+            "| 1 | `OldReport` | `old-report` | `verified` | `Scope_2026-11-01.md` | none |")), encoding="utf-8")
+
+    findings = validate_docs.Findings()
+    validate_docs.check_checklist(findings, str(docs), str(docs / "PROJECT_CONFIG.md"), str(registry), str(repo))
+
+    assert any(r[1] == "checklist-registry-empty" for r in findings.rows)
+
+
+def test_a_status_pair_when_dropped_is_read_as_two_statuses(tmp_path: Path) -> None:
+    assert _registry_text(tmp_path, ACTIVE_TABLE + _removed(
+        "| 1 | `OldReport` | `old-report` | verified / verified | `Scope_2026-11-01.md` | none |",
+        "| 2 | `OldQuery` | `old-query` | `implemented` / `verified` | `Scope_2026-11-01.md` | none |")) == []
+    assert _registry_text(tmp_path, ACTIVE_TABLE + _removed(
+        "| 1 | `OldReport` | `old-report` | verified / done | `Scope_2026-11-01.md` | none |",
+        "| 2 | `OldQuery` | `old-query` | verified / verified / verified | `Scope_2026-11-01.md` | none |")
+    ) == [("MEDIUM", "registry-status-unknown")] * 2
+
+
+def test_a_removed_table_without_a_number_column_is_read_by_its_headers(tmp_path: Path) -> None:
+    table = ("## Removed From Scope\n\n| screen | screen_key | status when dropped | decision | built code |\n"
+             "|---|---|---|---|---|\n")
+    assert _registry_text(tmp_path, ACTIVE_TABLE + table
+                          + "| `OldReport` | `old-report` | `verified` / `verified` | a record | none |\n") == []
+    assert _registry_text(tmp_path, ACTIVE_TABLE + table
+                          + "| `OrderEntry` | `order-entry` | `verified` / `done` | a record | none |\n"
+                          ) == [("HIGH", "registry-removed-and-active"), ("MEDIUM", "registry-status-unknown")]

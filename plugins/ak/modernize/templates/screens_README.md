@@ -2,7 +2,7 @@
 
 > **Template.** Copy to `{{DOCS_DIR}}/screens/README.md`. Audience: person.
 
-One folder per screen, named by the screen's `screen_key` in `Screens_Registry.md`: the key is stable, ASCII, and needs no escaping in a link. Each file is named for what it does, not for the stage that writes it. The index of screens is the registry; this folder keeps none of its own.
+One folder per screen, named by the screen's `screen_key` in `Screens_Registry.md`: the key is stable, ASCII, and needs no escaping in a link. Each file is named for what it does, not for the stage that writes it. The index of screens is the registry; this folder keeps none of its own. A screen dropped after it was built keeps its folder, and the registry's Removed From Scope section says why.
 
 <!-- card: none -->
 ## A Screen's Folder

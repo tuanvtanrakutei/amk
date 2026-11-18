@@ -229,3 +229,37 @@ def test_a_twin_in_the_new_layout_is_read_from_its_folder(tmp_path: Path) -> Non
     assert run(docs).returncode == 0
     assert draft(docs).decode("utf-8").startswith("<!-- ak:twin-draft from=screen-F002")
     assert not (docs / "Screen_plans" / "ProduceOrder.md").exists()
+
+
+REMOVED_REGISTRY = """# Screens Registry
+
+## Active Screens
+
+| # | screen | screen_key | url_segment | module | module_prefix | fe_route | status_be | status_fe |
+|---|---|---|---|---|---|---|---|---|
+| 1 | FoodOrder | screen-F002 | food-order | orders | FO | /orders/food-order | verified | verified |
+| 2 | ProduceOrder | screen-F007 | produce-order | orders | PO | /orders/produce-order | planned | planned |
+
+## Removed From Scope
+
+| # | screen | screen_key | status when dropped | decision | built code |
+|---|---|---|---|---|---|
+| 1 | DroppedOrder | screen-F010 | verified | Scope_2026-11-01.md | backend/app/orders/dropped.py |
+
+## Future Scope
+
+| # | screen | screen_key (proposed) | module (proposed) |
+|---|---|---|---|
+| 1 | LaterOrder | screen-F011 | orders |
+"""
+
+
+def test_a_removed_or_future_screen_is_never_a_twin(tmp_path: Path) -> None:
+    docs = docs_with(tmp_path, registry=REMOVED_REGISTRY)
+    (docs / "Screen_plans" / "DroppedOrder.md").write_bytes(PLAN.encode("utf-8"))
+    for dropped in ("DroppedOrder", "screen-F010"):
+        done = run(docs, twin=dropped)
+        assert done.returncode == 2 and "no row for the twin" in done.stderr
+    done = run(docs, screen="DroppedOrder")
+    assert done.returncode == 2 and "no row for the screen" in done.stderr
+    assert data_of(run(docs, "--json"))["twin"] == "screen-F002"

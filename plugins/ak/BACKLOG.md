@@ -16,6 +16,44 @@ This file holds the entries with work still to do. The stage each one belongs to
 ## Open
 
 
+### A148 - a customer changed scope after screens were built, and the records, the evidence and the registry had no way to say so
+
+**Measured 2026-11-18 on a live project**: four screens that were built and verified were dropped by the
+customer, and two screens that had been deferred were brought back. Three things in the kit could not say it:
+
+1. **A later record could not bring an object back into scope.** `scope_dispositions` knew `out of scope`,
+   `deferred`, `future scope` and `read-only`, and no word for "in scope again". The records were also read
+   in file-name order, which is wrong for dates in general and for the kit's own same-day batches
+   (`..._2026-10-02-2.md` sorts before `..._2026-10-02.md`). The words were documented nowhere for people.
+2. **A hand-written decision record could not become evidence.** Only `$ak decisions --decide` wrote
+   TARGET_INTENT evidence, so a customer's document in `input/target-intent/` was read by the scope and
+   cited by nothing.
+3. **The screen registry had no section for a screen built and then dropped.** The Active table kept the
+   row, or the row was deleted and its history with it. Two readers also took any third table for screens:
+   `plan_from_twin.py` could pick a removed screen as a twin, and `validate_docs.py` raised a false duplicate
+   key for rows of another table.
+
+What the project did meanwhile: it reworded old rows to "superseded on <date>", appended the evidence with a
+throwaway script, and added a registry section by hand.
+
+**Done 2026-11-18** (all three, in one change; proved by tests on invented records and registries, not run on a
+real project):
+
+- `in scope` is a disposition word that lifts an earlier one. `contracts/to_be.py` `target_intent_records`
+  reads the records by decision date (the `Decided on` row, else the date in the file name, an undated one
+  oldest), then the `-N` batch, then name; the wireframes and the workspace inventory both use it.
+  `templates/target-intent.README.md` lists the words.
+- `$ak decisions --record <file>` turns a record under `input/target-intent/` into one TARGET_INTENT item per
+  row and closes the open register items the rows name. It refuses a record without `Decided by` or `Decided on`,
+  an unknown decider, a row without a code, and a record already recorded, and `--dry-run` writes nothing.
+- The registry template has a `## Removed From Scope` section. `plan_from_twin.py` reads only the Active
+  table, `validate_docs.py` checks Active rows for statuses and duplicates, and reports a key in both Active and
+  Removed (HIGH) or an unknown `status when dropped` (MEDIUM).
+
+What is not built: moving a registry row to Removed From Scope is by hand (no command); nothing lists the
+screens a record drops that are still Active; a record's `in scope` row does not reopen evidence or decisions
+that an earlier record closed.
+
 ### A147 - a screen with one report cost 2.7M agent tokens, and a change of one colour cost a full coding, test and review round
 
 **Measured 2026-11-11 to 2026-11-13 on a live project**, the screen of A145, kit 2.35.0. Nothing below is

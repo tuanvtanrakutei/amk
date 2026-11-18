@@ -24,6 +24,24 @@ Same requirement as `interviews/`, for the same reason: a scope decision that ca
 taken back to whoever made it cannot be revisited when it turns out to cost something.
 A record with no attribution is read as a draft and carries no weight.
 
+## What a row can say about an object
+
+A `.md` record can say what happens to a screen (or to one control, written `Screen.control`) in a
+table row: the first cell names the object, and a later cell starts with one of these words.
+
+| The cell starts with | The replacement |
+| :--- | :--- |
+| `out of scope` | does not include it |
+| `deferred` or `future scope` | does not include it now; it may come back |
+| `read-only` | shows it and does not edit it |
+| `in scope` | includes it again, whatever an earlier record said |
+
+Records are read in the order of their decision dates (the `Decided on` row, else the date in the
+file name), and a second record of one day (`..._2026-10-02-2.md`) after the first. The last record
+that names an object decides it, so a later record changes an earlier one without editing it.
+Example: a record of 2026-09-08 marks `Stores` as `deferred`; a record of 2026-11-02 with the row
+`| Stores | form | in scope; the customer wants it back |` brings it back.
+
 ## Records the kit writes here
 
 `$ak decisions --decide` puts the decider's open dispositions to them in the terminal: what the
@@ -32,6 +50,9 @@ default. The answers are written here as `{APP_ID}_Decisions_<date>.md`, in the 
 who decided, when, and from what - with one row per decision, and each row is cited by one
 TARGET_INTENT evidence item. Edit the decision by recording a new one, not by editing the file:
 the evidence item carries the file's SHA-256, so a changed file no longer matches what was cited.
+
+A record you write by hand becomes evidence with `$ak decisions --record <file>`: one evidence item
+per row of its `Item` / `Decision` table, closing the register items the rows name.
 
 ## What this evidence can and cannot do
 

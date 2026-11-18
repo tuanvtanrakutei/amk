@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import difflib
 import re
+from pathlib import Path
 from typing import Any, Iterable
 
 FIELD_ROLES = {"input", "display", "computed", "select", "checkbox", "listbox"}
@@ -539,7 +540,63 @@ def propose(screen: dict[str, Any], text: str, ids: dict[str, str],
 
 
 DISPOSITIONS = (("out of scope", "out of scope"), ("deferred", "deferred"),
-                ("future scope", "deferred"), ("read-only", "read-only"), ("read only", "read-only"))
+                ("future scope", "deferred"), ("read-only", "read-only"), ("read only", "read-only"),
+                ("in scope", "in scope"))
+
+_DATE = re.compile(r"(\d{4}-\d{2}-\d{2})(?:-(\d+))?")
+_UNDATED = "0000-00-00"
+
+
+DECIDED_ON_ROW = re.compile(r"^\s*\|\s*Decided on\s*\|([^|\n]*)(?:\||$)",
+                            re.IGNORECASE | re.MULTILINE)
+LEADING_DATE = re.compile(r"^[ \t`]*(\d{4}-\d{2}-\d{2})(?!\d)")
+
+
+def decided_on_cell(text: str) -> str | None:
+    """The cell of a record's `| Decided on | ... |` row, or None when it has no such row."""
+    found = DECIDED_ON_ROW.search(text)
+    return found.group(1).strip() if found else None
+
+
+def decided_on(text: str) -> str | None:
+    """The decision date of a record: the `YYYY-MM-DD` its `Decided on` cell STARTS with.
+
+    A person writes more than a date there (`2026-11-13 (customer); confirmed 2026-11-18`); the rest
+    is not read. A cell with no leading date gives None. The record order and `$ak decisions
+    --record` both read the date through this, so they never read one cell two ways.
+    """
+    cell = decided_on_cell(text)
+    found = LEADING_DATE.match(cell) if cell is not None else None
+    return found.group(1) if found else None
+
+
+def _record_order(path: Path, text: str) -> tuple[str, int, str]:
+    """(decision date, batch, file name): the order records are read in; the last one wins.
+
+    The date is the record's own `| Decided on | YYYY-MM-DD |` row, else the first date in its
+    file name, else a date before every other (an undated record is the oldest, so any dated
+    record overrides it). The batch is the `-N` right after the date in the file name: the kit
+    writes a second record of one day as `..._2026-10-02-2.md`, which sorts BEFORE the first by
+    name and must be read after it.
+    """
+    named = _DATE.search(path.name)
+    batch = int(named.group(2)) if named and named.group(2) else 1
+    date = decided_on(text) or (named.group(1) if named else _UNDATED)
+    return date, batch, path.name
+
+
+def target_intent_records(folder: Path) -> list[Path]:
+    """The `*.md` records of an `input/target-intent/` folder, oldest decision first.
+
+    `readme.md` is not a record. A caller that lets later records override earlier ones
+    (`scope_dispositions`) reads them in this order, so file-name order never decides.
+    """
+    keyed = []
+    for path in folder.glob("*.md"):
+        if path.name.lower() == "readme.md" or not path.is_file():
+            continue
+        keyed.append((_record_order(path, path.read_text(encoding="utf-8-sig")), path))
+    return [path for _, path in sorted(keyed, key=lambda k: k[0])]
 
 
 def scope_dispositions(records: Iterable[str]) -> dict[str, str]:
@@ -551,6 +608,10 @@ def scope_dispositions(records: Iterable[str]) -> dict[str, str]:
     is a screen, or `<screen>.<control>` for one control: a field `read-only` is shown, not
     edited; a control `out of scope` or `deferred` is not proposed. A record in any other
     shape is not read here, and says nothing.
+
+    `in scope` brings an object back: a later record lifts an earlier disposition, so the
+    object is absent from the result. The caller passes the records oldest first
+    (`target_intent_records`); the last record that mentions an object decides it.
     """
     found: dict[str, str] = {}
     for text in records:
@@ -564,6 +625,9 @@ def scope_dispositions(records: Iterable[str]) -> dict[str, str]:
             for cell in cells[1:]:
                 low = cell.lower()
                 hit = next((d for word, d in DISPOSITIONS if low.startswith(word)), None)
+                if hit == "in scope":
+                    found.pop(name, None)
+                    break
                 if hit:
                     found[name] = hit
                     break

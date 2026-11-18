@@ -92,6 +92,20 @@ def test_a_deferred_screen_goes_to_future_scope_with_its_reason(tmp_path, confor
     assert stores["reason"] == "deferred by a recorded decision"
 
 
+def test_a_later_record_brings_a_deferred_screen_back_whatever_the_file_names(tmp_path, conforming):
+    """Name order says `a_back` is first; its decision date says it is the later record."""
+    ws = make_workspace(tmp_path)
+    header = "| Decided by | Someone |\n| Decided on | {} |\n\n"
+    table = "| Object | Kind | In the replacement |\n|---|---|---|\n| Stores (F-006) | form | {} |\n"
+    (ws / "input" / "target-intent" / "z_deferred.md").write_text(
+        header.format("2026-10-01") + table.format("deferred"), encoding="utf-8")
+    (ws / "input" / "target-intent" / "a_back.md").write_text(
+        header.format("2026-10-09") + table.format("in scope"), encoding="utf-8")
+    found = workspace_inventory.inventory(str(ws))
+
+    assert [r["object"] for r in found["active"]] == ["Menu", "Orders", "Stores"]
+
+
 def test_a_workspace_whose_phase2_does_not_conform_is_not_seeded(tmp_path, monkeypatch):
     ws = make_workspace(tmp_path)
     monkeypatch.setattr(workspace_inventory, "conformance_gate", lambda root, doc: ("FAILS", "diagram_present"))

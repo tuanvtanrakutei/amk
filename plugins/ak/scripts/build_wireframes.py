@@ -87,8 +87,7 @@ def main() -> int:
     # A92. The neutral to-be beside each legacy screen, scoped by the project's recorded
     # decisions, so the two can be compared before any code exists.
     intent_dir = space.input_dir("target-intent")
-    records = [dr.read_text(p) for p in sorted(intent_dir.glob("*.md"))
-               if p.name.lower() != "readme.md"] if intent_dir.is_dir() else []
+    records = [dr.read_text(p) for p in to_be.target_intent_records(intent_dir)]         if intent_dir.is_dir() else []
     dispositions = to_be.scope_dispositions(records)
     ids = {s["name"]: s["id"] for s in screens if s["id"]}
     for s in screens:

@@ -208,6 +208,31 @@ def next_serial(evidence_items: list[dict[str, Any]], app: str, token: str = EVI
     return max(numbers, default=0) + 1
 
 
+def target_item(app: str, *, serial: int, phase: int, code: str, statement: str, notes: str,
+                decided_by: str, decided_on: str, created_at: str, run_id: str, record_path: str,
+                digest: str, source_location: str | None = None) -> dict[str, Any]:
+    """One TARGET_INTENT evidence item citing one row of a record.
+
+    `--decide` and `--record` both build theirs here, so a decision recorded either way has the
+    same fields and reads the same to the queue and the decisions page.
+    """
+    return {
+        "agent_id": None, "agent_runtime": None, "app_id": app,
+        "attribution": {"person": decided_by, "recorded_on": decided_on,
+                        "role": dq.DECIDER, "question_id": code},
+        "claim_kind": "SCOPE", "confidence": 1.0, "created_at": created_at,
+        "evidence_class": "TARGET_INTENT",
+        "id": f"{app}-P{phase}-{EVIDENCE_TOKEN}-{serial:03d}",
+        "notes": notes,
+        "phase": phase, "related_nodes": [], "role": "disposition of a legacy behaviour",
+        "run_id": run_id, "source_language": "EN", "source_location": source_location or f"row {code}",
+        "source_path": record_path, "source_sha256": digest,
+        "source_type": "STAKEHOLDER_DECISION",
+        "statement": statement,
+        "status": "EXTRACTED", "task_id": "decisions",
+    }
+
+
 def evidence_items(app: str, decisions: dict[str, str], items: dict[str, dict[str, Any]],
                    texts: dict[str, dict[str, str]], existing: list[dict[str, Any]], *,
                    decided_by: str, decided_on: str, created_at: str, phase: int, run_id: str,
@@ -221,22 +246,13 @@ def evidence_items(app: str, decisions: dict[str, str], items: dict[str, dict[st
         item = items[item_id]
         meaning = meaning_of(choice, da.clean_mitigation((texts.get(item_id) or {}).get("mitigation") or ""),
                              (notes or {}).get(item_id, ""))
-        made.append({
-            "agent_id": None, "agent_runtime": None, "app_id": app,
-            "attribution": {"person": decided_by, "recorded_on": decided_on,
-                            "role": dq.DECIDER, "question_id": item_id},
-            "claim_kind": "SCOPE", "confidence": 1.0, "created_at": created_at,
-            "evidence_class": "TARGET_INTENT",
-            "id": f"{app}-P{phase}-{EVIDENCE_TOKEN}-{serial + offset:03d}",
-            "notes": (f"The decider's disposition of {item_id} ({item['title']}). It says what the "
-                      "replacement does, and nothing about what the legacy application does (EC-07)."),
-            "phase": phase, "related_nodes": [], "role": "disposition of a legacy behaviour",
-            "run_id": run_id, "source_language": "EN", "source_location": f"row {item_id}",
-            "source_path": record_path, "source_sha256": digest,
-            "source_type": "STAKEHOLDER_DECISION",
-            "statement": dq.disposition_statement(item_id, choice, meaning),
-            "status": "EXTRACTED", "task_id": "decisions",
-        })
+        made.append(target_item(
+            app, serial=serial + offset, phase=phase, code=item_id,
+            statement=dq.disposition_statement(item_id, choice, meaning),
+            notes=(f"The decider's disposition of {item_id} ({item['title']}). It says what the "
+                   "replacement does, and nothing about what the legacy application does (EC-07)."),
+            decided_by=decided_by, decided_on=decided_on, created_at=created_at, run_id=run_id,
+            record_path=record_path, digest=digest))
     return made
 
 
