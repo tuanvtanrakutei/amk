@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2.40.0] - 2026-11-18
+
+A review iteration that reviews only a diff now runs on Sonnet, while the first whole review stays on the reviewer's declared model (A147). A stage checks the stack with `dev_stack.py status --no-warm` before a lint or test command and reports a stopped stack as such, not as failing lint or tests (A119). Neither has run in a real screen run yet.
 
 ### Added
 
