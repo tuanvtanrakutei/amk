@@ -343,6 +343,22 @@ def test_a_page_a_person_wrote_is_not_overwritten(
     assert run(monkeypatch, root, "--replace-handwritten") == 0
 
 
+def test_a_later_record_brings_a_deferred_screen_back_into_the_proposal(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = workspace(tmp_path)
+    folder = root / "input" / "target-intent"
+    folder.mkdir()
+    head = "| Decided by | Someone |\n| Decided on | {} |\n\n"
+    row = "| Object | Kind | In the replacement |\n|---|---|---|\n| F (F-001) | form | {} |\n"
+    (folder / "z_first.md").write_text(head.format("2026-10-01") + row.format("deferred"), encoding="utf-8")
+    page = root / "output" / "A99_Wireframes.html"
+    assert run(monkeypatch, root) == 0
+    assert '"pattern":"deferred"' in page.read_text(encoding="utf-8")
+    (folder / "a_later.md").write_text(head.format("2026-10-09") + row.format("in scope"), encoding="utf-8")
+    assert run(monkeypatch, root) == 0
+    assert '"pattern":"deferred"' not in page.read_text(encoding="utf-8")
+
+
 def test_no_bundle_means_no_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = tmp_path / "A99"
     (root / "input").mkdir(parents=True)

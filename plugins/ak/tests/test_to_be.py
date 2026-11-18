@@ -215,3 +215,54 @@ def test_a_caption_above_an_embedded_list_goes_with_that_list() -> None:
     items = next(r for r in proposal["regions"] if r["kind"] == "embedded")["items"]
     assert {i["form"]: i["caption"]["text"] for i in items} == {"Shops": "Shops", "Lines": "Lines"}
     assert not any(r["kind"] == "text" for r in proposal["regions"])
+
+
+def _row(name: str, disposition: str) -> str:
+    return f"| Object | Kind | In the replacement |\n|---|---|---|\n| {name} | form | {disposition} |\n"
+
+
+def test_a_later_in_scope_record_lifts_an_earlier_deferral_and_an_earlier_out_of_scope() -> None:
+    older = _row("Stores (F-010)", "deferred") + "| Errors | form | out of scope |\n"
+    newer = _row("Stores", "in scope: back in") + "| Errors | form | In Scope |\n"
+    assert to_be.scope_dispositions([older, newer]) == {}
+    assert to_be.scope_dispositions([older]) == {"Stores": "deferred", "Errors": "out of scope"}
+
+
+def test_an_earlier_in_scope_record_does_not_override_a_later_deferral() -> None:
+    assert to_be.scope_dispositions([_row("Stores", "in scope"), _row("Stores", "deferred")]) == {
+        "Stores": "deferred"}
+
+
+def _record(folder: Path, name: str, row: str, decided_on: str | None = None) -> Path:
+    header = f"| Decided by | Someone |\n| Decided on | {decided_on} |\n\n" if decided_on else ""
+    path = folder / name
+    path.write_text(header + row, encoding="utf-8")
+    return path
+
+
+def _names(paths: list[Path]) -> list[str]:
+    return [p.name for p in paths]
+
+
+def test_records_are_read_by_the_decided_on_date_not_by_file_name(tmp_path: Path) -> None:
+    _record(tmp_path, "a_first_by_name.md", _row("S", "deferred"), "2026-10-05")
+    _record(tmp_path, "z_last_by_name.md", _row("S", "in scope"), "2026-10-01")
+    assert _names(to_be.target_intent_records(tmp_path)) == ["z_last_by_name.md", "a_first_by_name.md"]
+
+
+def test_a_same_day_second_batch_is_read_after_the_first(tmp_path: Path) -> None:
+    _record(tmp_path, "X_Decisions_2026-10-02-2.md", _row("S", "in scope"))
+    _record(tmp_path, "X_Decisions_2026-10-02.md", _row("S", "deferred"))
+    _record(tmp_path, "X_Decisions_2026-10-02-10.md", _row("T", "deferred"))
+    paths = to_be.target_intent_records(tmp_path)
+    assert _names(paths) == ["X_Decisions_2026-10-02.md", "X_Decisions_2026-10-02-2.md",
+                             "X_Decisions_2026-10-02-10.md"]
+    assert to_be.scope_dispositions([p.read_text(encoding="utf-8") for p in paths]) == {"T": "deferred"}
+
+
+def test_an_undated_record_loses_to_a_dated_one_and_the_readme_is_skipped(tmp_path: Path) -> None:
+    _record(tmp_path, "zzz_undated.md", _row("S", "deferred"))
+    _record(tmp_path, "aaa_dated.md", _row("S", "in scope"), "2026-01-01")
+    _record(tmp_path, "README.md", _row("S", "out of scope"))
+    _record(tmp_path, "notes.txt", "not a record")
+    assert _names(to_be.target_intent_records(tmp_path)) == ["zzz_undated.md", "aaa_dated.md"]

@@ -44,6 +44,8 @@ MARKER_PREFIX = "<!-- ak:twin-draft"
 NOTE = ("> Drafted from the twin screen's plan. Check every line against this screen's own evidence, "
         "and delete the `ak:twin-draft` marker on the first line once you have; the gate fails while it stays.")
 H1 = re.compile(r"^#\s+\S")
+HEADING = re.compile(r"^#{1,6}\s+\S")
+ACTIVE_HEADING = re.compile(r"^#{1,6}\s+Active Screens\b", re.IGNORECASE)
 WORD = re.compile(r"[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*")
 IDENTIFIERS = ("screen", "screen_key", "url_segment", "fe_route", "module_prefix")
 
@@ -52,8 +54,17 @@ def registry_rows(docs: Path) -> list[dict[str, str]]:
     path = docs / "Screens_Registry.md"
     if not path.is_file():
         raise sr.Problem(f"{path} does not exist")
+    lines = sr.read_text(path).split("\n")
+    headings = [(n, ACTIVE_HEADING.match(line) is not None) for n, line in enumerate(lines)
+                if HEADING.match(line)]
+    # Only the Active Screens table. A screen moved to Removed From Scope, or still in Future Scope,
+    # has no plan to copy and no code to be a twin of. A registry with no such heading at all is read
+    # as before, every table with both columns.
+    only_active = any(active for _, active in headings)
     rows: list[dict[str, str]] = []
-    for _, header, data in sr.find_tables(sr.read_text(path).split("\n")):
+    for at, header, data in sr.find_tables(lines):
+        if only_active and not next((a for n, a in reversed(headings) if n < at), False):
+            continue
         if {"screen", "screen_key"} <= set(header):
             rows += [{k: sr.plain(v) for k, v in sr.row_dict(header, r).items()} for r in data]
     if not rows:

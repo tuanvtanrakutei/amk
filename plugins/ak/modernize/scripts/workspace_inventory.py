@@ -173,12 +173,11 @@ def out_of_scope(root: Path) -> tuple[set[str], set[str]]:
     contracts = Path(__file__).resolve().parents[2] / "contracts"
     sys.path.insert(0, str(contracts))
     try:
-        from to_be import deferred_objects, out_of_scope_objects
+        from to_be import deferred_objects, out_of_scope_objects, target_intent_records
     finally:
         sys.path.remove(str(contracts))
     folder = root / "input" / "target-intent"
-    texts = [p.read_text(encoding="utf-8") for p in sorted(folder.glob("*.md"))
-             if p.name.lower() != "readme.md"] if folder.is_dir() else []
+    texts = [p.read_text(encoding="utf-8") for p in target_intent_records(folder)]         if folder.is_dir() else []
     return out_of_scope_objects(texts), deferred_objects(texts)
 
 

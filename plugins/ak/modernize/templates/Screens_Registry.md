@@ -50,6 +50,16 @@ Do not set `verified` at the coding stage. Only a Stage 5 approval earns it.
 | 1 | `{{SCREEN_1}}` | `{{SCREEN_1_KEY}}` | `{{SCREEN_1_URL}}` | `{{SCREEN_1_MODULE}}` | `{{SCREEN_1_PREFIX}}` | `{{SCREEN_1_FE_ROUTE}}` | `not_started` | `not_started` | | |
 | 2 | | | | | | | | | | |
 
+## Removed From Scope
+
+A screen that was built or started and then dropped by a recorded decision. Its row moves here from Active Screens; its `screens/<screen_key>/` folder and its code stay until someone decides to delete them. Nothing in the pipeline works on these rows.
+
+| # | screen | screen_key | status when dropped | decision | built code |
+|---|---|---|---|---|---|
+| | | | | | |
+
+`status when dropped` uses the status vocabulary above: one status, or `<back-end> / <front-end>` when they differ. `decision` names the record or the evidence id. `built code` says where the code lives, or `none`.
+
 ## Future Scope
 
 Screens planned but not yet started. No per-screen artifacts exist for these. The pipeline promotes a row to the active table when work begins.
@@ -75,6 +85,7 @@ This file is written only at the moments below. Every other edit is a manual exc
 | Coding stage end gate | Track status → `implemented`, or `partial` / `blocked` when applicable, with the number of the `Known_Issues.md` row that holds the deferred or blocking item |
 | Review verdict gate | On approval, the covered track statuses → `verified` |
 | Abort gate | Track status → `blocked` when the cause is screen-level |
+| A recorded decision drops a screen that was built or started | Row moves from Active Screens to Removed From Scope, with its status at that moment and the decision |
 
 Additional rules:
 

@@ -2,7 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- `$ak decisions --record <file>` turns a decision record a person wrote under `input/target-intent/` into evidence (A148). Each row of its `Item` / `Decision` table becomes one TARGET_INTENT item, who and when read from the record's `Decided by` and `Decided on` rows, and the open register item a row names is closed against it; a row for a closed item or a new code writes evidence and closes nothing. It refuses a record that names nobody or no date, an unknown decider, a row without a code, and a record already recorded; `--dry-run` writes nothing, and the record file is never changed. Found when a customer changed scope after screens were built and the decision arrived as a document.
+- A record row can say `in scope`: it lifts an earlier `out of scope`, `deferred` or `read-only` of the same object (A148). The records are read in the order of their decision dates (the `Decided on` row, else the date in the file name; a second record of one day, `..._2026-10-02-2.md`, after the first), by one function the wireframes and the workspace inventory share, instead of in file-name order. `templates/target-intent.README.md` lists the words a row may start with.
+- The `Screens_Registry.md` template has a `## Removed From Scope` section for a screen that was built or started and then dropped (A148): its row moves there from Active Screens and its folder and code stay. `validate_docs.py` reports a `screen_key` in both tables (HIGH, `registry-removed-and-active`) and a `status when dropped` outside the vocabulary (MEDIUM, `registry-status-unknown`).
+
 ### Fixed
+
+- `plan_from_twin.py` read every table with `screen` and `screen_key` columns, so a screen in Removed From Scope or Future Scope could be picked as a twin (A148). It reads the Active Screens table only. `validate_docs.py` read the rows of any table after the Active header with the Active columns, so two rows of another table sharing a status raised a false duplicate-key finding; it checks the Active rows only (A148). Both were found when a customer changed scope after screens were built.
 
 - `dev_stack.py worktree down` also drops the test database of the copy (`test_<copy name>`), which Django's test runner creates in the main stack's database container and `down` left behind (A145 gap 31). It drops that exact name in the same container and the same way as the copy, and says so on its own line (`removed database ...` or `absent`); never a pattern, never another database. A name PostgreSQL would cut at 63 characters is not dropped, because the cut name could be another database; `down` says so and exits 1. With `--db shared` no copy exists, and `down` says nothing about test databases. `--dry-run` prints the command.
 - `dev_stack.py worktree up` creates the frontend's `node_modules` volume itself with the `ak.worktree=<slug>` label, before `docker run` would create it without one, so every volume of a worktree can be found by label (A145 gap 32). A volume that already exists is reused and reported as `present`.

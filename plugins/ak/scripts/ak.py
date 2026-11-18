@@ -186,6 +186,9 @@ def parse_args() -> argparse.Namespace:
     decisions.add_argument("--decide", action="store_true",
                            help="Put the decider's open dispositions to them and record the answers "
                                 "as target-intent evidence.")
+    decisions.add_argument("--record", metavar="FILE",
+                           help="Turn a hand-written decision record in input/target-intent/ into "
+                                "target-intent evidence and close the items its rows decide.")
     decisions.add_argument("--by", help="With --decide: who is deciding. Required.")
     decisions.add_argument("--on", help="With --decide: the date decided, YYYY-MM-DD. Default today.")
     decisions.add_argument("--answers", help="With --decide: the answers (`ok 3=preserve`), instead "
@@ -867,7 +870,7 @@ def main() -> int:
         decision_args = ["--app-root", args.app_root]
         for flag, value in (("--language", args.language), ("--party", args.party),
                             ("--by", args.by), ("--on", args.on), ("--answers", args.answers),
-                            ("--assume", args.assume), ("--that", args.that),
+                            ("--assume", args.assume), ("--that", args.that), ("--record", args.record),
                             ("--if-wrong", args.if_wrong)):
             if value is not None:
                 decision_args += [flag, value]
