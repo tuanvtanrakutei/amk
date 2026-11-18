@@ -5,6 +5,70 @@
 > This card has 3 parts: `test-be.md`, `test-be.2.md`, `test-be.3.md`. Read every part before you act: each holds different sections, and none repeats another.
 
 <!-- from TRACEBACK_GATES.md -->
+> Source: TRACEBACK_GATES.md § Anchor Format
+
+## Anchor Format
+
+Anchors make findings verifiable by grep rather than by memory. Which form to use depends on
+whether the enriched Stage 0 tier (`Evidence.json` from the five-phase analysis) is present for
+this project — see `LEGACY_EVIDENCE.md` §6.
+
+### When `Evidence.json` is present — cite the `evidenceItem`
+
+Cite the item's `id` from the evidence register, not a hand-built path anchor. Its fields are a
+**hash-verified** anchor, stronger than anything constructed by hand:
+
+| Field | Gives |
+|---|---|
+| `source_path`, `source_location` | where in the source the statement comes from |
+| `source_sha256` | proof the cited source has not changed since the item was recorded |
+| `status` | `EXTRACTED` (read directly), `INFERRED` (reasoned from adjacent evidence), or `AMBIGUOUS` (sources conflict or evidence is thin) |
+| `source_language` | `EN` / `JA` / `VI`, so a reviewer knows what encoding or translation step applies |
+| `attribution` | who said it and when. `ak`'s `schemas/evidence.schema.json` requires it for an `INTERVIEW` item and enforces that with an `allOf`, so an answer in the register always names a person and a date; `question_id` names the `Q-` it closes. This is what a reviewer follows instead of a line number |
+
+**`status: AMBIGUOUS` promotes a finding automatically** — fold it into the Severity Ladder
+below as at least MEDIUM regardless of what the finding would otherwise classify as. The phase
+analysis already flagged uncertainty; downgrading it back to LOW would be discarding a signal
+the analysis worked to produce. `INFERRED` does not auto-promote, but say so in the finding: a
+reviewer weighs an inferred statement differently than an extracted one.
+
+A citation reads as `evidenceItem <id>` in a finding, and the reviewer follows `source_path` /
+`source_location` to read the original if they need more than the statement.
+
+### When it is not — use these hand-built forms
+
+This is also what to use for the **raw supplement** — report output samples and screenshots —
+which the phase documents reference but do not embed, even on a project with `Evidence.json`.
+
+| Evidence type | Format | Example |
+|---|---|---|
+| Exported VBA (form, report, module, class) | `path::Routine():start-end` | `{{EVIDENCE_CODE_DIR}}/Form_OrderInquiry.txt::cmdSearch_Click():45-67` |
+| Exported VBA, whole file | `path::*` | `{{EVIDENCE_CODE_DIR}}/mUtils.txt::*` |
+| Form or report property (not code) | `path::property:PropertyName` | `Form_OrderInquiry.txt::property:RecordSource` |
+| QueryDef | `path::query:QueryName` | `queries.txt::query:qryOrderByStore` |
+| Stored procedure, view, function | `path::object:ObjectName` | `{{LEGACY_DB_SCRIPT}}::object:usp_GetOrderTotals` |
+| Table definition or data macro | `path::table:TableName` | `schema_dump.txt::table:tblOrderHeader` |
+| Legacy output sample, paginated | `path page N` | `{{EVIDENCE_OUTPUT_DIR}}/order_report.pdf page 1` |
+| Screenshot, region matters | `path :: region description` | `{{EVIDENCE_UI_DIR}}/order_inquiry.png :: top toolbar` |
+| Screenshot, whole image | `path` | `{{EVIDENCE_UI_DIR}}/order_inquiry.png` |
+| Recorded interview answer, closing a numbered question | `path::Q-NNN` | `{{EVIDENCE_INTERVIEW_DIR}}/2026-09-07-operations.md::Q-19` |
+| Recorded interview answer, no question id | `path::person, YYYY-MM-DD` | `{{EVIDENCE_INTERVIEW_DIR}}/notes.md::Respondent One, 2026-09-07` |
+| Business document, paginated | `path page N` | `{{EVIDENCE_DOCUMENT_DIR}}/operation_manual.pdf page 12` |
+| Business document, a named section | `path::section:Name` | `{{EVIDENCE_DOCUMENT_DIR}}/data_dictionary.xlsx::section:商品マスタ` |
+| Screen plan section or row | `SP §N` / `SP §N row M` | `SP §4.2 row 7` |
+| Backend or frontend code | `path:line` | `{{BACKEND_ROOT}}/purchase/views/inquiry.py:23` |
+
+`::` separates a file from a sub-anchor. A bare `:` separates a file from a line number, following the convention editors understand.
+
+**An interview has to be written down to be citable, and that is the point rather than a
+limitation.** `ak`'s rule EC-01 makes `DOCUMENT` and `INTERVIEW` the only classes that can
+carry a claim about meaning, usage or intent - no volume of schema, code or definition text
+substitutes - so these are the anchors the most consequential claims in a screen's contract rest
+on. An answer that exists only in somebody's memory has no anchor, cannot be checked at G2,
+and reads identically to a guess. Record it in `{{EVIDENCE_INTERVIEW_DIR}}` with the person
+and the date, then cite the file.
+
+<!-- from TRACEBACK_GATES.md -->
 > Source: TRACEBACK_GATES.md § HIGH Confirmation Flow
 
 ## HIGH Confirmation Flow
@@ -638,80 +702,3 @@ finding nothing proves nothing at all. Absence is only established by a complete
 2. The screen's contract (`screens/{screen_key}/contract.md`) — the backend contract: endpoints, request/response shape, side effects
 3. Legacy evidence — the exported VBA, query, or stored procedure, read with `{{SOURCE_ENCODING}}`
 4. Current code — last resort. When used, say so explicitly: *expected behavior derived from the current implementation; no specification comparison performed.* That sentence is the difference between a test that verifies a requirement and one that merely freezes today's behavior.
-
-<!-- from BACKEND_TESTING.md -->
-> Source: BACKEND_TESTING.md § The Three Tiers
-
-## The Three Tiers
-
-Classify every test, then push it as far toward UNIT as the logic under test allows.
-
-| Tier | Covers | Method | Case id |
-|---|---|---|---|
-| **UNIT** | Pure logic: calculations, validation rules, serializer transforms, permission classification | Fully mocked, no database | `TC-{SCREEN}-UNIT-NN` |
-| **API** | The endpoint contract: request/response shape, status codes, side effects, transactional integrity | `@pytest.mark.django_db`, real ORM against the test database | `TC-{SCREEN}-API-NN` |
-| **PARITY** | Output fidelity: does the generated file or JSON match the legacy sample — column order, headers, formatting, encoding | Call the real service, then parse the produced artifact structurally | `TC-{SCREEN}-PARITY-NN` |
-
-### The Rule That Matters Most
-
-**A test is UNIT or API, never both, and the marker must say which.** A class marked `unit` whose method reaches the database is not a faster unit test — it is an API test wearing the wrong label, and pytest-django will block the connection and raise from deep inside Django rather than from your assertion. Read that error for what it is: a missing `@pytest.mark.django_db`, not a product defect. This happened repeatedly on this project; grouping the resulting failures by signature (see Reading Results Honestly, below) is what made the pattern visible instead of debugging each one as a separate mystery.
-
-## Mocking Principle
-
-**Mock a whole collaborator, or none of it.** A queryset chain — `.select_related().filter().values_list().order_by()` — is one collaborator. Stubbing one link and letting the next hand back a fresh auto-mock is the single most common backend test defect found on this project: the untouched link returns nothing, the test sees zero rows instead of an error, and the failure reads as a logic bug rather than a stale mock. It recurs every time the service under test gains a `.filter()` or reorders a call the mock did not anticipate.
-
-| Target | Treatment |
-|---|---|
-| A queryset chain | Mock every link to return the same mock object, or don't mock the ORM at all and use `@pytest.mark.django_db` |
-| An external system (NAS, SMB share, third-party API) | Always mock. Never let a UNIT or API test depend on network reachability |
-| The permission check | Follow the project's `mock_permission_checks`-style fixture if one exists — but see the note below |
-| The row your assertion targets | Never mock. If the object under test is a `MagicMock`, the assertion is checking the mock's behavior, not the code's |
-
-**An autouse fixture that mocks the thing under test makes every test pass regardless of whether the real code works.** If the suite has an autouse fixture patching permission checks or a similar cross-cutting concern, a test that means to verify enforcement must explicitly opt out of it — otherwise the suite has no coverage of that concern at all, and nothing will ever fail to reveal that.
-
-For PARITY tier, do **not** mock the artifact generation. The point of that tier is that the real code produced the real bytes.
-
-**Compare the bytes with a script, not by eye.** Save the legacy output once, produce the new output from the same input, list both in a `cases.json` and run `screen_parity.py` on it. It compares every byte, masks only the spans you name (each with a reason), accepts last-digit rounding of decimal numbers only inside a declared tolerance, and records any difference that names the decision waiting for the owner (`proposedDifference`) or that the owner accepted (`approvedDifference`). A missing file, an empty output or a run that compared nothing is a failure, never a pass. Keep `PARITY.json` in the screen's evidence folder; the Stage 5 review reads it instead of judging parity from a screenshot or a sample.
-
-**Add inputs nobody used.** A sample set that only matches on the cases its author chose says little. After the recorded cases match, write at least ten more inputs that were not in the sample set and run them through the legacy system and the new one: boundaries (smallest, largest, one past each limit), the empty input, an oversize one, malformed records, rows in a different order, and the encodings the operator's own tools produce. List each as a case with `"origin": "fresh"`, the `"input"` file it ran on and its `"kind"`, and run `screen_parity.py --min-fresh 10 --min-kinds 4`. A fresh case counts once, only when it was compared and no other case ran on the same input bytes; ten inputs of one kind do not meet the minimum of kinds. A fresh input whose output differs is a finding, not a case to drop.
-
-**A difference is a decision for the owner, recorded, not asked.** Nobody is asked during the stage: on a measured run the owner was asked about parity differences three times at 4a, and later took the default of every question that had one. So for each difference the tester:
-
-1. records a decision of kind `difference`: `adr.py record --docs <docs> --id D-{screen_key}-<n> --kind difference --screens {screen_key} --question "<case>: the new output differs from the legacy" --answer "<the cause, in one plain sentence>" --evidence <the parity case file>`. A cause the owner cannot read ("byte 412 differs") is not a cause. For a difference of order only, write "same rows, other order", and name the order each side uses;
-2. writes the case's `proposedDifference` as that decision id (`"proposedDifference": "D-<key>-3"`), never `approvedDifference`, which only the owner's answer writes. `screen_parity.py` fails a case that differs with neither field, and G4 calls that NO PARITY, a HIGH finding that would stop the screen on a question only the owner can answer;
-3. reruns parity, G4 and `screen_record.py --write --only test`.
-
-Parity then says PARITY PENDING and G4 lists the difference at MEDIUM, the reviewer sees its reason, and the owner review shows it with its cause (`MASTER_WORKFLOW.md` §Owner Review). The decision is its record; no issue row is written for it. When the owner answers `ok`, `owner_review.py read` writes `approvedDifference` on every case that proposes the decision, and parity and G4 run again (the case is then LOW). If the owner answers `change:`, the case keeps its `proposedDifference` and the difference goes back as a fix with the rest of the owner's changes. A difference whose cause is a legacy fact the extraction does not hold (an order the extraction states otherwise, a grouping it never names) is also an erratum: `errata.py record` with the case file as its evidence (`MASTER_WORKFLOW.md` §Errata).
-
-**Running the legacy system has an effect** (it opens the legacy runtime, may lock its files, and writes captures). It is granted once for the project in `PROJECT_CONFIG.md` §Standing Permissions. When that section does not grant it, ask once, record the answer there, and do not ask again per screen.
-
-<!-- from BACKEND_TESTING.md -->
-> Source: BACKEND_TESTING.md § Pre-Check: Is The Environment The Problem?
-
-## Pre-Check: Is The Environment The Problem?
-
-Before writing a single test, or before trusting a batch of failures as defects, rule out the
-environment itself:
-
-- **Migrations.** Run `manage.py makemigrations --check --dry-run`; its output must be empty. A
-  non-empty result means a model has no migration in this environment — tests touching that
-  table will fail with `relation "..." does not exist`, which reads as a data-layer bug but is a
-  missing migration. What it means depends on `{{MIGRATIONS_POLICY}}`:
-  - `owned` (the default): the migration belongs in the change. An empty result **closes Stage
-    3a**, and the reviewer runs the check again at Stage 5; a non-empty one is a defect of the
-    coding stage — run `makemigrations`, commit the file with the model, and rerun.
-    `dev_stack.py up` runs the same check after `migrate` and reports the missing migrations
-    without generating them.
-  - `per-environment`: migration files are git-ignored and generated on each environment, so the
-    fix is running the generation step locally (`dev_stack.py up` does), not filing a defect.
-    The schema change itself is measured with `dev_stack.py schema-diff`.
-  - `external`: a non-empty result names a model this project should not have; stop and follow
-    `{{MISSING_MODEL_ESCALATION}}`.
-- **Multi-database declarations.** A test touching a non-default database alias (a `target_big`,
-  a reporting replica) needs `@pytest.mark.django_db(databases=[...])` naming every alias it
-  reaches, not just the bare marker. The error — `Database threaded connections to 'X' are not
-  allowed in this test` — names the missing alias directly; read it rather than guessing.
-- **The database is reachable at all.** A suite that was green minutes ago and is now failing
-  everywhere, across files you did not touch, is very likely infrastructure — a stopped
-  container, not a regression. Confirm on one untouched, previously-passing test before
-  attributing anything to your change.

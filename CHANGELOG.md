@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `dev_stack.py status --no-warm` skips only the frontend warm-up and keeps every other check, with the same exit codes (A119). The warm-up can take minutes after a code change; the other checks (every service, the database connection, the backend health path, the frontend under its base path) are quick. Other actions refuse the flag.
+- The workflow manual's "Stages, Artifacts And Closing Gates", which every stage card holds, tells a stage to run `status --no-warm` before `{{LINT_CMD}}`, `{{TEST_CMD}}`, `{{FE_LINT_CMD}}` or `{{FE_E2E_TEST_CMD}}`, and on a non-zero exit to report the stack as down with the lines `status` printed, not lint or tests as failed (A119). Neither has run on a real screen yet.
+
+### Changed
+
+- A review iteration that reviews only a diff (a fix round after Stage 5, the owner's change-of-look round) is dispatched with `model: sonnet`; the first, whole review stays on the reviewer's declared model (A147, cost item 5). The rule is in the manual's Loop Handling and in the `modernize-screen` and `review-screen` skills; `stage <stage> end --model sonnet` records which model reviewed. It has not run on a real screen yet.
+
 ## [2.39.0] - 2026-11-18
 
 A scope change after screens were built can be recorded: a later record brings an object back with `in scope`, records are read in decision-date order, `$ak decisions --record` turns a hand-written record into evidence, and the registry has a Removed From Scope section (A148). A worktree's backend test database is dropped by `worktree down`, its `node_modules` volume is labelled, and the worktree wording in the manual is clearer (A145; the parent stage card budget is now 38%). `--record` has not yet written a real record.

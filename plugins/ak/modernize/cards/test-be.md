@@ -326,6 +326,8 @@ A screen's artifacts live in one folder, `{{DOCS_DIR}}/screens/{screen_key}/`, e
 | 5. Review | the screen's code review (`screens/{screen_key}/code-review.md`; earlier iterations in `code-review.history.md`) | Verdict `approved` or `approved with follow-ups`; traceability rows closed |
 | Owner review (the parent; the owner decides) | the owner's page (`screens/{screen_key}/owner-review.md`), generated; the answer in `owner-review.json` | `FINAL: accept`; a list of changes goes back as one batch (§Owner Review) |
 
+**Check the stack before a lint or test command.** Before a stage runs `{{LINT_CMD}}`, `{{TEST_CMD}}`, `{{FE_LINT_CMD}}` or `{{FE_E2E_TEST_CMD}}`, it runs `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" status --no-warm --repo . --compose {{COMPOSE_FILE}} --health-path {{HEALTH_PATH}}` (from a worktree, `--repo` is the main checkout: the worktree's database copy lives in that stack's database container); on a non-zero exit it stops, reports the stack as down with the lines `status` printed, and does not report lint or tests as failed.
+
 A defect found at any stage is a `Known_Issues.md` row, returned to the parent as an intended row. There is no per-screen bug report: across four screens of a live project that folder was never used.
 
 **Test runs before review** — a reviewer needs test evidence to judge legacy parity. Reviewing on red tests is not reviewing.
@@ -591,67 +593,3 @@ Anchors for judgment. **When in doubt, classify one level higher** — a reviewe
 | **G4** | The parity result says NO PARITY. A rule's test failed. A canary survived: no test depends on a line that matters. The rule-test result is missing. A screen that produces output has no parity result | A rule is NOT RUN, CLAIMED or UNTESTED. A canary was inconclusive or had no baseline, or none was run. The fresh-input minimum was not met. A result file cannot be read | A difference a person accepted, or a waived rule: listed so the reviewer sees the reason |
 
 The agent classifies per finding. The Stage 5 reviewer may adjust with a recorded reason.
-
-<!-- from TRACEBACK_GATES.md -->
-> Source: TRACEBACK_GATES.md § Anchor Format
-
-## Anchor Format
-
-Anchors make findings verifiable by grep rather than by memory. Which form to use depends on
-whether the enriched Stage 0 tier (`Evidence.json` from the five-phase analysis) is present for
-this project — see `LEGACY_EVIDENCE.md` §6.
-
-### When `Evidence.json` is present — cite the `evidenceItem`
-
-Cite the item's `id` from the evidence register, not a hand-built path anchor. Its fields are a
-**hash-verified** anchor, stronger than anything constructed by hand:
-
-| Field | Gives |
-|---|---|
-| `source_path`, `source_location` | where in the source the statement comes from |
-| `source_sha256` | proof the cited source has not changed since the item was recorded |
-| `status` | `EXTRACTED` (read directly), `INFERRED` (reasoned from adjacent evidence), or `AMBIGUOUS` (sources conflict or evidence is thin) |
-| `source_language` | `EN` / `JA` / `VI`, so a reviewer knows what encoding or translation step applies |
-| `attribution` | who said it and when. `ak`'s `schemas/evidence.schema.json` requires it for an `INTERVIEW` item and enforces that with an `allOf`, so an answer in the register always names a person and a date; `question_id` names the `Q-` it closes. This is what a reviewer follows instead of a line number |
-
-**`status: AMBIGUOUS` promotes a finding automatically** — fold it into the Severity Ladder
-below as at least MEDIUM regardless of what the finding would otherwise classify as. The phase
-analysis already flagged uncertainty; downgrading it back to LOW would be discarding a signal
-the analysis worked to produce. `INFERRED` does not auto-promote, but say so in the finding: a
-reviewer weighs an inferred statement differently than an extracted one.
-
-A citation reads as `evidenceItem <id>` in a finding, and the reviewer follows `source_path` /
-`source_location` to read the original if they need more than the statement.
-
-### When it is not — use these hand-built forms
-
-This is also what to use for the **raw supplement** — report output samples and screenshots —
-which the phase documents reference but do not embed, even on a project with `Evidence.json`.
-
-| Evidence type | Format | Example |
-|---|---|---|
-| Exported VBA (form, report, module, class) | `path::Routine():start-end` | `{{EVIDENCE_CODE_DIR}}/Form_OrderInquiry.txt::cmdSearch_Click():45-67` |
-| Exported VBA, whole file | `path::*` | `{{EVIDENCE_CODE_DIR}}/mUtils.txt::*` |
-| Form or report property (not code) | `path::property:PropertyName` | `Form_OrderInquiry.txt::property:RecordSource` |
-| QueryDef | `path::query:QueryName` | `queries.txt::query:qryOrderByStore` |
-| Stored procedure, view, function | `path::object:ObjectName` | `{{LEGACY_DB_SCRIPT}}::object:usp_GetOrderTotals` |
-| Table definition or data macro | `path::table:TableName` | `schema_dump.txt::table:tblOrderHeader` |
-| Legacy output sample, paginated | `path page N` | `{{EVIDENCE_OUTPUT_DIR}}/order_report.pdf page 1` |
-| Screenshot, region matters | `path :: region description` | `{{EVIDENCE_UI_DIR}}/order_inquiry.png :: top toolbar` |
-| Screenshot, whole image | `path` | `{{EVIDENCE_UI_DIR}}/order_inquiry.png` |
-| Recorded interview answer, closing a numbered question | `path::Q-NNN` | `{{EVIDENCE_INTERVIEW_DIR}}/2026-09-07-operations.md::Q-19` |
-| Recorded interview answer, no question id | `path::person, YYYY-MM-DD` | `{{EVIDENCE_INTERVIEW_DIR}}/notes.md::Respondent One, 2026-09-07` |
-| Business document, paginated | `path page N` | `{{EVIDENCE_DOCUMENT_DIR}}/operation_manual.pdf page 12` |
-| Business document, a named section | `path::section:Name` | `{{EVIDENCE_DOCUMENT_DIR}}/data_dictionary.xlsx::section:商品マスタ` |
-| Screen plan section or row | `SP §N` / `SP §N row M` | `SP §4.2 row 7` |
-| Backend or frontend code | `path:line` | `{{BACKEND_ROOT}}/purchase/views/inquiry.py:23` |
-
-`::` separates a file from a sub-anchor. A bare `:` separates a file from a line number, following the convention editors understand.
-
-**An interview has to be written down to be citable, and that is the point rather than a
-limitation.** `ak`'s rule EC-01 makes `DOCUMENT` and `INTERVIEW` the only classes that can
-carry a claim about meaning, usage or intent - no volume of schema, code or definition text
-substitutes - so these are the anchors the most consequential claims in a screen's contract rest
-on. An answer that exists only in somebody's memory has no anchor, cannot be checked at G2,
-and reads identically to a guess. Record it in `{{EVIDENCE_INTERVIEW_DIR}}` with the person
-and the date, then cite the file.
