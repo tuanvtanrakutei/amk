@@ -65,7 +65,7 @@ a case the results do not show.
 Review the frontend code without the look settled: the owner judges the look after you, in the owner
 review, from the UI round 4b recorded in the evidence folder (`evidence/ui-states.json`). Do not judge
 the look; a defect in code that renders it is still yours. When the owner sends back look changes, the
-next iteration reviews their diff only.
+next iteration reviews their diff only, and the parent dispatches it with `model: sonnet`.
 
 Read the Stage 4 gate G4 findings in `Known_Issues.md` too (`screen_verify.py` computes them from the parity,
 canary and rule-test results). Confirm or adjust each with a recorded reason; none of them is closed by the

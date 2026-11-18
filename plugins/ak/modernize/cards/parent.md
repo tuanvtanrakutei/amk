@@ -128,6 +128,8 @@ A screen's artifacts live in one folder, `{{DOCS_DIR}}/screens/{screen_key}/`, e
 | 5. Review | the screen's code review (`screens/{screen_key}/code-review.md`; earlier iterations in `code-review.history.md`) | Verdict `approved` or `approved with follow-ups`; traceability rows closed |
 | Owner review (the parent; the owner decides) | the owner's page (`screens/{screen_key}/owner-review.md`), generated; the answer in `owner-review.json` | `FINAL: accept`; a list of changes goes back as one batch (§Owner Review) |
 
+**Check the stack before a lint or test command.** Before a stage runs `{{LINT_CMD}}`, `{{TEST_CMD}}`, `{{FE_LINT_CMD}}` or `{{FE_E2E_TEST_CMD}}`, it runs `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" status --no-warm --repo . --compose {{COMPOSE_FILE}} --health-path {{HEALTH_PATH}}` (from a worktree, `--repo` is the main checkout: the worktree's database copy lives in that stack's database container); on a non-zero exit it stops, reports the stack as down with the lines `status` printed, and does not report lint or tests as failed.
+
 A defect found at any stage is a `Known_Issues.md` row, returned to the parent as an intended row. There is no per-screen bug report: across four screens of a live project that folder was never used.
 
 **Test runs before review** — a reviewer needs test evidence to judge legacy parity. Reviewing on red tests is not reviewing.

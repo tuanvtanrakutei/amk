@@ -78,6 +78,14 @@ tests on invented events, among them a run with two stage pairs side by side, an
 agent after a lost one. Not tried on a live run. The parent still types each token figure from the agent's
 usage report, and has no source for its own tokens. Released in 2.37.0; cost items 1 to 7 are still open.
 
+**Done 2026-11-18 in part** (cost item 5): the first, whole review of a screen stays on the reviewer's declared
+model, and every later iteration that reviews only a diff (a fix round after Stage 5, the owner's
+change-of-look round) is dispatched with `model: sonnet`, which overrides the declared one. The rule is a
+sentence in the workflow manual's Loop Handling (Diff-only review) and in the `modernize-screen` and
+`review-screen` skills; `stage <stage> end --model sonnet` records which model reviewed. No new field. It has
+not run on a real screen yet, so whether a diff-only review on the middle model finds what the larger one
+would is still the one measurement above; items 1 to 4, 6 and 7 are still open.
+
 | Stage | Agent (model) | Tokens | Note |
 | :--- | :--- | :--- | :--- |
 | pre-flight | gate-runner (haiku) | about 20k | |
@@ -978,6 +986,16 @@ the reading of a stopped or missing service.
 
 Not yet done: the gates' `LINT_CMD` and `TEST_CMD` do not run `status` first, so a run started on
 a stopped database still reports its first failures as test failures.
+
+**Done 2026-11-18 in part:** `dev_stack.py status --no-warm` skips only the frontend warm-up (it can take
+minutes after a code change) and keeps every other check and the exit codes, so it is quick enough to run
+before each command. The workflow manual's "Stages, Artifacts And Closing Gates", which every stage card
+holds, tells a stage to run it before `LINT_CMD`, `TEST_CMD`, `FE_LINT_CMD` or `FE_E2E_TEST_CMD` and, on a
+non-zero exit, to report the stack as down with the lines `status` printed and not to report lint or tests as
+failed. From a worktree the same check runs against the main stack, whose database container holds the
+worktree's database copy; `worktree exec` already refuses a stopped worktree container. Tests cover the flag.
+It has not run on a real screen yet: whether stage agents run the check as written, and whether the sentence
+is read before the command, is not seen.
 
 ### A118 - a list flickered on every page change, and five review iterations passed it
 

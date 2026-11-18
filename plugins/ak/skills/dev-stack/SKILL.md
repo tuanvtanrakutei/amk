@@ -54,6 +54,8 @@ would refuse, is only a warning. `status` waits 30 s for a service, `up` much lo
 `up`, `status` and `refresh` end by warming the frontend: they request its page and what the page
 imports, so the dev server compiles them now and the first browser test does not time out inside
 `page.goto`. A `warm FAILED HTTP 5xx for <file>` is a compile error in that file: report it.
+`status --no-warm` skips only that warm-up (it can take minutes after a code change) and keeps every
+other check and the exit codes; a stage runs it before a lint or test command.
 
 `schema-diff` shows what a change does to the schema when migrations are not in git: it
 generates the migrations of the merge base of `HEAD` and `--base` in a temporary copy, copies

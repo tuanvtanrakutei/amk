@@ -656,6 +656,74 @@ def test_status_checks_the_root_when_the_project_has_no_base_path(tmp_path, monk
         assert {u for u in urls if ":3000" in u} == {"http://127.0.0.1:3000/"}
 
 
+# --- status --no-warm: the quick check a stage runs before a lint or test command --------------------------
+
+def status_requests(tmp_path, monkeypatch, *flags: str) -> tuple[int, list[str]]:
+    urls: list[str] = []
+
+    def urlopen(url, timeout=None):
+        urls.append(url)
+        return Answer(url)
+    argv = served_stack(tmp_path, monkeypatch)
+    monkeypatch.setattr(dev_stack.urllib.request, "urlopen", urlopen)
+    return dev_stack.main(["status", *flags] + argv), urls
+
+
+def test_no_warm_asks_the_frontend_once_and_does_not_walk_its_modules(tmp_path, monkeypatch, capsys):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    code, urls = status_requests(tmp_path / "a", monkeypatch, "--no-warm")
+    quick = capsys.readouterr().out
+    full_code, full_urls = status_requests(tmp_path / "b", monkeypatch)
+    full = capsys.readouterr().out
+
+    assert code == full_code == 0
+    assert [u for u in urls if ":3000" in u] == ["http://127.0.0.1:3000/"]
+    assert [u for u in full_urls if ":3000" in u] == ["http://127.0.0.1:3000/"] * 2  # the check, then the warm-up
+    assert "warm      skipped (--no-warm)" in quick and "warm      ok" in full
+    assert "backend   http://127.0.0.1:8001/health/  ok" in quick  # every other check still runs
+    assert "services  2 of 2 have a container in a good state" in quick
+
+
+def test_no_warm_still_fails_for_a_stopped_database_a_silent_backend_and_a_silent_frontend(
+        tmp_path, monkeypatch, capsys):
+    config = {"name": "shop", "services": {
+        "api": {"command": ["gunicorn", "x.wsgi"], "ports": [{"target": 8000, "published": "8001"}]},
+        "web": {"command": ["pnpm", "dev"], "ports": [{"target": 3000, "published": "3000"}]}}}
+    ps = ('{"Service":"api","State":"running","ExitCode":0,"Labels":""}\n'
+          '{"Service":"web","State":"running","ExitCode":0,"Labels":""}\n'
+          '{"Service":"db","State":"exited","ExitCode":255,"Labels":""}\n')
+    argv = stack(tmp_path, monkeypatch, config, FakeDocker(ps=ps))
+    (tmp_path / dev_stack.OVERRIDE_NAME).write_text("{}\n", encoding="utf-8")
+    monkeypatch.setattr(dev_stack.urllib.request, "urlopen", lambda url, timeout=None: Answer(url))
+
+    assert dev_stack.main(["status", "--no-warm"] + argv) == 1
+    out = capsys.readouterr().out
+    assert "service   service db is exited (exit 255)" in out
+    assert "warm      skipped" in out
+
+    clock = Clock()
+    monkeypatch.setattr(dev_stack, "time", clock)
+    monkeypatch.setattr(dev_stack.urllib.request, "urlopen", never_answers(clock, []))
+    (tmp_path / dev_stack.OVERRIDE_NAME).unlink()
+    assert dev_stack.main(["status", "--no-warm"] + argv) == 1
+    out = capsys.readouterr().out
+    assert "backend   http://127.0.0.1:8001/health/  FAILED" in out and "frontend  http://127.0.0.1:3000/  FAILED" in out
+    assert "warm" not in out  # a frontend that does not answer is not warmed, with or without the flag
+
+
+def test_no_warm_is_refused_for_up_and_refresh(tmp_path, monkeypatch, capsys):
+    argv = served_stack(tmp_path, monkeypatch)
+    for action in ("up", "refresh", "plan", "down"):
+        try:
+            dev_stack.main([action, "--no-warm"] + argv)
+        except SystemExit as exit_:
+            assert exit_.code == 2
+        else:
+            raise AssertionError(f"{action} --no-warm was accepted")
+        assert "--no-warm is for status only" in capsys.readouterr().err
+
+
 def test_frontend_path_reads_the_route_base():
     assert dev_stack.frontend_path({"FE_ROUTE_BASE": "/a/b/"}) == "/a/b/"
     assert dev_stack.frontend_path({"FE_ROUTE_BASE": "shop"}) == "/shop/"

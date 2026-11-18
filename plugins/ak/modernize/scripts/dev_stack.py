@@ -19,7 +19,10 @@ This script does the assembling, the same way on every project:
           whose migrations are not in git (exit 0 none, 3 printed, 2 could not run)
   status  the same checks against a running stack
           and the state of every service: one with no container, or stopped with an error, fails; one
-          created from an earlier configuration or image only warns (it works; `up` would replace it)
+          created from an earlier configuration or image only warns (it works; `up` would replace it).
+          `--no-warm` skips only the frontend's warm-up (minutes after a code change): every other
+          check runs and the exit codes are the same, so a stage can ask "is the stack up" before a
+          lint or test command without waiting for the compile
   refresh restart the frontend, then the same checks: a frontend whose code is bind-mounted
           from a Windows host can go on serving the code it first compiled after files change
   down    stop the stack; the database volume is kept
@@ -2068,10 +2071,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--health-path", default="health/", help="backend path that answers when it is up")
     ap.add_argument("--backend-timeout", type=int, default=None,
                     help=f"seconds to wait for the backend (180; {STATUS_WAIT} for status)")
+    ap.add_argument("--no-warm", action="store_true",
+                    help="status only: skip the frontend warm-up, keep every other check")
     ap.add_argument("--frontend-timeout", type=int, default=None,
                     help=f"seconds to wait for the frontend (900, as one that installs and builds on start takes "
                          f"minutes; {STATUS_WAIT} for status)")
     args = ap.parse_args(argv)
+    if args.no_warm and args.action != "status":
+        ap.error("--no-warm is for status only: up and refresh warm the frontend so the first test does not wait")
     # `status` looks at a stack that is already up: a service that does not answer is a finding, not a wait.
     default_backend, default_frontend = default_waits(args.action)
     args.backend_timeout = default_backend if args.backend_timeout is None else args.backend_timeout
@@ -2207,7 +2214,9 @@ def main(argv: list[str] | None = None) -> int:
             ok, detail = wait_http(furl, args.frontend_timeout)
             print(f"frontend  {furl}  {'ok' if ok else 'FAILED'} {detail}")
             failed |= not ok
-            if ok:
+            if ok and args.no_warm:
+                print("warm      skipped (--no-warm)")
+            elif ok:
                 ok, detail = warm_page(furl, args.frontend_timeout)
                 print(f"warm      {'ok' if ok else 'FAILED'} {detail}")
                 failed |= not ok
