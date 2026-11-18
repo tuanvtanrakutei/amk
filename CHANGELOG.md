@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2.39.0] - 2026-11-18
+
+A scope change after screens were built can be recorded: a later record brings an object back with `in scope`, records are read in decision-date order, `$ak decisions --record` turns a hand-written record into evidence, and the registry has a Removed From Scope section (A148). A worktree's backend test database is dropped by `worktree down`, its `node_modules` volume is labelled, and the worktree wording in the manual is clearer (A145; the parent stage card budget is now 38%). `--record` has not yet written a real record.
 
 ### Added
 
