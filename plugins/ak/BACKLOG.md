@@ -16,6 +16,124 @@ This file holds the entries with work still to do. The stage each one belongs to
 ## Open
 
 
+### A149 - the first run on 2.40.0 measured the new kit, and found where the pipeline still breaks on a project's own setup
+
+**Measured 2026-11-25 to 2026-11-26 on a live project**, kit 2.40.0: one export button of a main menu, an
+item the project had deferred on a screen it marks `partial`, taken from the scope to the owner review with
+its code in a `dev_stack.py` worktree. It is the first run that used the measure of A147 and the diff-only
+review on the middle model of A147 cost item 5. Nothing below is built.
+
+```
+questions put to a person: 1
+minutes: 77.9 of work; 1577.1 from the first event to the last (one usage-limit pause of 1499.2, recorded with `pause --since-last`)
+gates passed first time: 5 of 5
+agent tokens recorded: about 1.92M, per stage as below
+```
+
+| Stage | Agent (model) | Tokens |
+| :--- | :--- | :--- |
+| pre-flight | gate-runner | not recorded |
+| 1 and 2 | planner (opus) | about 359k |
+| legacy capture | | about 153k |
+| 3a | | about 222k |
+| 3b | | about 156k |
+| 4a | | about 363k |
+| 4b | | about 218k |
+| 5, first, whole review | reviewer (opus) | about 282k |
+| 5, diff only | reviewer (sonnet) | about 129k |
+| G4 and the record | gate-runner (haiku) | about 41k |
+| total | | about 1.92M |
+
+The parent's own tokens were not recorded: this host does not show them (A147 lists it).
+
+What the measure shows that the earlier run (A145) could not: the run took 77.9 minutes of work, where the
+clock said 1577.1, because the pause is subtracted; each stage is counted once; and the tokens are known
+per stage. The diff-only review on the middle model took about 129k tokens, about 61% of the 211k of the
+earlier run's diff-only review on the larger model, and about 44% of that run's first, whole review. That is
+one comparison on one diff of another screen, not yet a rule. The run is smaller than the earlier report
+screen (one button, one workbook, no printed report), so the totals do not compare one to one.
+
+The run found 30 defects. Twenty of them are the kit's, in 17 places a script, card or template is wrong or
+missing something and in 3 that show because of the project's documentation setup. They are below, in the
+order of the places they were met.
+
+*Pipeline scripts*
+
+1. The scope's `Outputs` line says `none` for a form whose button calls a procedure that exports a file. It
+   reads the form's own text only, and "none" reads as a statement about the screen. A parent that trusts it
+   skips the legacy capture.
+2. No run mode builds one deferred item of a `partial` screen: `partial` resolves to Backfill, "write no
+   code". The parent announced Greenfield for the item on the user's word.
+3. The scope and the contract check are per screen. A work item that is one workflow of a screen must still
+   map every other workflow's rules, and the check has no way to scope to one workflow.
+4. The rule set of G4 is the whole screen's. The rules of the other work items stay untested and come back
+   as MEDIUM; naming them in the coverage map as "none" turns them into claimed.
+5. A deviation recorded with `adr.py` gets the state of a default that waits for an answer, and the owner
+   page lists it with no cost and no "if wrong". A change already made reads as a question.
+6. The owner page links its pictures by a relative path into the worktree's folder. When the worktree is
+   removed or merged, the links break.
+7. The evidence check counts any changed file outside the backend and the frontend folders as code. A commit
+   of documents only makes the record say "the code changed after they ran".
+8. The record reads a frontend suite only from a file named `*.junit.xml`, and its G4 block only from
+   `g4.json`. No card names either file, and `--check` exits 0 on "not measured". Both were found at Stage 5.
+
+*Dev stack, worktrees and run measures*
+
+9. `dev_stack.py worktree` has no `status`. When the main database container had stopped, `worktree up
+   --backend` refused, and the person had to find and start the container by hand.
+10. A canary or a test run against a worktree's backend has no command. The worktree's backend is a
+    `docker run`, not a compose service, so the canary's command was built by hand from `docker inspect`; and
+    a test script that takes only a module cannot be given the runner's JUnit option except through the
+    environment.
+11. Two coders share one worktree, and no card says who commits or who edits the shared documents (the index,
+    the changelog, the module document). The parent had to rule on it.
+12. The stage end takes `--tokens`, "its last usage figure", but an agent that returns in the background
+    carries no figure; it arrives later in a notification. The card does not say to record it then, with
+    `tokens N --who <agent>`.
+
+*Capture*
+
+13. On Windows, with the output read through a pipe, Japanese text from the export capture prints as
+    mojibake unless `PYTHONIOENCODING=utf-8` is set. `ak.py` starts the child without it and the capture
+    scripts do not reconfigure their output.
+14. A table link is re-pointed at a supplied backend by file name alone. With two supplied files of one
+    master, the run took the wrong one and the supplied-data export gave 0 rows with no warning. No option
+    names a backend for a link.
+15. The export capture has no retry on the transient Jet "Not a valid password" error, where the report
+    capture retries once. An identical second run passed.
+16. Files of an earlier export run stay in the output folder, and are in neither the log nor the record.
+17. A case value `""` is written as an empty string and fails on a field that refuses zero-length strings.
+    Nothing says to leave the field out for a null.
+
+*Project documentation setup (class B: the kit should handle it, or say how to set it up)*
+
+18. The docs folder is untracked and sits in the main checkout, outside the session's worktree, and the host
+    refuses an agent's editor write there. The kit's scripts write it through the shell without trouble. The
+    worktree section of the parent card is silent; it should say that an agent writes its documents with the
+    kit's scripts or the shell, or the parent copies them, and that G2 runs on the final path.
+19. A screen in the mixed layout (an old coding record, a new contract) is split by `screen_record.py`: the
+    path tool says the coding facts go to `evidence/coding.json`, but the record tool finds the old file and
+    writes its blocks there, into an archive that should be read-only. When a screen has any file in the new
+    layout, the coding facts should go to the evidence folder and the old record stay untouched.
+20. `screen_record.py` takes the repository that holds `--docs`, which is the main checkout when the docs are
+    outside the worktree, so the files-changed block shows no change. The cards' command lines do not pass
+    `--repo`. The brief for a worktree should print it, or the script should find the worktree.
+
+Six more defects are the project's own code or configuration (a lint script that formats instead of checking,
+an unset variable, a sparse checkout that hides tracked documents, a lint command that skips the end-to-end
+folder, a stale registry paragraph, a host address the browser tests cannot reach), and four are the
+environment or the host app (the usage limit, a guard on worktrees, a refused shell call, the missing
+token figure). Those were left to the project and the environment.
+
+Not yet known:
+- whether the 77.9 minutes and the 1.92M are what this kit costs, or what a screen of this size costs: a
+  second run on a screen of the earlier report's size is the comparison that tells;
+- whether the diff-only review on the middle model holds: it is two runs, one diff each, and neither shows a
+  finding the larger model would have made and the smaller missed;
+- how many of the 20 gaps a second screen on another project meets: the three of class B come from a setup
+  where the documents are untracked and the code is in a worktree, and a project with tracked documents may
+  never meet them.
+
 ### A148 - a customer changed scope after screens were built, and the records, the evidence and the registry had no way to say so
 
 **Measured 2026-11-18 on a live project**: four screens that were built and verified were dropped by the

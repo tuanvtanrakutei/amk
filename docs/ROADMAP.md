@@ -67,11 +67,11 @@ waits for a measurement on a run, or leaves its remainder to a project or a pers
 
 | Stage | Entries |
 | :--- | :--- |
-| 1 - the pipeline and the investigation output a project relies on (54) | A148, A145, A143, A142, A139, A134, A132, A125, A124, A122, A119, A118, A117, A116, A115, A111, A110, A109, A108, A107, A106, A105, A101, A93, A92, A91, A90, A89, A87, A86, A85, A84, A83, A77, A66, A61, A60, A58, A57, A56, A51, A41, A40, A39, A36, A34, A24, A22, A19, A16, A15, A14, A13, A12 |
+| 1 - the pipeline and the investigation output a project relies on (55) | A149, A148, A145, A143, A142, A139, A134, A132, A125, A124, A122, A119, A118, A117, A116, A115, A111, A110, A109, A108, A107, A106, A105, A101, A93, A92, A91, A90, A89, A87, A86, A85, A84, A83, A77, A66, A61, A60, A58, A57, A56, A51, A41, A40, A39, A36, A34, A24, A22, A19, A16, A15, A14, A13, A12 |
 | 2 - machine seams, packaging, measurement (11) | A147, A146, A141, A140, A138, A123, A114, A103, A88, A75, A70 |
 | 3 - public readiness (3) | A81, A76, A62 |
 
-Stage 1 holds 54 entries, too many to be one piece of work. Their order is under "Order of the
+Stage 1 holds 55 entries, too many to be one piece of work. Their order is under "Order of the
 Stage 1 entries" below.
 
 ## Stage 1 - Complete for the first projects
@@ -99,20 +99,21 @@ How far to trust it: each entry was placed from the one-line summary of its rema
 when the backlog was split, not from a second reading, and no entry's size was estimated. A real
 screen run outranks this table: an entry a run trips on moves to the top of Wave 1.
 
-**Wave 1 - a screen run stops, waits or reports the wrong thing (13)**
+**Wave 1 - a screen run stops, waits or reports the wrong thing (14)**
 
 | # | Entry | What is left | Why here |
 | :--- | :--- | :--- | :--- |
 | 1 | A143, A145 | Done: in A145 gaps 1 to 6, 8, 11, 12, 23 and 31 to 33 (a worktree backend with its own database copy, the brief's worktree commands, the report named in the scope, the parent card's arguments for G4 and the owner review); the worktree backend ran once for real. Left: the rest of A145, and a second screen run that shows the fixes work | The first measured run built the backend by hand, overrode every command, and failed G2 and G4 once each for these reasons |
 | 2 | A148 | A later record cannot bring an object back into scope, a hand-written decision cannot become evidence, and the registry has no place for a dropped screen: built 2026-11-18, not run on a project | A customer changed scope after screens were built, and the kit could not say so |
-| 3 | A119 | The gates' lint and test commands do not check the stack first | A stopped database is reported as failing tests |
-| 4 | A84, A85, A86 | Nothing enforces G4; a result's age is not checked; parity is read, not run; citations are read for Python only | A green G4 that nothing ran is the costliest wrong answer in the pipeline |
-| 5 | A111 | A pipeline stop is not recorded as state; there is no run-state file | The status view of this stage, and Stage 2's run state, are built on it |
-| 6 | A125 | The unattended batch runner was never run against the real command line | Finishing every screen of a project needs batches nobody watches |
-| 7 | A142 | Ten gaps of the first run on 2.31.0 | Each made an agent guess or wait |
-| 8 | A132 | About 26 gaps of the second list screen's run | The same; sort them first, since some may be closed by later work |
-| 9 | A117 | A repeated flag replaces the one before it | Small, and it silently drops a suite's results |
-| 10 | A122 | The Stop plan check has no test that finds a real G2 finding; `refresh` not run on a live stack | A gate with no failing test is not known to work |
+| 3 | A149 | 20 gaps of the first run on 2.40.0: a work item of a partial screen, the capture scripts, a worktree with the docs outside it | The first measured run of the new kit still met them |
+| 4 | A119 | The gates' lint and test commands do not check the stack first | A stopped database is reported as failing tests |
+| 5 | A84, A85, A86 | Nothing enforces G4; a result's age is not checked; parity is read, not run; citations are read for Python only | A green G4 that nothing ran is the costliest wrong answer in the pipeline |
+| 6 | A111 | A pipeline stop is not recorded as state; there is no run-state file | The status view of this stage, and Stage 2's run state, are built on it |
+| 7 | A125 | The unattended batch runner was never run against the real command line | Finishing every screen of a project needs batches nobody watches |
+| 8 | A142 | Ten gaps of the first run on 2.31.0 | Each made an agent guess or wait |
+| 9 | A132 | About 26 gaps of the second list screen's run | The same; sort them first, since some may be closed by later work |
+| 10 | A117 | A repeated flag replaces the one before it | Small, and it silently drops a suite's results |
+| 11 | A122 | The Stop plan check has no test that finds a real G2 finding; `refresh` not run on a live stack | A gate with no failing test is not known to work |
 
 **Wave 2 - a wrong screen can pass (9)**
 
