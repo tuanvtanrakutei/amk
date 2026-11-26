@@ -8,5 +8,5 @@
 #
 # `init` is deliberately stdlib-only and works without either package. Everything from
 # `acquire` onward imports both at module level.
-PyYAML>=6.0.3,<7
+PyYAML>=6.0.4,<7
 jsonschema>=4.26.0,<5
