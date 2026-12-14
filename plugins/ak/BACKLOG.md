@@ -18,44 +18,58 @@ This file holds the entries with work still to do. The stage each one belongs to
 
 ### A149 - the first run on 2.40.0 measured the new kit, and found where the pipeline still breaks on a project's own setup
 
-**Measured 2026-11-25 to 2026-11-26 on a live project**, kit 2.40.0: one export button of a main menu, an
+**Measured 2026-11-25 to 2026-11-27 on a live project**, kit 2.40.0: one export button of a main menu, an
 item the project had deferred on a screen it marks `partial`, taken from the scope to the owner review with
-its code in a `dev_stack.py` worktree. It is the first run that used the measure of A147 and the diff-only
-review on the middle model of A147 cost item 5. Nothing below is built.
+its code in a `dev_stack.py` worktree. The run ended when the owner accepted the item, after a second
+review round by the owner. It is the first run that used the measure of A147 and the diff-only review on
+the middle model of A147 cost item 5. Nothing below is built.
 
 ```
-questions put to a person: 1
-minutes: 77.9 of work; 1577.1 from the first event to the last (one usage-limit pause of 1499.2, recorded with `pause --since-last`)
+questions put to a person: 2
+minutes: 2481.6 on the clock, from the first event to the last
+  minutes of work: 613.4
+  pauses: 2, 1868.3 counted once
+    usage limit: 1499.2
+    session restart, owner away: 369.0
+  inside stages, counted once: 96.4 (stages side by side count once, pauses left out)
 gates passed first time: 5 of 5
-agent tokens recorded: about 1.92M, per stage as below
+tokens: about 2.51M in all, per stage as below
 ```
 
 | Stage | Agent (model) | Tokens |
 | :--- | :--- | :--- |
 | pre-flight | gate-runner | not recorded |
-| 1 and 2 | planner (opus) | about 359k |
 | legacy capture | | about 153k |
-| 3a | | about 222k |
+| 1 and 2 | planner (opus) | about 359k |
 | 3b | | about 156k |
-| 4a | | about 363k |
+| 3a | | about 222k |
 | 4b | | about 218k |
+| 4a | | about 363k |
 | 5, first, whole review | reviewer (opus) | about 282k |
-| 5, diff only | reviewer (sonnet) | about 129k |
-| G4 and the record | gate-runner (haiku) | about 41k |
-| total | | about 1.92M |
+| 5, iteration 2, diff only | reviewer (sonnet) | about 129k |
+| 3a, owner change | (sonnet) | about 171k |
+| 5, on the owner change | reviewer (sonnet) | about 242k |
+| 5, on its fix | reviewer (sonnet) | about 170k |
+| outside stages | gate-runner (haiku) | about 41k |
+| total | | about 2.51M |
 
-The parent's own tokens were not recorded: this host does not show them (A147 lists it).
+Not in these figures: the parent's own tokens, which this host does not show (A147 lists it), and a first 3a
+attempt of about 175k that a host guard on worktrees refused before it wrote any code.
 
-What the measure shows that the earlier run (A145) could not: the run took 77.9 minutes of work, where the
-clock said 1577.1, because the pause is subtracted; each stage is counted once; and the tokens are known
-per stage. The diff-only review on the middle model took about 129k tokens, about 61% of the 211k of the
-earlier run's diff-only review on the larger model, and about 44% of that run's first, whole review. That is
-one comparison on one diff of another screen, not yet a rule. The run is smaller than the earlier report
+The 613.4 minutes of work include about 9 hours in which the owner reviewed the page in chat. They are the
+owner's time as much as the agents', so they are not agent time. The 77.9 minutes this entry first
+reported were the run up to the first owner page, before that round.
+
+What the measure shows that the earlier run (A145) could not: the pauses are subtracted from the clock, each
+stage is counted once, and the tokens are known per stage. The diff-only review on the middle model took
+about 129k tokens, about 61% of the 211k of the earlier run's diff-only review on the larger model, and
+about 44% of that run's first, whole review. That is one comparison on one diff of another screen, not yet a
+rule. The reviews of the owner round also ran on the middle model. The run is smaller than the earlier report
 screen (one button, one workbook, no printed report), so the totals do not compare one to one.
 
-The run found 30 defects. Twenty of them are the kit's, in 17 places a script, card or template is wrong or
-missing something and in 3 that show because of the project's documentation setup. They are below, in the
-order of the places they were met.
+The run found 35 defects. Twenty-three of them are the kit's: 17 places where a script, card or template is
+wrong or missing something, 3 that show because of the project's documentation setup, and 3 from the owner
+review and the errata. They are below, in the order of the places they were met.
 
 *Pipeline scripts*
 
@@ -119,18 +133,49 @@ order of the places they were met.
     outside the worktree, so the files-changed block shows no change. The cards' command lines do not pass
     `--repo`. The brief for a worktree should print it, or the script should find the worktree.
 
-Six more defects are the project's own code or configuration (a lint script that formats instead of checking,
-an unset variable, a sparse checkout that hides tracked documents, a lint command that skips the end-to-end
-folder, a stale registry paragraph, a host address the browser tests cannot reach), and four are the
-environment or the host app (the usage limit, a guard on worktrees, a refused shell call, the missing
-token figure). Those were left to the project and the environment.
+*Owner review and errata*
+
+21. An owner who asks to review the page in chat and to dictate the answers has no path in the kit. It says
+    never to type in the answer block and never to put the page's questions in chat. About 10 chat rounds
+    followed, and `screen_metrics.py` counted 2 questions. The run wrote only the owner's own words into the
+    block and read them back with `owner_review.py read`. The kit needs a way to record a review held in
+    chat: each round as a question, and the owner's words as the answer.
+22. A legacy workbook whose output is made by its own macro: the kit has no step that runs the workbook's
+    macro on a capture and saves the result, so the macro's output was never captured. The owner supplied
+    screenshots and a refreshed file, and the measured row order became an erratum.
+23. An accepted erratum with no patch stays `accepted` and is reported as "needs a person". No command marks
+    it applied after a person edits the extraction. 16 errata of two earlier screens are still in that
+    state. The run marked its own rows applied with a one-off script.
+
+Seven more defects are the project's own code or configuration (a lint script that formats instead of
+checking, an unset variable, a sparse checkout that hides tracked documents, a lint command that skips the
+end-to-end folder, a stale registry paragraph, a host address the browser tests cannot reach, and an export
+library that writes the column-outline level before it measures it, so the outline shows no buttons). The
+unset variable and the export library were fixed in the project. Five are the environment or the host app
+(the usage limit, a guard on worktrees, a refused shell call, the missing token figure, a session that
+restarts with its working directory back in the old worktree). Those were left to the project and the
+environment.
+
+Suggested order of work, by the item numbers above:
+
+1. The items that gave a wrong result or a silent skip: 1, 14, 19 and 8.
+2. The parent card, on entering a kit worktree from a session that is itself in a host worktree, and on
+   writing to the docs folder: item 18, and the host's guard on worktrees, which has no number. The card
+   says to edit inside the worktree's folder but not that the session must enter it first. The refused
+   shell call (also the host's, no number) belongs with it: kit commands that wrap a VCS command need
+   splitting.
+3. A work-item scope for the scope script, G2, the rule tests and G4: items 3 and 4.
+4. The worktree helpers: items 9, 20 and 10, and the reach of the e2e container to a worktree backend (the
+   host address of the project paragraph above, which has no number).
+5. A review held in chat and an erratum applied by hand: items 21 and 23.
 
 Not yet known:
-- whether the 77.9 minutes and the 1.92M are what this kit costs, or what a screen of this size costs: a
-  second run on a screen of the earlier report's size is the comparison that tells;
+- whether the 613.4 minutes and the 2.51M are what this kit costs, or what a screen of this size costs: the
+  minutes of work mix agent time with the owner's review time, so a measure of agent minutes alone is
+  missing; a second run on a screen of the earlier report's size is the comparison that tells;
 - whether the diff-only review on the middle model holds: it is two runs, one diff each, and neither shows a
   finding the larger model would have made and the smaller missed;
-- how many of the 20 gaps a second screen on another project meets: the three of class B come from a setup
+- how many of the 23 gaps a second screen on another project meets: the three of class B come from a setup
   where the documents are untracked and the code is in a worktree, and a project with tracked documents may
   never meet them.
 
