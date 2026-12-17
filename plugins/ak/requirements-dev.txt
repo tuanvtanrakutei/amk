@@ -8,4 +8,4 @@
 -r requirements-documents.txt
 pytest>=9.2.0,<10
 # Runs the suite on every core (`pytest -n auto`), as CI does.
-pytest-xdist>=3.8,<4
+pytest-xdist>=3.9.0,<4
