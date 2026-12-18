@@ -14,7 +14,9 @@ order:
      placeholder; either stops the stage). With `--worktree <slug>`, the stage's commands
      (`LINT_CMD`, `TEST_CMD`, `FE_LINT_CMD`, `FE_UNIT_TEST_CMD`, `FE_E2E_TEST_CMD`) are printed as the
      `dev_stack.py worktree exec` and `worktree e2e` commands that reach that worktree's containers;
-     a command it cannot rewrite with certainty is printed as it is, with the reason;
+     a command it cannot rewrite with certainty is printed as it is, with the reason; it also says to
+     enter the worktree first when the session's host isolates it in one, and, when the docs folder is
+     outside the worktree, how a stage writes its documents there;
   4. the evidence tier of the extraction folder, decided as pre-flight step 5 of
      `MASTER_WORKFLOW.md` decides it, with the command that checks it.
 
@@ -340,7 +342,9 @@ def build(args: argparse.Namespace) -> dict:
             else:
                 rewritten[key] = value
             shown[key] = new
+        docs_resolved = docs.resolve()
         brief["worktree"] = {"slug": args.worktree, "dir": str(tree), "main": str(main),
+                             "docs": str(docs_resolved), "docs_outside": not docs_resolved.is_relative_to(tree),
                              "rewritten": rewritten, "kept": not_rewritten}
     return brief
 
@@ -360,7 +364,12 @@ def render(brief: dict) -> str:
                 "A command with a `rewritten from` line below runs in this worktree's containers "
                 "(dev_stack.py worktree exec / e2e). A kept command is printed as configured: read its "
                 "reason before you run it. A `<name>` argument is a placeholder: replace it with a value. "
-                "Edit and commit inside WORKTREE_DIR."]
+                "Edit and commit inside WORKTREE_DIR. If your session runs in a worktree its host made "
+                "(Claude Code: EnterWorktree), enter WORKTREE_DIR first: the host refuses edits outside the "
+                "worktree a session is in, and an agent dispatched from it needs the same step."]
+        if wt.get("docs_outside"):
+            out.append(f"DOCS = {wt['docs']} is outside WORKTREE_DIR: write its documents with the kit's scripts or "
+                       "the shell, or write a scratch copy for the parent to move there, and run the gates on the final path.")
         out += [f"{k}: rewritten from: {v}" for k, v in wt["rewritten"].items()]
         out += [f"{k}: kept: {v}" for k, v in wt["kept"].items()]
     ev = brief["evidence"]

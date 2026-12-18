@@ -2,9 +2,11 @@
 
 ## [Unreleased]
 
-Four defects of the first measured run on 2.40.0 that gave a wrong result or skipped a step without saying so (A149 items 1, 8, 14 and 19). None has run in a real screen run yet, and the Access relink of item 14 has not run against real links.
+Four defects of the first measured run on 2.40.0 that gave a wrong result or skipped a step without saying so (A149 items 1, 8, 14 and 19), and how a stage works in a project worktree from a session its host already put in a worktree, with the docs folder outside it (A149 item 18 and the host's worktree guard). None has run in a real screen run yet, and the Access relink of item 14 has not run against real links.
 
 ### Added
+
+- The worktree section of the workflow manual (in the parent and coder cards), the `modernize-screen` skill and `stage_brief.py --worktree` say: when the session runs in a worktree its host made (Claude Code: `EnterWorktree`), enter the project worktree before dispatching a coder, and say so in each brief; when the docs folder is outside the worktree, a stage agent writes its documents with the kit's scripts or the shell, or writes a scratch copy the parent moves, and the gates run on the final path; run a `git` command in a shell call of its own (A149 item 18). The brief's JSON reports `docs` and `docs_outside`. Found when a host refused a coder's edits into the project worktree and a planner's write to an untracked docs folder.
 
 - `$ak export-output` and `$ak report-output` take `--backend KEY=FILE`, repeatable, to name the supplied backend a link goes to (A149 item 14). KEY is a linked table's name or the file name its link has; FILE is a supplied file. A spec that names no supplied file exits 2 before Access starts.
 

@@ -485,3 +485,24 @@ def test_the_printed_main_checkout_is_the_one_dev_stack_resolves(stack, capsys):
     assert words[words.index("--repo") + 1] == str(repo)
     assert dev_stack_dry_run(words) == 0
     assert dev_stack.main_checkout(Path(words[words.index("--repo") + 1])) == repo
+
+
+def test_worktree_brief_says_to_enter_the_worktree_and_where_the_docs_are_written(tmp_path, capsys):
+    docs, repo = make_worktree(tmp_path, "f-12")  # the docs are in the main checkout, outside the worktree
+    code, out, _ = run(capsys, docs, "--worktree", "f-12")
+    assert code == 0
+    assert "EnterWorktree" in out and "enter WORKTREE_DIR first" in out
+    assert f"DOCS = {docs.resolve()} is outside WORKTREE_DIR" in out
+    assert "run the gates on the final path" in out
+    brief = brief_of(capsys, docs, repo)
+    assert brief["worktree"]["docs_outside"] is True and brief["worktree"]["docs"] == str(docs.resolve())
+
+
+def test_worktree_brief_stays_quiet_about_docs_that_are_inside_the_worktree(tmp_path, capsys):
+    _, repo = make_worktree(tmp_path, "f-12")
+    tree = repo / ".claude" / "worktrees" / "f-12"
+    inside = make_docs(tree)
+    code, out, err = run(capsys, inside, "--worktree", "f-12", "--repo", str(repo))
+    assert code == 0, err
+    assert "enter WORKTREE_DIR first" in out
+    assert "is outside WORKTREE_DIR" not in out
