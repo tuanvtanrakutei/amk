@@ -304,6 +304,14 @@
           "type": "string",
           "description": "Retired with the PPTX output (A78). Accepted so a manifest written before still validates; nothing reads it."
         },
+        "refresh_policy": {
+          "type": "string",
+          "description": "Written by older `init` templates. Accepted so a manifest written before still validates; nothing reads it."
+        },
+        "corpus_policy": {
+          "type": "string",
+          "description": "Written by older `init` templates. Accepted so a manifest written before still validates; nothing reads it."
+        },
         "derived": {
           "type": "object",
           "required": [

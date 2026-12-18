@@ -459,7 +459,27 @@ function Read-JetLayer($Database) {
                 if ($hasErrorsShape) {
                     [void]$script:keptDespiteShape.Add(('KEPT table {0}: {1} - the ImportErrors shape, but not its field names' -f $tableName, (Format-FieldShape $fields)))
                 }
-                [void]$tables.Add([ordered]@{ name = $tableName; source_table_name = $sourceTableName; connect = $connect; attributes = [int]$table.Attributes; fields = $fields; indexes = $indexes; read_error = '' })
+                # One Count(*) per local table, never a row. A linked table is not counted:
+                # the query would reach another system, which this extraction was not asked
+                # to do. It is kept with the reason, so a missing number is stated.
+                $rowsCounted = $false
+                $rowsValue = $null
+                $rowsReason = ''
+                if ($linked) {
+                    $rowsReason = 'linked table: not counted, a count would reach the linked source'
+                } else {
+                    $counter = $null
+                    try {
+                        $counter = $Database.OpenRecordset(('SELECT Count(*) AS n FROM [{0}]' -f $tableName), 4)
+                        $rowsValue = [int64]$counter.Fields.Item(0).Value
+                        $rowsCounted = $true
+                    } catch {
+                        $rowsReason = [string]$_.Exception.Message
+                    } finally {
+                        if ($null -ne $counter) { try { $counter.Close() } catch {} }
+                    }
+                }
+                [void]$tables.Add([ordered]@{ name = $tableName; source_table_name = $sourceTableName; connect = $connect; attributes = [int]$table.Attributes; fields = $fields; indexes = $indexes; rows = $rowsValue; rows_counted = $rowsCounted; rows_reason = $rowsReason; read_error = '' })
                 # connect belongs on the component too. The bundle builds its linked-table
                 # records from components, not from the tables array, so omitting it left the
                 # boundary half-recorded: source_table_name gave the file or table name while

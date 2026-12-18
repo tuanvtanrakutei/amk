@@ -414,6 +414,7 @@ def manifest_v22_text(
     name_en: str,
     classification: dict[str, Any],
     artifacts: list[dict[str, Any]],
+    languages: list[str] | None = None,
 ) -> str:
     data = {
         "version": "2.2",
@@ -429,6 +430,8 @@ def manifest_v22_text(
         },
         "artifacts": artifacts,
     }
+    if languages:
+        data["outputs"] = {"languages": languages}
     rendered = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
     # safe_dump cannot carry comments, so the one field a human must resolve is marked
     # after the fact. The token is distinctive enough that this cannot hit anything else.
@@ -498,8 +501,6 @@ outputs:
   phases:
     phase4: true
     phase5: true
-  refresh_policy: "before_each_phase"
-  corpus_policy: "binary_free_normalized"
 multi_agent:
   enabled: true
   preferred_runtime: "{runtime}"
@@ -619,7 +620,7 @@ def main() -> int:
 
     classification, discovered_artifacts = discover_sources(app_root)
     if discovered_artifacts:
-        manifest_content = manifest_v22_text(app_id, args.name_en, classification, discovered_artifacts)
+        manifest_content = manifest_v22_text(app_id, args.name_en, classification, discovered_artifacts, languages)
     else:
         manifest_content = manifest_text(app_id, args.name_en, languages, args.runtime, args.max_parallel)
 

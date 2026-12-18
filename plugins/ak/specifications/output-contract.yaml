@@ -257,11 +257,12 @@ required_document_header:
     rule: >
       Object and table names are the production names. Where they are Japanese, the
       document is JP-primary: the Japanese name is authoritative and a Romaji alias
-      follows in parentheses for cross-reference. Never translate a production name
+      may follow in parentheses for cross-reference. The alias is optional: no tool
+      generates it, and a kanji name has no reliable machine reading. Never translate a production name
       into English or Vietnamese - a translation reads like a definition and is not
       one (evidence-classes.yaml, rule EC-03).
-    contains: "A JP to Romaji quick-reference table for every name the document uses."
-    generated_from: "the bundle's own object names, not written by hand"
+    contains: "A table of every production name the document uses, with a Romaji alias where one is known."
+    generated_from: "the bundle's own object names, not written by hand; the Romaji column is optional"
   - block: source_coverage
     rule: >
       Per section, which evidence classes were available and which were not, with

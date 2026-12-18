@@ -188,8 +188,8 @@ schema_files:
       One Count(*) per table, never row data. Written by the VBA exporter: local tables
       by default, linked tables only when the exporter is run with CountLinkedRows True
       (a linked table can reach a server); an uncounted table is listed with
-      counted false and the reason. The live extraction route takes none. Routed into
-      databases/row-counts.json.
+      counted false and the reason. The live extraction route counts local tables the same
+      way and never a linked one. Routed into databases/row-counts.json.
     record:
       table: string
       linked: boolean

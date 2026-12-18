@@ -12,6 +12,7 @@ from __future__ import annotations
 import getpass
 import json
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -170,6 +171,40 @@ def default_waiver_owner() -> str:
         return "unknown"
 
 
+def waivers_path(app_root: Path) -> Path:
+    return workspace_contract.Workspace(app_root).owned("waivers.json")
+
+
+def load_waivers(app_root: Path, phase: int) -> list[dict[str, Any]]:
+    """The waivers recorded for one phase by an earlier call; none when there is no record."""
+    path = waivers_path(app_root)
+    if not path.is_file():
+        return []
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(rows, list):
+        return []
+    return [row for row in rows if isinstance(row, dict) and row.get("phase") == phase and row.get("capability")]
+
+
+def record_waivers(app_root: Path, phase: int, rows: list[dict[str, Any]]) -> None:
+    """Keep waivers beside the workspace so the next call sees them. One row per phase and capability."""
+    path = waivers_path(app_root)
+    existing: list[dict[str, Any]] = []
+    if path.is_file():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            existing = [row for row in loaded if isinstance(row, dict)] if isinstance(loaded, list) else []
+        except (OSError, ValueError):
+            existing = []
+    replaced = {(phase, row["capability"]) for row in rows}
+    kept = [row for row in existing if (row.get("phase"), row.get("capability")) not in replaced]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(kept + rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
 def phase_report(
     app_root: Path,
     phase: int,
@@ -221,14 +256,28 @@ def phase_report(
 
     # A waiver is granted against the capability, then reported, so the phase can
     # proceed while the record still says what was not proven.
-    effective = set(present) | set(waived)
+    # A waiver is recorded when it is given, so the next call finds it instead of
+    # blocking again on the capability someone already accepted going without.
+    owner = (by or default_waiver_owner()) if waived else None
+    given = [
+        {"phase": phase, "capability": name, "reason": reason, "by": owner,
+         "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        for name in waived
+    ]
+    if given:
+        record_waivers(app_root, phase, given)
+    standing = [row for row in load_waivers(app_root, phase)]
+    effective = set(present) | {row["capability"] for row in standing}
     report = evidence_requirements.requirements(
         phase, classification, PROFILES, effective, origin,
         package_root=PACKAGE, app_root=app_root,
     )
     report["bundle"] = str(bundle_dir) if bundle_dir else None
-    owner = (by or default_waiver_owner()) if waived else None
-    report["waived"] = [{"capability": name, "reason": reason, "by": owner} for name in waived]
+    report["waived"] = [
+        {"capability": row["capability"], "reason": row.get("reason"), "by": row.get("by")}
+        for row in standing
+    ]
+    report["waivers_accepted"] = sorted(row["capability"] for row in standing)
     for gap in report["missing"]:
         rendered: list[dict[str, Any]] = []
         for item in gap.get("supply", []):

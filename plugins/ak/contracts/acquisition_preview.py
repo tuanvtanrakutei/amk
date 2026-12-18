@@ -30,15 +30,16 @@ _EXPORT_KINDS = {"source_export", "producer_export"}
 # condition spelled out so a thin result is not a surprise.
 _MANAGED_EXPECTED = {"access_schema_inventory", "field_inventory", "access_object_inventory"}
 _MANAGED_CONDITIONAL = {
-    "key_index_inventory": "at least one table declares an index",
+    "key_index_inventory": "the DAO tier listed the tables' indexes (none declared is an answer)",
     "ui_object_inventory": "the database contains forms, reports or macros",
     "vba_query_inventory": "the database contains modules or saved queries",
-    "boundary_inventory": "at least one table is linked to an external source",
+    "boundary_inventory": "the DAO tier listed the tables (none linked is an answer)",
     "declared_relationship_inventory": "the DAO tier finished reading the Relations collection (an empty one counts)",
+    "row_count_inventory": "the DAO tier counted at least one local table (linked tables are not counted)",
 }
 _IMPORTED_CONDITIONAL = {
     "ui_object_inventory": "the export package contains form, report or macro definitions",
-    "boundary_inventory": "the export declares linked tables or file interfaces",
+    "boundary_inventory": "the export declares linked tables or file interfaces, or states a connect value for its tables (an empty one counts)",
     "row_count_inventory": "the export carries schema/row-counts.json with at least one counted table",
     "declared_relationship_inventory": "the export carries schema/relations.json (an empty list counts)",
 }
@@ -98,7 +99,7 @@ def contradictions(artifacts: list[dict[str, Any]]) -> list[dict[str, str]]:
 _IMPORTED_SCHEMA_CONDITIONAL = {
     "access_schema_inventory": "the export package contains schema/tables.json",
     "field_inventory": "schema/tables.json lists the fields of each table",
-    "key_index_inventory": "schema/tables.json lists at least one index",
+    "key_index_inventory": "schema/tables.json lists the indexes of each table (an empty list counts)",
 }
 
 

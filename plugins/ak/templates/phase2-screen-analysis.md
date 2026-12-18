@@ -55,9 +55,9 @@ What you must not get wrong:
 ## Naming Convention
 
 Object names are the **production names**, unchanged. Where they are Japanese the
-document is JP-primary, with a Romaji alias for cross-reference. Never translate.
+document is JP-primary; a Romaji alias is optional and no tool generates one. Never translate.
 
-| Japanese (production) | Romaji alias | Kind |
+| Japanese (production) | Romaji alias (optional) | Kind |
 |---|---|---|
 
 <!-- Compose this from the catalogue, never by hand. A hand-written alias is not a
