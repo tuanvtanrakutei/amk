@@ -345,7 +345,9 @@ def _content_capabilities(sections: dict[str, Any], relations_read: bool = False
         capabilities.add("access_schema_inventory")
     if sections["databases"]["fields"]:
         capabilities.add("field_inventory")
-    if sections["databases"]["indexes"]:
+    # Read, not found: a database whose tables each listed their indexes and none has one
+    # has answered the question, which is a finding about its integrity rather than a gap.
+    if sections["databases"]["indexes"] or any("index_count" in row for row in sections["databases"]["tables"]):
         capabilities.add("key_index_inventory")
     if sections["code"]["vba"] or sections["code"]["access_sql"]:
         capabilities.add("vba_query_inventory")
@@ -360,7 +362,12 @@ def _content_capabilities(sections: dict[str, Any], relations_read: bool = False
     if any(_is_business_document(record)
            for record in sections["evidence_sources"]["documents"]["inventory"]):
         capabilities.add("document_inventory")
-    if sections["interfaces"]["linked_tables"] or sections["interfaces"]["file_interfaces"]:
+    # An export whose tables each state a `connect` value (empty for a local table) read
+    # the boundary and found none; that is a finding, not a missing capability.
+    if (
+        sections["interfaces"]["linked_tables"] or sections["interfaces"]["file_interfaces"]
+        or any("connect" in row for row in sections["databases"]["tables"])
+    ):
         capabilities.add("boundary_inventory")
     # Only a table that was really counted: an export that listed every table as "not
     # counted" read no data and must not report the class.
@@ -423,6 +430,10 @@ def _route_schema_tables(sections: dict[str, Any], record: dict[str, Any]) -> bo
             continue
         name = table.get("name", "")
         entry = {"database_id": database_id, **{k: v for k, v in table.items() if k not in {"fields", "indexes"}}}
+        if isinstance(table.get("indexes"), list):
+            # The export listed this table's indexes, so an empty list is the answer "none",
+            # and the capability can say the question was asked.
+            entry["index_count"] = len(table["indexes"])
         sections["databases"]["tables"].append(entry)
         if table.get("connect"):
             sections["interfaces"]["linked_tables"].append(entry)

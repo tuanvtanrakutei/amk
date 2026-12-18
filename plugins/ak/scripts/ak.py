@@ -411,6 +411,7 @@ def parse_args() -> argparse.Namespace:
     init.add_argument("--adopt-existing", action="store_true", help="Safely add kit files to a non-empty --app-root.")
     init.add_argument("--source", help="Path to source directory or ZIP archive to auto-import and scan.")
     init.add_argument("--runtime", default="generic", help="Agent runtime label (default: generic).")
+    init.add_argument("--languages", help="Comma-separated output languages from EN,JA,VI (default: EN).")
 
     import_sources = commands.add_parser(
         "import-sources",
@@ -483,6 +484,11 @@ def parse_args() -> argparse.Namespace:
     manifest_migrate = manifest_commands.add_parser("migrate")
     manifest_migrate.add_argument("--manifest", required=True)
     manifest_migrate.add_argument("--output")
+    manifest_migrate.add_argument(
+        "--write", action="store_true",
+        help="Write the V2.2 manifest instead of only printing the proposal. In place (the V2.1 file is kept as "
+             "manifest.v2.1.yaml) unless --output names another file.",
+    )
 
     bundle = commands.add_parser("bundle", help="Validate or approve a canonical extraction bundle.")
     bundle_commands = bundle.add_subparsers(dest="bundle_action", required=True)
@@ -1040,6 +1046,8 @@ def main() -> int:
             init_args.append("--adopt-existing")
         if getattr(args, "source", None):
             init_args.extend(["--source", args.source])
+        if getattr(args, "languages", None):
+            init_args.extend(["--languages", args.languages])
         return run("init_app.py", *init_args)
     if args.command == "derive":
         derive_args = ["--app-root", args.app_root]
@@ -1100,6 +1108,19 @@ def main() -> int:
     if args.command == "manifest":
         from migration import propose_migration
 
+        from migration import MigrationBlocked, write_migrated_manifest
+
+        if args.write:
+            try:
+                written = write_migrated_manifest(
+                    Path(args.manifest).expanduser().resolve(),
+                    Path(args.output).expanduser().resolve() if args.output else None,
+                )
+            except (MigrationBlocked, ValueError) as exc:
+                print(f"ERROR: {exc}")
+                return 2
+            print(f"Wrote V2.2 manifest: {written}")
+            return 0
         report = propose_migration(Path(args.manifest).expanduser().resolve())
         if args.output:
             Path(args.output).expanduser().resolve().write_text(
@@ -1159,6 +1180,20 @@ def main() -> int:
 
         if not manifest_path.is_file():
             print(f"ERROR: manifest not found: {manifest_path}")
+            return 2
+
+        from manifest_v22 import ManifestError, load_manifest
+
+        try:
+            loaded = load_manifest(manifest_path)
+        except ManifestError as exc:
+            print(f"ERROR: {manifest_path} is not a valid manifest: {exc}")
+            return 2
+        if loaded.classification is None:
+            print(
+                f"ERROR: {manifest_path} is a V2.1 manifest; acquisition needs a V2.2 classified one. "
+                f"Run: ak.py manifest migrate --manifest {manifest_path} --write"
+            )
             return 2
 
         output_root = (

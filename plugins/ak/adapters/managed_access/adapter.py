@@ -207,13 +207,19 @@ class ManagedAccessAdapter:
                 "capabilities": _access_capabilities(
                     sections, relations_read=any(
                         isinstance(extraction.get("relations"), list)
-                        for extraction in result.records)),
+                        for extraction in result.records),
+                    indexes_read=any(
+                        isinstance(table.get("indexes"), list)
+                        for extraction in result.records
+                        for table in extraction.get("tables", []) or [])),
             },
         }
         return validate_contribution(contribution)
 
 
-def _access_capabilities(sections: dict[str, Any], relations_read: bool = False) -> list[str]:
+def _access_capabilities(
+    sections: dict[str, Any], relations_read: bool = False, indexes_read: bool = False,
+) -> list[str]:
     capabilities: set[str] = set()
     # Read, not found: a database that declares no relationship still answers the
     # question, and the empty rows alone cannot say that it was asked.
@@ -225,7 +231,8 @@ def _access_capabilities(sections: dict[str, Any], relations_read: bool = False)
         capabilities.add("access_schema_inventory")
     if sections["databases"]["fields"]:
         capabilities.add("field_inventory")
-    if sections["databases"]["indexes"]:
+    # Read, not found: tables listed with their indexes and none declared is "no keys".
+    if sections["databases"]["indexes"] or indexes_read:
         capabilities.add("key_index_inventory")
     if sections["code"]["vba"] or sections["code"]["access_sql"]:
         capabilities.add("vba_query_inventory")
@@ -242,8 +249,15 @@ def _access_capabilities(sections: dict[str, Any], relations_read: bool = False)
         for row in rows
     ):
         capabilities.add("ui_definition_text")
-    if sections["interfaces"]["linked_tables"]:
+    # Read, not found: the DAO tier lists every table with its Connect string, so a
+    # database whose tables were listed and none is linked has answered the question -
+    # with "no linked tables". An empty boundary is a finding about the application,
+    # not a capability the extraction lacked.
+    if sections["interfaces"]["linked_tables"] or sections["databases"]["tables"]:
         capabilities.add("boundary_inventory")
+    # Only a table that was really counted, as on the export route.
+    if any(row.get("counted") for row in sections["databases"]["row_counts"]):
+        capabilities.add("row_count_inventory")
     return sorted(capabilities)
 
 _RUNTIME_VALUE_FLAGS = {
@@ -333,6 +347,19 @@ def _route_table_detail(sections: dict[str, Any], database_id: str, tables: list
     """
     for table in tables:
         table_name = table.get("name", "")
+        # Same record the export route routes from schema/row-counts.json. Only a table
+        # the extractor attempted to count carries `rows_counted`; an extraction written
+        # before the count existed has no such key and yields no row, so "not collected"
+        # stays true of it.
+        if "rows_counted" in table:
+            rows = table.get("rows")
+            counted = bool(table.get("rows_counted")) and isinstance(rows, int) and not isinstance(rows, bool)
+            sections["databases"]["row_counts"].append({
+                "database_id": database_id, "table": table_name,
+                "linked": bool(table.get("connect")), "counted": counted,
+                "rows": rows if counted else None,
+                "reason": "" if counted else str(table.get("rows_reason") or ""),
+            })
         for field in table.get("fields", []) or []:
             sections["databases"]["fields"].append({"database_id": database_id, "table": table_name, **field})
         for index in table.get("indexes", []) or []:

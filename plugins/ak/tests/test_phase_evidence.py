@@ -349,8 +349,29 @@ def test_a_waiver_without_a_name_falls_back_to_git_then_the_os_user(tmp_path: Pa
     monkeypatch.setattr(phase_evidence, "default_waiver_owner", lambda: "Sam Default")
     report = phase_evidence.phase_report(app, 4, ("trigger_effect_output_trace",), "gone")
     assert report["waived"][0]["by"] == "Sam Default"
-    # Nothing waived, nobody to name.
-    assert phase_evidence.phase_report(app, 4)["waived"] == []
+    # Nothing waived for another phase, nobody to name.
+    assert phase_evidence.phase_report(app, 3)["waived"] == []
+
+
+def test_a_waiver_is_recorded_and_applies_to_the_next_call(tmp_path: Path) -> None:
+    app = _workspace(tmp_path, {})
+    first = phase_evidence.phase_report(app, 4, ("trigger_effect_output_trace",), "no samples", "Alex Reviewer")
+    missing_first = [item["capability"] for item in first["missing"]]
+    assert "trigger_effect_output_trace" not in missing_first
+    saved = json.loads(phase_evidence.waivers_path(app).read_text(encoding="utf-8"))
+    assert [(row["phase"], row["capability"], row["by"]) for row in saved] == [
+        (4, "trigger_effect_output_trace", "Alex Reviewer")]
+    # No --waive this time: the earlier one still stands, and is still reported.
+    again = phase_evidence.phase_report(app, 4)
+    assert "trigger_effect_output_trace" not in [item["capability"] for item in again["missing"]]
+    assert again["waived"] == [
+        {"capability": "trigger_effect_output_trace", "reason": "no samples", "by": "Alex Reviewer"}]
+    # It belongs to the phase it was given for.
+    assert phase_evidence.phase_report(app, 3)["waived"] == []
+    # Giving the same waiver again replaces the row rather than duplicating it.
+    phase_evidence.phase_report(app, 4, ("trigger_effect_output_trace",), "still none", "Alex Reviewer")
+    saved = json.loads(phase_evidence.waivers_path(app).read_text(encoding="utf-8"))
+    assert len(saved) == 1 and saved[0]["reason"] == "still none"
 
 
 def test_default_waiver_owner_is_never_empty() -> None:

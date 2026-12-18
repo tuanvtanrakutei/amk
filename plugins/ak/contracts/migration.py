@@ -95,3 +95,51 @@ def propose_migration(manifest_path: Path) -> dict[str, Any]:
         "missing_mandatory_inputs": missing, "quarantined_paths": [],
         "required_bundle_rebuild": True,
     }
+
+
+class MigrationBlocked(ValueError):
+    """The V2.1 manifest does not say enough to be written as V2.2 without guessing."""
+
+
+def migrated_manifest(manifest_path: Path) -> dict[str, Any]:
+    """The V2.2 manifest the proposal describes, as data.
+
+    Raises MigrationBlocked when the proposal leaves the topology open: choosing one
+    would be a guess, and a wrong guess is the costly kind.
+    """
+    source = yaml.safe_load(Path(manifest_path).read_text(encoding="utf-8")) or {}
+    report = propose_migration(manifest_path)
+    classification = dict(report["candidate_classification"])
+    if classification["topology"] is None:
+        raise MigrationBlocked(
+            "the V2.1 manifest declares no Access database, so the V2.2 topology cannot be read from it; "
+            "declare the database under sources.access_databases or write the V2.2 manifest by hand"
+        )
+    artifacts = report["mapped_artifacts"]
+    has_extract = any(a["kind"] == "access_database" for a in artifacts)
+    has_export = any(a["kind"] == "source_export" for a in artifacts)
+    mode = "mixed" if has_extract and has_export else "extract" if has_extract else "export"
+    data: dict[str, Any] = {
+        "version": "2.2",
+        "app": source.get("app") or {},
+        "project": {"acquisition_mode": mode, "classification": classification},
+        "artifacts": artifacts,
+    }
+    outputs = source.get("outputs")
+    if isinstance(outputs, dict):
+        data["outputs"] = outputs
+    return data
+
+
+def write_migrated_manifest(manifest_path: Path, output: Path | None = None) -> Path:
+    """Write the V2.2 manifest. In place, the V2.1 file is first kept beside it."""
+    manifest_path = Path(manifest_path)
+    data = migrated_manifest(manifest_path)
+    target = Path(output) if output else manifest_path
+    if target.resolve() == manifest_path.resolve():
+        backup = manifest_path.with_name(manifest_path.stem + ".v2.1" + manifest_path.suffix)
+        if not backup.exists():
+            backup.write_bytes(manifest_path.read_bytes())
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8", newline="\n")
+    return target

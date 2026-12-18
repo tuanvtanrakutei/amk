@@ -23,6 +23,14 @@ workspace from `init`; `phase`/`run` need an approved bundle from `acquire`; `re
 the QA gate already passed. `help` and `install ...` are one-time housekeeping, not
 part of this per-app sequence — most users only ever need them once, if at all.
 
+**`assess`, `next`, `run` and `phase <n>` have no `ak.py` subcommand of their own.** They are agent verbs: the agent composes them from the commands that exist. `scripts/ak.py --help` lists the real ones.
+
+| Agent verb | What the agent runs |
+|---|---|
+| `assess <APP_ID>` | `preflight --app-root <ROOT>`, then `acquire plan <ROOT>`, then `phase requirements --app-root <ROOT> --phase N` for each of 1-5. A V2.1 manifest stops at `acquire plan`: `manifest migrate --manifest <ROOT>/manifest.yaml --write` writes the V2.2 one. |
+| `phase <n> <APP_ID>` | `phase requirements --app-root <ROOT> --phase <n>`, then the phase document and its checks (`register`, `conformance`, `citations`, `facts --check`). |
+| `next` / `run <APP_ID>` | The first unclosed step of the typical flow above, and the following ones; see their rows in the table. |
+
 | User input | Required action |
 |---|---|
 | `$ak init <APP_ID> [--source <PATH>]` | Scaffold or adopt an app workspace in `<cwd>/<APP_ID>`; the English name defaults to the app id (`--root` and `--name-en` override, the command prints the defaults it used) - do not ask the person for them. If `--source` is provided (folder or .zip), automatically copy/extract sources and auto-generate `manifest.yaml`; a zip or folder carrying `import-source-manifest.yaml` is unpacked into its own folder under `input/` and verified (an owner on macOS or Linux receives exactly this). For non-empty workspaces without `--source`, require `--adopt-existing`. When the result marks two packages `role: unknown` (a split application), ask the user once which holds the forms and code and which the authoritative data, then write `role:` (and `backend_kind:` on the backend) into `manifest.yaml` yourself; never send the user to edit it. |
@@ -257,7 +265,8 @@ location, a class).
   a mode to choose: declare every source that exists and let the report say what is
   still missing.
 - Proceeding without a capability requires `--waive <capability> --reason "<why>"`. The
-  waiver is recorded in the report with who answers for it (`--by <name>`, default `git config user.name`) so the phase document can state what was not proven.
+  waiver is written to `.ak/waivers.json` and applies to that phase on every later call, until the file's row is removed; it is
+  recorded in the report with who answers for it (`--by <name>`, default `git config user.name`) so the phase document can state what was not proven.
   `boundary_authority_resolved` is deliberately not waivable: an unresolved boundary
   makes every later finding provisional.
 - Phase 4 (`trigger_effect_output_trace`) is BLOCKED without a sample input file, a sample output file and a traceability-matrix row naming a data target and an output; samples alone do not open it. The report lists only the routes that close what is missing (`parts_missing` says which), prints where to copy files, and ends with the command that checks again: show that, run the check yourself once the person says the files are in place, and offer the waiver only when they say the files no longer exist.

@@ -34,6 +34,7 @@ regex at a call site: `ON t1.商品コード = m1.商品コード` names nothing
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
@@ -71,7 +72,7 @@ def join_conditions(text: str) -> list[list[tuple[str, str, str, str]]]:
     return found
 # `FROM x AS y` / `JOIN x y`. The alias is the short name the ON clause will use.
 ALIAS_CLAUSE = re.compile(
-    r"\b(?:FROM|JOIN)\s+(\[[^\]]+\]|[^\s,()]+)\s+(?:AS\s+)?([A-Za-z]\w*)\b",
+    r"\b(?:FROM|JOIN)\s+(\[[^\]]+\]|[^\s,()]+)\s+(?:AS\s+)?([^\W\d]\w*)",
     re.IGNORECASE,
 )
 # Anything the SQL reads from or writes to.
@@ -107,6 +108,36 @@ NOT_AN_ALIAS = {
 
 def unbracket(name: str) -> str:
     return name.strip().strip("[]").strip()
+
+
+def name_key(name: str) -> str:
+    """What Jet compares when it matches an object name: case, character width and kana
+    width do not count, and neither does a trailing space.
+
+    Two spellings that differ only in width are one table to Jet, so a catalogue that
+    keeps them apart reports a table that exists as one that exists nowhere.
+    """
+    return unicodedata.normalize("NFKC", name).casefold().strip()
+
+
+# Access names the second use of a table in a query's design view `<table>_1`, `<table>_2`.
+# The alias is written into the SQL it saves, and it is not an object of its own.
+AUTO_NUMBERED = re.compile(r"^(.+)_\d+$")
+
+
+def canonical_name(name: str, canon: dict[str, str]) -> str:
+    """`name` as the catalogue spells the object it names; `name` itself when it names none.
+
+    An auto-numbered alias (`<table>_1`) resolves to the table it was numbered from,
+    unless an object really has that name.
+    """
+    key = name_key(name)
+    if key in canon:
+        return canon[key]
+    numbered = AUTO_NUMBERED.match(name.strip())
+    if numbered and name_key(numbered.group(1)) in canon:
+        return canon[name_key(numbered.group(1))]
+    return name
 
 
 @dataclass
@@ -170,6 +201,9 @@ def analyse(
     """
     query_names = query_names or set()
     known = table_names | query_names
+    # Tables win over a query of the same folded name, so a join is read as a table join.
+    canon = {name_key(name): name for name in sorted(query_names)}
+    canon.update({name_key(name): name for name in sorted(table_names)})
 
     pairs: dict[tuple[str, tuple[str, ...], str, tuple[str, ...]], Relationship] = {}
     unresolved: Counter[str] = Counter()
@@ -181,7 +215,7 @@ def analyse(
         if not text:
             continue
         aliases = {
-            alias.lower(): unbracket(real)
+            name_key(alias): canonical_name(unbracket(real), canon)
             for real, alias in ALIAS_CLAUSE.findall(text)
             if unbracket(real).lower() not in NOT_A_NAME
             and alias.lower() not in NOT_AN_ALIAS
@@ -189,7 +223,7 @@ def analyse(
 
         def resolve(name: str) -> str:
             cleaned = unbracket(name)
-            return aliases.get(cleaned.lower(), cleaned)
+            return aliases.get(name_key(cleaned)) or canonical_name(cleaned, canon)
 
         for terms in join_conditions(text):
             # The terms of one condition, grouped by the pair of tables they match. One
@@ -239,7 +273,7 @@ def analyse(
             and not unbracket(name).startswith("(")
             and resolve(name) not in known
             and resolve(name) not in aliases.values()
-            and resolve(name).lower() not in {a.lower() for a in aliases}
+            and name_key(resolve(name)) not in aliases
             and resolve(name) not in created
         })
         elsewhere = sorted({m.strip().rstrip("\\ ") for m in IN_DATABASE.findall(text)})
@@ -420,16 +454,17 @@ def recordset_source_table(source: str, table_names: set[str]) -> str | None:
     A `SELECT` joining tables, or listing several after `FROM`, opens a recordset on a
     join, and which table an `.AddNew` writes is then not a fact in the text.
     """
+    canon = {name_key(name): name for name in table_names}
     cleaned = unbracket(source.replace('""', '"'))
-    if cleaned in table_names:
-        return cleaned
+    if name_key(cleaned) in canon:
+        return canon[name_key(cleaned)]
     match = SINGLE_TABLE_SELECT.match(source)
     if not match:
         return None
     name, rest = unbracket(match.group(1)), match.group(2)
     if rest.lstrip().startswith(",") or re.search(r"\bJOIN\b", rest, re.IGNORECASE):
         return None
-    return name if name in table_names else None
+    return canon.get(name_key(name))
 
 
 def recordset_writes(text: str, table_names: set[str]) -> list[tuple[str, str]]:

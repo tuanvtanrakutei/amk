@@ -127,7 +127,7 @@ this run's own output.
 
 Table, object and file names are the **production names**, unchanged. Where they are
 Japanese the documents are JP-primary: the Japanese name is authoritative and a
-Romaji alias follows in parentheses for cross-reference. A translated name reads like
+Romaji alias may follow in parentheses for cross-reference (optional; no tool generates it). A translated name reads like
 a definition and is not one — never substitute one for the real name in code,
 configuration, or a migration plan.
 

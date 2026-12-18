@@ -50,9 +50,9 @@ What you must not get wrong:
 ## Naming Convention
 
 Object, table and file names are the **production names**, unchanged. JP-primary
-with a Romaji alias where they are Japanese. Never translate.
+with an optional Romaji alias where one is known (no tool generates it). Never translate.
 
-| Japanese (production) | Romaji alias | Role |
+| Japanese (production) | Romaji alias (optional) | Role |
 |---|---|---|
 
 ## Source Coverage

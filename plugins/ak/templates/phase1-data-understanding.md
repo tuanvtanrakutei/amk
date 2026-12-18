@@ -101,10 +101,11 @@ What you must not get wrong:
 
 Table and object names are the **production names**. Where they are Japanese the
 document is JP-primary: the Japanese name is authoritative and a Romaji alias
-follows in parentheses for cross-reference. **Never translate a production name** —
+may follow in parentheses for cross-reference, where a reader supplied one; no tool generates it,
+and a column left empty is complete. **Never translate a production name** —
 a translation reads like a definition and is not one.
 
-| Japanese (production) | Romaji alias | Role |
+| Japanese (production) | Romaji alias (optional) | Role |
 |---|---|---|
 
 ## Source Coverage
