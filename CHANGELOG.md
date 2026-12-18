@@ -1,8 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2.41.0] - 2026-12-18
 
-Four defects of the first measured run on 2.40.0 that gave a wrong result or skipped a step without saying so (A149 items 1, 8, 14 and 19), and how a stage works in a project worktree from a session its host already put in a worktree, with the docs folder outside it (A149 item 18 and the host's worktree guard). None has run in a real screen run yet, and the Access relink of item 14 has not run against real links.
+Four results of the first measured run on 2.40.0 that were wrong or skipped a step without saying so now say it or are fixed (A149 items 1, 8, 14 and 19), and the manual says how a stage works in a project worktree when the host already put the session in one and the docs folder is outside it (A149 item 18). None has run in a real screen run yet, and the Access relink has not run against real links.
 
 ### Added
 
