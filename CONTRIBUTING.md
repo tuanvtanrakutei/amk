@@ -50,7 +50,7 @@ python -m pytest -q -n auto
 | anything else | run | not run |
 | the Access automation (`*.ps1`, `*.bas`, `scripts/*access*`, `scripts/capture_*`, the Access adapters), the workflow, the requirements files or `.gitattributes` | run | run |
 
-A push to `main` and a run started by hand run the tests on Linux and Windows whatever changed; macOS runs only when the run is started by hand with `macos` ticked. The jobs run on self-hosted runners while the repository is private: `.github/runners/README.md` says how to start them, and why they must go before the repository is public. So a change that broke something only Windows shows, and touched none of the paths above, is found when it reaches `main`, not on its pull request.
+A push to `main` and a run started by hand run the tests on Linux and Windows whatever changed; macOS runs only when the run is started by hand with `macos` ticked. The jobs run on GitHub-hosted runners (`ubuntu-latest`, `windows-latest`); the repository is public, so it must never use a self-hosted runner. So a change that broke something only Windows shows, and touched none of the paths above, is found when it reaches `main`, not on its pull request.
 
 ```powershell
 python -m pytest -q plugins/ak/tests/test_<the changed script>.py
