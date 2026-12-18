@@ -4,9 +4,10 @@
 #
 # Initialize-Copy prepares the copy through DAO before Access opens it: no start-up form,
 # every link whose target has the name of a supplied backend re-pointed at that backend's
-# copy, and, with -Data, each named table emptied and refilled with the case's rows, so a
-# case written for the replacement runs on the legacy system too. It returns '' or why the
-# case could not be loaded.
+# copy (or at the one a -Pins file names for the link; backends that read as one master, with
+# no pin, are an error), and, with -Data, each named table emptied and refilled with the case's rows,
+# so a case written for the replacement runs on the legacy system too. It returns '' or why
+# the case could not be loaded.
 
 # DAO field types written as Jet SQL literals; anything else is refused rather than guessed.
 $script:AkTextTypes = 10, 12
@@ -26,23 +27,54 @@ function Sql-Literal($value, [int]$type, [string]$field) {
   throw "field $field has DAO type $type, which a case cannot fill"
 }
 
-function Initialize-Copy([string]$Database, [string]$Backends, [string]$Data, $Log, $Loaded) {
+function Initialize-Copy([string]$Database, [string]$Backends, [string]$Data, $Log, $Loaded, [string]$Pins = '') {
   $dao = New-Object -ComObject DAO.DBEngine.36
   $db = $dao.OpenDatabase($Database)
   try { $db.Properties.Delete('StartupForm'); $Log.Add('STARTUP removed') } catch { $Log.Add('STARTUP none') }
   $backendFiles = @($Backends.Split(';') | Where-Object { $_ })
+  # -Pins names a JSON file {"pins": {"<table or file name the link has>": "<the backend's copy>"},
+  # "groups": [{"files": ["<copies that read as one master>", ...]}]}. A pin decides alone. Without
+  # one a link goes to the backend whose file name its target has, unless that backend is in a group:
+  # master.mdb beside master2003.mdb cannot be told apart by name, and the right one is a person's
+  # call, so the copy stops with a message instead of taking one.
+  $pinMap = @{}
+  $groups = @()
+  if ($Pins) {
+    $pinData = ConvertFrom-Json (Get-Content -Raw -Encoding UTF8 -LiteralPath $Pins)
+    if ($pinData.pins) {
+      foreach ($pin in $pinData.pins.PSObject.Properties) { $pinMap[([string]$pin.Name).ToUpperInvariant()] = [string]$pin.Value }
+    }
+    if ($pinData.groups) { $groups = @($pinData.groups) }
+  }
+  $ambiguous = New-Object System.Collections.Generic.List[string]
   foreach ($table in $db.TableDefs) {
     $connect = [string]$table.Connect
     $index = $connect.ToUpper().IndexOf('DATABASE=')
     if ($index -lt 0) { continue }
     $leaf = Split-Path ($connect.Substring($index + 9)) -Leaf
-    foreach ($backend in $backendFiles) {
-      if ((Split-Path $backend -Leaf) -eq $leaf) {
-        $table.Connect = ';DATABASE=' + $backend
-        $table.RefreshLink()
-        $Log.Add("RELINK`t" + $table.Name)
+    $candidates = @($backendFiles | Where-Object { (Split-Path $_ -Leaf) -eq $leaf })
+    $tableKey = ([string]$table.Name).ToUpperInvariant()
+    $leafKey = $leaf.ToUpperInvariant()
+    $chosen = $null
+    if ($pinMap.ContainsKey($tableKey)) { $chosen = $pinMap[$tableKey] }
+    elseif ($pinMap.ContainsKey($leafKey)) { $chosen = $pinMap[$leafKey] }
+    elseif ($candidates.Count -ge 1) {
+      $siblings = @($groups | Where-Object { @($_.files) -contains $candidates[0] })
+      if ($candidates.Count -gt 1 -or $siblings.Count -gt 0) {
+        $names = @(foreach ($g in $siblings) { foreach ($f in @($g.files)) { Split-Path $f -Leaf } }) + @($candidates | ForEach-Object { Split-Path $_ -Leaf })
+        $ambiguous.Add($table.Name + ' -> ' + $leaf + ' (could be ' + (($names | Sort-Object -Unique) -join ', ') + ')')
+        continue
       }
+      $chosen = $candidates[0]
     }
+    if ($null -eq $chosen) { $Log.Add("NOLINK`t" + $table.Name + "`t" + $leaf); continue }
+    $table.Connect = ';DATABASE=' + $chosen
+    $table.RefreshLink()
+    $Log.Add("RELINK`t" + $table.Name + "`t" + (Split-Path $chosen -Leaf))
+  }
+  if ($ambiguous.Count -gt 0) {
+    $db.Close()
+    return 'ambiguous link: ' + ($ambiguous -join '; ') + '. Name the backend with --backend <table or file name>=<supplied file>'
   }
   # A case's rows replace the table's, through the link where the table is linked: the
   # backend written is the copy just re-pointed at. Rows go in as SQL: a DAO field's Value

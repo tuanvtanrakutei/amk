@@ -488,7 +488,7 @@ The result files go into the screen's evidence folder (`screens/{screen_key}/evi
 
 If the team also wants a spreadsheet view for QA, generate it **from** the result files rather than maintaining it separately. Two hand-maintained records of the same test run will disagree within a week, and nobody will know which one is right.
 
-**The result file is evidence too.** Keep the runner's JUnit result (Playwright: `--reporter=junit` with `PLAYWRIGHT_JUNIT_OUTPUT_FILE`) in the screen's evidence folder, and name the rule a test proves in its title (`BR-ORD-01: ...`): gate G4 reads titles from the result, not comments from the source, to show which rules an end-to-end test that ran and passed backs. A stubbed spec needs the app's own gates stubbed as well (a permission lookup, say), or every test lands on the gate's page and fails on its first locator.
+**The result file is evidence too.** Keep the runner's JUnit result (Playwright: `--reporter=junit` with `PLAYWRIGHT_JUNIT_OUTPUT_FILE=<evidence>/frontend.junit.xml`) in the screen's evidence folder under exactly that name (`screen_record.py` reads no other name for the frontend suite), and name the rule a test proves in its title (`BR-ORD-01: ...`): gate G4 reads titles from the result, not comments from the source, to show which rules an end-to-end test that ran and passed backs. A stubbed spec needs the app's own gates stubbed as well (a permission lookup, say), or every test lands on the gate's page and fails on its first locator.
 
 Every finding carries: case id, expected, actual, root cause where known, impact, and suggested fix. A finding without an expected-versus-actual pair is an opinion.
 

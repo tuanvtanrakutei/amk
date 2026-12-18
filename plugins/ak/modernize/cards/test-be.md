@@ -96,10 +96,12 @@ Workflow — backend (4a):
 2. Check what regression coverage already exists before writing new tests.
 3. Where real parameters are needed, probe reference data read-only, copy the minimal comparable case
    into the test database, and assert there.
-4. Run {{TEST_CMD}} with the runner's JUnit option and keep the file. Record the exact command.
-   Then close the stage with the evidence and gate G4 (`test-screen` skill): `screen_rule_tests.py`,
-   `screen_canary.py` and, for a screen that produces output, `screen_parity.py`, then `screen_verify.py`.
-   Each result file goes into the evidence folder, where screen_record.py reads it.
+4. Run {{TEST_CMD}} with the runner's JUnit option, writing `<evidence>/backend.junit.xml`, and keep the file.
+   Record the exact command. Then close the stage with the evidence and gate G4 (`test-screen` skill):
+   `screen_rule_tests.py`, `screen_canary.py` and, for a screen that produces output, `screen_parity.py`,
+   then `screen_verify.py --json > <evidence>/g4.json`. screen_record.py reads only these names from the
+   evidence folder: `backend.junit.xml`, `frontend.junit.xml`, `rule-tests.json`, `g4.json`, `parity.json`
+   and `canary-*.json`; a result under another name is "not measured", and `--check` fails on it.
 5. Record every parity difference as a decision (Parity Differences above). Never ask the owner.
 6. Normalize the per-screen folder under {{API_COLLECTION_DIR}} to the registry screen_key, then
    refresh the examples from cases the tests approved.
@@ -110,7 +112,10 @@ Workflow — frontend (4b):
 2. Automate tiers 1 and 2. Run the screen's own spec twice (a case that passes once and fails once
    is flaky, and is fixed, not repeated), then once the specs `screen_specs.py` selects (the whole
    {{FE_E2E_TEST_CMD}} suite when it says so), for regressions in the other screens. Run
-   {{FE_UNIT_TEST_CMD}} if defined.
+   {{FE_UNIT_TEST_CMD}} if defined. Write the screen's own run as `<evidence>/frontend.junit.xml` (Playwright:
+   `--reporter=junit`, `PLAYWRIGHT_JUNIT_OUTPUT_FILE=<evidence>/frontend.junit.xml`); the record reads
+   no other file name for the frontend suite. With both tracks done, G4 is `screen_verify.py --json >
+   <evidence>/g4.json`.
 3. For output screens, download the generated artifact and assert on its parsed contents: column
    order, headers, totals, signs, row count.
 4. Leave in tier 3 only what genuinely requires human visual comparison, and record the legacy

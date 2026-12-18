@@ -158,6 +158,72 @@ def front_file(app_root: Path, files: list[Path], database: str | None) -> Path 
     return files[0] if len(files) == 1 else None
 
 
+def resolve_backends(specs: list[str], app_root: Path, files: list[Path], front: Path) -> dict[str, Path]:
+    """`--backend KEY=FILE` as {KEY: the supplied file}.
+
+    KEY is a linked table's name, or the file name its link points at; FILE is one of the
+    supplied files other than the frontend, by name or by a path ending the way its path under
+    the application root does. A link is re-pointed at a supplied file by the file name its link
+    names, which is not enough when two supplied files carry one name or a link must go to a
+    file of another name.
+    """
+    pins: dict[str, Path] = {}
+    candidates = [p for p in files if p != front]
+    for spec in specs:
+        key, sep, value = spec.partition("=")
+        key, value = key.strip(), value.strip()
+        if not sep or not key or not value:
+            raise CaseError(f"--backend {spec!r}: expected KEY=FILE (a table or file name the link has, and a supplied file)")
+        wanted = value.replace("\\", "/").casefold()
+        found = []
+        for path in candidates:
+            try:
+                shown = path.relative_to(app_root).as_posix()
+            except ValueError:
+                shown = path.as_posix()
+            if path.name.casefold() == wanted or ("/" + shown.casefold()).endswith("/" + wanted.lstrip("/")):
+                found.append(path)
+        if not found:
+            raise CaseError(f"--backend {spec!r}: no supplied file matches {value!r} (supplied backends: "
+                            + (", ".join(p.name for p in candidates) or "none") + ")")
+        if len(found) > 1:
+            raise CaseError(f"--backend {spec!r}: {value!r} matches {len(found)} supplied files ("
+                            + ", ".join(str(p) for p in found) + "); give a longer path")
+        pins[key] = found[0]
+    return pins
+
+
+def similar_backends(files: list[Path], front: Path) -> list[list[Path]]:
+    """Groups of two or more supplied backends that read as one master: the same file name once
+    the extension and the digits ending the stem (a year, a copy number) are taken off, so
+    `master.mdb` and `master2003.mdb` are one group. A link is re-pointed by exact file name, and
+    when the name it has is one of such a group the match cannot tell which file was meant."""
+    groups: dict[str, list[Path]] = {}
+    for path in files:
+        if path != front:
+            groups.setdefault(re.sub(r"\d+$", "", path.stem).casefold(), []).append(path)
+    return [paths for _stem, paths in sorted(groups.items()) if len(paths) > 1]
+
+
+def write_pins(root: Path, pins: dict[str, Path], files: list[Path], copies: list[Path], front: Path) -> str:
+    """`root/pins.json` for `-Pins`: {"pins": {KEY: the case's copy of that file}, "groups": [{"files":
+    [copies that read as one master]}]}; '' when there is nothing to say."""
+    copy_of = dict(zip(files, copies))
+    groups = [{"files": [str(copy_of[p]) for p in paths]} for paths in similar_backends(files, front)]
+    if not pins and not groups:
+        return ""
+    target = root / "pins.json"
+    target.write_text(json.dumps({"pins": {key: str(copy_of[path]) for key, path in pins.items()}, "groups": groups},
+                                 ensure_ascii=False), encoding="utf-8")
+    return str(target)
+
+
+AMBIGUOUS = "ambiguous link"
+BACKEND_HELP = ("Re-point a link at a named supplied backend: KEY is a linked table's name or the file name its "
+                "link has, FILE a supplied file. Repeatable. Needed when supplied files read as one master "
+                "(master.mdb and master2003.mdb: the run stops on that) or a link must go to a file of another name.")
+
+
 def end_process(pid_file: Path) -> None:
     """Close the Access process a dialog is holding, and only that one."""
     try:
@@ -169,7 +235,7 @@ def end_process(pid_file: Path) -> None:
 
 
 def run_case(host: dict[str, Any], files: list[Path], front: Path, report: str, case: dict[str, Any],
-             out_dir: Path, mode: str, timeout: int) -> dict[str, Any] | str:
+             out_dir: Path, mode: str, timeout: int, pins: dict[str, Path] | None = None) -> dict[str, Any] | str:
     """One case on its own copies; the PowerShell side's result, or why there is none."""
     for old in [*out_dir.glob(f"{case['id']}.pdf"), *out_dir.glob(f"{case['id']}-p*.png")]:
         old.unlink()
@@ -181,6 +247,7 @@ def run_case(host: dict[str, Any], files: list[Path], front: Path, report: str, 
             sub.mkdir()
             copies.append(Path(shutil.copy2(path, sub / path.name)))
         front_copy = next(c for c in copies if c.parent.name == "front")
+        pins_file = write_pins(root, pins or {}, files, copies, front)
         data_file = root / "case.json"
         if case["tables"] is not None:
             data_file.write_text(json.dumps({"tables": case["tables"]}, ensure_ascii=False), encoding="utf-8")
@@ -192,7 +259,7 @@ def run_case(host: dict[str, Any], files: list[Path], front: Path, report: str, 
                  "-Database", str(front_copy), "-Backends", ";".join(str(c) for c in copies if c != front_copy),
                  "-Report", report, "-Data", str(data_file) if case["tables"] is not None else "",
                  "-OutDir", str(out_dir), "-Case", case["id"], "-Out", str(out_file),
-                 "-PidFile", str(pid_file), "-Code", mode],
+                 "-PidFile", str(pid_file), "-Code", mode, "-Pins", pins_file],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
             )
         except subprocess.TimeoutExpired:
@@ -205,7 +272,7 @@ def run_case(host: dict[str, Any], files: list[Path], front: Path, report: str, 
 
 
 def capture(app_root: Path, report: str, cases: list[dict[str, Any]], database: str | None,
-            code: str, timeout: int) -> int:
+            code: str, timeout: int, backends: list[str] | None = None) -> int:
     host = access_runtime.inspect_access_runtime().get("selected_host") or {}
     if host.get("status") != "READY":
         print(f"No Access host is ready: {host.get('reason') or host.get('status')}", file=sys.stderr)
@@ -215,6 +282,11 @@ def capture(app_root: Path, report: str, cases: list[dict[str, Any]], database: 
     if front is None:
         print("No supplied Access file under input/access/ holds the report"
               + (f" (looked for {database})" if database else "; name it with --database") + ".", file=sys.stderr)
+        return 2
+    try:
+        pins = resolve_backends(backends or [], app_root, files, front)
+    except CaseError as exc:
+        print(str(exc), file=sys.stderr)
         return 2
     sources = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
     mode, why = code_mode(app_root, code)
@@ -230,13 +302,14 @@ def capture(app_root: Path, report: str, cases: list[dict[str, Any]], database: 
     runs: list[dict[str, Any]] = []
     record_source, group_levels = "", []
     for case in cases:
-        payload = run_case(host, files, front, report, case, out_dir, mode, timeout)
+        payload = run_case(host, files, front, report, case, out_dir, mode, timeout, pins)
         # One retry, recorded: back-to-back runs occasionally fail to open the fresh copy
-        # (DAO "Not a valid password"), and the same case then runs clean.
-        if isinstance(payload, str) or payload.get("error"):
+        # (DAO "Not a valid password"), and the same case then runs clean. An ambiguous link
+        # is no such error: a second run stops at the same place.
+        if isinstance(payload, str) or (payload.get("error") and not str(payload["error"]).startswith(AMBIGUOUS)):
             first = payload if isinstance(payload, str) else str(payload.get("error"))
             log_lines.append(f"RETRY\t{case['id']}\t{first.splitlines()[0] if first else ''}")
-            payload = run_case(host, files, front, report, case, out_dir, mode, timeout)
+            payload = run_case(host, files, front, report, case, out_dir, mode, timeout, pins)
         if isinstance(payload, str):
             log_lines += [f"CASE\t{case['id']}", f"FAIL\t{payload}"]
             runs.append({"case": case["id"], "kind": case["kind"], "error": payload})
@@ -287,7 +360,9 @@ def capture(app_root: Path, report: str, cases: list[dict[str, Any]], database: 
               + (f"; procedures that went with it: {', '.join(removed)}" if removed else ""))
     empty = [r["case"] for r in runs if r.get("row_count") == 0]
     if empty:
-        print(f"  no rows in: {', '.join(empty)} (the legacy system may show a message instead of printing)")
+        print(f"  no rows in: {', '.join(empty)} (the legacy system may show a message instead of printing; "
+              "or a link was re-pointed at the wrong supplied backend: see the RELINK lines of capture-log.txt "
+              "and name the file with --backend)")
     if failed:
         print(f"  {len(failed)} could not be printed: {', '.join(failed)}; see capture-log.txt")
     return 0 if not failed else 1
@@ -302,6 +377,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--authorize", action="append", default=[])
     parser.add_argument("--code", choices=("auto", "keep", "strip"), default="auto",
                         help="Keep the report's code-behind on the copy, remove it, or decide from the runtime capture (auto).")
+    parser.add_argument("--backend", action="append", default=[], metavar="KEY=FILE",
+                        help=BACKEND_HELP)
     parser.add_argument("--timeout", type=int, default=600, help="Seconds per case before its Access process is closed.")
     args = parser.parse_args(argv)
     if AUTHORIZATION not in args.authorize:
@@ -312,7 +389,8 @@ def main(argv: list[str] | None = None) -> int:
     except CaseError as exc:
         print(f"Cases unusable: {exc}", file=sys.stderr)
         return 2
-    return capture(Path(args.app_root).resolve(), args.report, cases, args.database, args.code, args.timeout)
+    return capture(Path(args.app_root).resolve(), args.report, cases, args.database, args.code, args.timeout,
+                   args.backend)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+Four defects of the first measured run on 2.40.0 that gave a wrong result or skipped a step without saying so (A149 items 1, 8, 14 and 19). None has run in a real screen run yet, and the Access relink of item 14 has not run against real links.
+
+### Added
+
+- `$ak export-output` and `$ak report-output` take `--backend KEY=FILE`, repeatable, to name the supplied backend a link goes to (A149 item 14). KEY is a linked table's name or the file name its link has; FILE is a supplied file. A spec that names no supplied file exits 2 before Access starts.
+
+### Changed
+
+- The scope's `Outputs` line also lists the exports a form reaches through a procedure it calls by name in another module (A149 item 1). The reading is the one `$ak export-output --list` uses, now shared in `contracts/export_calls.py`. When it finds none, the line says what it searched, names the application's exporting procedures the form does not call, and says that a call it cannot follow (qualified by a module, with arguments, or through `Application.Run`) is not seen, instead of a bare "none".
+
+### Fixed
+
+- Supplied backends that read as one master (the same name but for trailing digits, such as `master.mdb` and `master2003.mdb`) no longer take a link silently: the capture stops with `ambiguous link` and asks for `--backend` (A149 item 14). The copy step logs each relink (`RELINK`) and each link it could not match (`NOLINK`) in `capture-log.txt`, and a supplied-data export that writes 0 rows is reported with a pointer to those lines.
+- `screen_record.py --check` passed while a built track's suite result or G4 was "not measured" (A149 item 8). It now exits 1 and names the file it expected: `backend.junit.xml`, `frontend.junit.xml`, `g4.json`. The Stage 4 template and the frontend testing manual name these files. **Compatibility:** a screen whose built track has none of these results now fails `--check` where it passed; a check run between 4a and 4b fails on the missing frontend suite.
+- A screen with files in the new layout and an old coding record wrote its coding facts into the old record, which is an archive (A149 item 19). It writes them to `evidence/coding.json` and leaves the old record untouched; `screen_paths.coding_target()` is the one answer for the path tool and `screen_record.py`.
+
 ## [2.40.0] - 2026-11-18
 
 A review iteration that reviews only a diff now runs on Sonnet, while the first whole review stays on the reviewer's declared model (A147). A stage checks the stack with `dev_stack.py status --no-warm` before a lint or test command and reports a stopped stack as such, not as failing lint or tests (A119). Neither has run in a real screen run yet.

@@ -83,3 +83,19 @@ def test_the_command_lists_every_kind(tmp_path, capsys):
 
 def test_an_unusable_docs_folder_exits_2(tmp_path):
     assert sp.main(["--docs", str(tmp_path / "nope"), "--screen", SCREEN, "--key", KEY]) == 2
+
+
+def test_a_mixed_screen_has_one_coding_target_and_it_is_the_evidence_folder(tmp_path):
+    touch(tmp_path / "screens" / KEY / "contract.md")
+    old = touch(tmp_path / "Coding_Records" / f"{SCREEN}.md")
+
+    assert sp.coding_target(tmp_path, SCREEN, KEY) == tmp_path / "screens" / KEY / "evidence" / "coding.json"
+    assert sp.coding_target(tmp_path, SCREEN, KEY) == sp.artifact(tmp_path, SCREEN, KEY, "coding-facts")
+    assert sp.artifact(tmp_path, SCREEN, KEY, "coding-record") == old   # readable, never the write target
+
+
+def test_the_coding_target_of_an_old_layout_screen_is_its_coding_record(tmp_path):
+    touch(tmp_path / "Screen_plans" / f"{SCREEN}.md")
+
+    assert sp.coding_target(tmp_path, SCREEN, KEY) == tmp_path / "Coding_Records" / f"{SCREEN}.md"
+    assert sp.coding_target(tmp_path / "empty", SCREEN, KEY) == tmp_path / "empty" / "screens" / KEY / "evidence" / "coding.json"

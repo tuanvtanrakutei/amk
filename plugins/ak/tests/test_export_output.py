@@ -6,6 +6,7 @@ supplied workbook an export writes into.
 """
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -166,3 +167,143 @@ def test_replaying_needs_the_authorization(capsys: pytest.CaptureFixture[str]) -
 def test_listing_needs_no_authorization_but_a_bundle(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert export.main(["--app-root", str(tmp_path), "--list"]) == 2
     assert "acquire" in capsys.readouterr().err
+
+
+# --- which supplied backend a link is re-pointed at ---------------------------------------------------
+
+def _supplied(tmp_path: Path, *names: str) -> tuple[Path, list[Path]]:
+    folder = tmp_path / "input" / "access"
+    folder.mkdir(parents=True)
+    files = []
+    for name in names:
+        path = folder / name
+        path.write_bytes(name.encode())
+        files.append(path)
+    return tmp_path, files
+
+
+def test_backends_that_read_as_one_master_are_grouped_and_other_files_are_not(tmp_path: Path) -> None:
+    _root, files = _supplied(tmp_path, "front.mdb", "master.mdb", "master2003.mdb", "lookup.mdb", "other.mdb")
+    groups = export.report.similar_backends(files, files[0])
+    assert [[p.name for p in g] for g in groups] == [["master.mdb", "master2003.mdb"]]
+    # the frontend never joins a group, even when a backend carries its name
+    assert export.report.similar_backends(files[:2], files[1]) == []
+
+
+def test_the_pins_file_names_the_copies_and_the_groups_and_is_absent_with_nothing_to_say(tmp_path: Path) -> None:
+    _root, files = _supplied(tmp_path, "front.mdb", "master.mdb", "master2003.mdb")
+    copies = [tmp_path / "front" / "front.mdb", tmp_path / "back1" / "master.mdb", tmp_path / "back2" / "master2003.mdb"]
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    written = export.report.write_pins(scratch, {"Stores": files[2]}, files, copies, files[0])
+    data = json.loads(Path(written).read_text(encoding="utf-8"))
+    assert data == {"pins": {"Stores": str(copies[2])}, "groups": [{"files": [str(copies[1]), str(copies[2])]}]}
+    _root, alone = _supplied(tmp_path / "x", "front.mdb", "master.mdb")
+    assert export.report.write_pins(scratch, {}, alone, [tmp_path / "a", tmp_path / "b"], alone[0]) == ""
+
+
+def test_a_backend_option_names_a_supplied_file_by_name_or_by_path(tmp_path: Path) -> None:
+    root, files = _supplied(tmp_path, "front.mdb", "master.mdb", "master2003.mdb")
+    pins = export.report.resolve_backends(["Stores=master2003.mdb", "MASTER.MDB=input/access/master.mdb"], root, files, files[0])
+    assert pins == {"Stores": files[2], "MASTER.MDB": files[1]}
+
+
+@pytest.mark.parametrize("spec", ["Stores", "=master.mdb", "Stores=", "Stores=missing.mdb", "Stores=front.mdb"])
+def test_an_unusable_backend_option_stops_the_run(tmp_path: Path, spec: str) -> None:
+    root, files = _supplied(tmp_path, "front.mdb", "master.mdb")
+    with pytest.raises(export.report.CaseError):
+        export.report.resolve_backends([spec], root, files, files[0])
+
+
+def test_a_backend_option_matches_whole_names_not_the_end_of_one(tmp_path: Path) -> None:
+    root, files = _supplied(tmp_path, "front.mdb", "a-master.mdb", "b-master.mdb")
+    with pytest.raises(export.report.CaseError, match="no supplied file matches"):
+        export.report.resolve_backends(["Stores=master.mdb"], root, files, files[0])
+
+
+class _Ran:
+    stdout = ""
+    stderr = ""
+
+
+def _fake_access(monkeypatch: pytest.MonkeyPatch, files: list[Path], result: dict, seen: list[list[str]]) -> None:
+    """A host whose Access `result` is read back, and the command line it was started with kept."""
+    def run(command: list[str], **_kw):
+        seen.append(command)
+        out = Path(command[command.index("-Out") + 1])
+        steps = json.loads(Path(command[command.index("-Steps") + 1]).read_text(encoding="utf-8"))
+        for step in steps:
+            if step["kind"] == "export" and result.get("write"):
+                Path(step["file"]).write_bytes(b"x")
+        out.write_text(json.dumps({k: v for k, v in result.items() if k != "write"}), encoding="utf-8")
+        return _Ran()
+    monkeypatch.setattr(export.subprocess, "run", run)
+    monkeypatch.setattr(export.report.access_runtime, "inspect_access_runtime",
+                        lambda: {"selected_host": {"status": "READY", "path": "powershell"}})
+    monkeypatch.setattr(export.report.mockup, "access_files", lambda _root: files)
+
+
+def _list_procedure() -> export.Procedure:
+    return _by_name()["ExportList"]
+
+
+def test_the_pins_reach_the_access_side_and_an_ambiguous_link_fails_the_run_with_its_message(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root, files = _supplied(tmp_path, "front.mdb", "master.mdb", "master2003.mdb")
+    seen: list[list[str]] = []
+    message = "ambiguous link: Stores -> master.mdb (could be master.mdb, master2003.mdb). Name the backend"
+    _fake_access(monkeypatch, files, {"error": message, "exports": [], "log": []}, seen)
+    code = export.capture(root, _list_procedure(), [{"id": "supplied", "kind": "supplied", "tables": None}],
+                          "front.mdb", [], "keep", 30, [])
+    assert code == 1
+    assert "failed supplied: ambiguous link: Stores -> master.mdb" in capsys.readouterr().out
+    assert "-Pins" in seen[0] and seen[0][seen[0].index("-Pins") + 1]   # the group is handed over without any option
+
+
+def test_a_backend_option_is_handed_to_access_as_the_case_s_copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, files = _supplied(tmp_path, "front.mdb", "master.mdb", "master2003.mdb")
+    seen: list[list[str]] = []
+    pins_seen: list[dict] = []
+
+    def run(command: list[str], **_kw):
+        seen.append(command)
+        pins_seen.append(json.loads(Path(command[command.index("-Pins") + 1]).read_text(encoding="utf-8")))
+        Path(command[command.index("-Out") + 1]).write_text(json.dumps({"exports": [], "log": []}), encoding="utf-8")
+        return _Ran()
+    monkeypatch.setattr(export.subprocess, "run", run)
+    monkeypatch.setattr(export.report.access_runtime, "inspect_access_runtime",
+                        lambda: {"selected_host": {"status": "READY", "path": "powershell"}})
+    monkeypatch.setattr(export.report.mockup, "access_files", lambda _root: files)
+    export.capture(root, _list_procedure(), [{"id": "supplied", "kind": "supplied", "tables": None}],
+                   "front.mdb", [], "keep", 30, ["Stores=master2003.mdb"])
+    assert pins_seen[0]["pins"]["Stores"].endswith("master2003.mdb")
+    assert Path(pins_seen[0]["pins"]["Stores"]).parent.name.startswith("back")
+
+
+def test_a_backend_option_that_matches_no_file_stops_before_access_starts(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root, files = _supplied(tmp_path, "front.mdb", "master.mdb")
+    seen: list[list[str]] = []
+    _fake_access(monkeypatch, files, {"exports": [], "log": []}, seen)
+    code = export.capture(root, _list_procedure(), [{"id": "supplied", "kind": "supplied", "tables": None}],
+                          "front.mdb", [], "keep", 30, ["Stores=nothing.mdb"])
+    assert code == 2 and seen == []
+    assert "no supplied file matches 'nothing.mdb'" in capsys.readouterr().err
+
+
+def test_an_export_that_wrote_no_rows_is_reported_with_the_way_to_name_the_backend(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    root, files = _supplied(tmp_path, "front.mdb", "master.mdb")
+    seen: list[list[str]] = []
+    result = {"write": True, "log": ["RELINK\tStores\tmaster.mdb"],
+              "exports": [{"seq": 1, "ran": True, "rows": [], "fields": ["Id"]}]}
+    _fake_access(monkeypatch, files, result, seen)
+    code = export.capture(root, _list_procedure(), [{"id": "supplied", "kind": "supplied", "tables": None}],
+                          "front.mdb", [], "keep", 30, [])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "exported 0 rows: supplied/item-list0.xls" in out and "--backend" in out and "RELINK" in out
+    result["exports"][0]["rows"] = [{"Id": 1}]
+    export.capture(root, _list_procedure(), [{"id": "supplied", "kind": "supplied", "tables": None}],
+                   "front.mdb", [], "keep", 30, [])
+    assert "exported 0 rows" not in capsys.readouterr().out

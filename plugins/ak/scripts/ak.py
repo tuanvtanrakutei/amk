@@ -352,6 +352,8 @@ def parse_args() -> argparse.Namespace:
     report_output.add_argument("--report", required=True)
     report_output.add_argument("--cases")
     report_output.add_argument("--database")
+    report_output.add_argument("--backend", action="append", default=[], metavar="KEY=FILE",
+                               help="Re-point a link at a named supplied backend (KEY: the linked table's or its link's file name; FILE: a supplied file). Repeatable.")
     report_output.add_argument("--authorize", action="append", default=[])
     report_output.add_argument("--code", choices=("auto", "keep", "strip"), default="auto")
 
@@ -365,6 +367,8 @@ def parse_args() -> argparse.Namespace:
     export_output.add_argument("--cases")
     export_output.add_argument("--database")
     export_output.add_argument("--template", action="append", default=[])
+    export_output.add_argument("--backend", action="append", default=[], metavar="KEY=FILE",
+                               help="Re-point a link at a named supplied backend (KEY: the linked table's or its link's file name; FILE: a supplied file). Repeatable.")
     export_output.add_argument("--authorize", action="append", default=[])
     export_output.add_argument("--code", choices=("auto", "keep", "strip"), default="auto")
 
@@ -986,6 +990,8 @@ def main() -> int:
         for flag, value in (("--cases", args.cases), ("--database", args.database)):
             if value:
                 report_args += [flag, value]
+        for backend in args.backend:
+            report_args += ["--backend", backend]
         for granted in args.authorize:
             report_args += ["--authorize", granted]
         return run("capture_report_output.py", *report_args)
@@ -999,6 +1005,8 @@ def main() -> int:
                 export_args += [flag, value]
         for template in args.template:
             export_args += ["--template", template]
+        for backend in args.backend:
+            export_args += ["--backend", backend]
         for granted in args.authorize:
             export_args += ["--authorize", granted]
         return run("capture_export_output.py", *export_args)
