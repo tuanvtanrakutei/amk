@@ -272,7 +272,10 @@ python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" worktree down <slu
 lists (git checks out tracked files only: without the copied files the worktree had no `.env` and the
 screen loaded no rows), and starts a
 frontend container of its own on a free port of `WORKTREE_PORTS`, warmed as `dev_stack.py status` warms
-the main stack's frontend (a cold server timed out the first `page.goto`). Edit and commit inside the worktree's folder.
+the main stack's frontend (a cold server timed out the first `page.goto`). Edit and commit inside the worktree's folder. When the
+session runs in a worktree its host made (Claude Code: `EnterWorktree`), enter this one with its path before you dispatch a coder: the host
+refuses edits outside the worktree a session is in, and a stage agent dispatched from it is pinned there too, so each brief for an agent that edits
+says to do the same.
 `e2e` runs `{{FE_E2E_TEST_CMD}}` against that container. Without `--backend` the worktree shares the
 main stack's backend; use `--backend` when the branch changes backend code (for a screen: when its
 `be_mode` is not `skip`): a backend container of its
@@ -287,7 +290,10 @@ new database `<database>_wt_<slug>` that `worktree down` drops? The main stack i
 answer there. `down` refuses a worktree with uncommitted changes and says what it removed and left. A brief that sends an agent to
 another branch names the `up` command and the worktree's folder, never `git checkout` or `git switch`, and opens with
 `stage_brief.py --docs {{DOCS_DIR}} --screen "{screen}" --stage <card> --worktree <slug>`, so no dispatch
-rewrites the stage's lint and test commands by hand.
+rewrites the stage's lint and test commands by hand. When the docs folder is outside the worktree the agent is in (an untracked docs
+folder stays in the main checkout), a stage agent writes its documents with the kit's scripts or the shell, or writes a scratch copy the parent
+moves, and G2 and the other gates run on the final path. Run a `git` command in a shell call of its own: a host refused one chained with other commands
+(`&&`, `;`) and a long heredoc.
 
 <!-- /card -->
 <!-- card: pre -->
