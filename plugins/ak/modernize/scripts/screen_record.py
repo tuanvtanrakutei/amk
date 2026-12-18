@@ -9,7 +9,9 @@ folder, the commit at HEAD and the content hash of every uncommitted file outsid
 `.ak`. From then on the results block says whether the code under BACKEND_ROOT and FRONTEND_ROOT has
 changed since the run, the recommendation becomes `test rerun required` when it has, and nothing is said
 when no stamp exists. `--check` also exits 1 while the screen plan still marks a mapping row `planned`
-though the code is written (a decision made at 4a or 4b is not in the plan yet).
+though the code is written (a decision made at 4a or 4b is not in the plan yet), and (with the test
+record) while a built track has no suite result under the name this script reads (`backend.junit.xml`,
+`frontend.junit.xml`) or the screen has no `g4.json`: "not measured" is not a pass.
 
 A record holds two kinds of content: facts a script measured (a track's status, how many tests ran
 and which failed, which rules a passing test backs, the G4 findings, the canaries, the parity verdict,
@@ -34,7 +36,9 @@ These are the old layout's names. Every path goes through `screen_paths.artifact
 a `screens/<screen_key>/` folder has them as `tests.md` (the test blocks), `owner-review.md` (the
 acceptance page) and `evidence/` (the results). It has no coding record: the status, files and
 decisions facts are written as JSON, the same measurements, to `evidence/coding.json`, which --write
-creates and --check compares (blocks `status`, `files`, `decisions`).
+creates and --check compares (blocks `status`, `files`, `decisions`). A screen with any file in the
+new layout writes there even when an old coding record is still in `Coding_Records/`: that record is an
+archive and is left untouched (`screen_paths.coding_target()`, the same answer as `--kind coding-facts`).
 
 Inputs, each optional but `--docs` and `--screen`; a block whose input is missing says
 `not measured: ...` in one line and never guesses:
@@ -66,7 +70,8 @@ never changed. --check writes nothing and lists `FILE: block NAME stale|missing`
 
 The same inputs give the same bytes: dates shown come from the inputs, never from the clock.
 
-Exit status: 0 written, or every block current; 1 (--check) a block is stale or missing; 2 an input
+Exit status: 0 written, or every block current; 1 (--check) a block is stale or missing, or a built
+track's suite result or the G4 result is not measured; 2 an input
 cannot be used (no docs folder, screen not in the registry, markers nested, unclosed or repeated).
 Stdlib only.
 """
@@ -641,8 +646,8 @@ def recorded_base(docs: Path, screen: str, key: str) -> str:
     without the flag reported a block written with it as stale, and a coder rerunning --write
     erased the measurement the parent had made.
     """
-    path = sp.artifact(docs, screen, key, "coding-record")
-    if path is None:   # the new layout keeps the facts as JSON
+    path = sp.coding_target(docs, screen, key)
+    if path.suffix == ".json":   # the new layout keeps the facts as JSON
         try:
             files = (coding_json_read(coding_json_path(docs, screen, key)) or {}).get("files")
         except Problem:
@@ -1218,6 +1223,28 @@ def plan_not_refreshed(docs: Path, screen: str, key: str, row: dict[str, str]) -
                      "a decision made at 4a or 4b is not in it yet.")
 
 
+def unmeasured_results(facts: dict[str, Any]) -> list[str]:
+    """What a track that is built needs at Stage 5 and the results folder does not give, one line each.
+
+    A block that says `not measured` is current, so `--check` called it clean, and a result filed under
+    a name the record does not read (`e2e-run.xml` for `frontend.junit.xml`, a G4 printed to the screen
+    and not saved as `g4.json`) passed silently into the review. Only a track marked `implemented` or
+    `verified` is asked for: a partial, blocked or not started one has no suite to show yet.
+    """
+    row, suites = facts["row"], facts["results"]["suites"]
+    built = {"backend": row.get("status_be", ""), "frontend": row.get("status_fe", "")}
+    built = {suite: status for suite, status in built.items() if status in ("implemented", "verified")}
+    out = []
+    for suite in built:
+        if suite not in suites:
+            out.append(f"no {suite} suite result: expected `{suite}.junit.xml` in {facts['where']} (the track is {built[suite]})")
+        elif suites[suite]["error"]:
+            out.append(f"the {suite} suite result cannot be used: {suites[suite]['error']}")
+    if built and facts["results"]["g4"] is None:
+        out.append(f"no G4 result: expected `g4.json` in {facts['where']} (`screen_verify.py --json > g4.json`)")
+    return out
+
+
 def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     only = {args.only} if args.only else {"coding", "test", "accept"}
     facts = gather(args, only)
@@ -1230,8 +1257,8 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     for which, kind, names in RECORDS:
         if which not in only:
             continue
-        path = sp.artifact(docs, screen, facts["key"], kind)
-        if path is None:   # no coding record in the new layout: its facts are JSON in the evidence folder
+        path = sp.coding_target(docs, screen, facts["key"]) if which == "coding" else sp.artifact(docs, screen, facts["key"], kind)
+        if which == "coding" and path.suffix == ".json":   # a screen with files in the new layout: its facts are JSON in the evidence folder, the old record is left alone
             path = coding_json_path(docs, screen, facts["key"])
             new, state = apply_coding(coding_json_read(path), coding_facts(facts))
             outcome += [{"file": show(path, docs), "block": n, "state": s} for n, s in state.items()]
@@ -1270,9 +1297,13 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     plan_rows, plan_note = plan_not_refreshed(docs, screen, facts["key"], facts["row"])
     if plan_note:
         notes.append(plan_note)
+    unmeasured = unmeasured_results(facts) if "test" in only else []
+    if args.check:
+        notes += [f"not measured: {line}" for line in unmeasured]
     summary = summarise(facts, outcome, notes, args)
     summary["plan_rows_still_planned"] = plan_rows
-    bad = any(o["state"] in ("stale", "missing") for o in outcome) or plan_rows > 0
+    summary["not_measured"] = unmeasured
+    bad = any(o["state"] in ("stale", "missing") for o in outcome) or plan_rows > 0 or (args.check and bool(unmeasured))
     return summary, (1 if bad and args.check else 0)
 
 

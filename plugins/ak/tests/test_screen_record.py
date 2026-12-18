@@ -1258,3 +1258,110 @@ def test_a_finding_whose_status_cell_starts_with_closed_is_closed(tmp_path):
     (docs / "screens" / KEY / "code-review.md").write_text(REVIEW.format(screen=SCREEN, verdict="approved", rows=rows), encoding="utf-8", newline="\n")
     found = sr.read_review(docs, SCREEN, KEY)
     assert [f["n"] for f in found["open"]] == ["2", "3"]
+
+
+# ---------------------------------------------------------------- a built track's results must be measured (A149 item 8)
+
+def test_check_fails_when_the_frontend_suite_is_filed_under_a_name_the_record_does_not_read(tmp_path):
+    docs = make_new(tmp_path)
+    evidence = docs / "screens" / KEY / "evidence"
+    (evidence / "frontend.junit.xml").rename(evidence / "e2e-own-run.xml")
+    assert write(docs, "--only", "test")[0] == 0           # --write says "not measured" in the block, and succeeds
+    code, summary, out, _ = run(docs, "--only", "test")
+    assert code == 1, out
+    assert any("no frontend suite result: expected `frontend.junit.xml`" in line for line in summary["not_measured"])
+    assert any(line.startswith("not measured: no frontend suite result") for line in summary["notes"])
+    assert not any("backend" in line for line in summary["not_measured"])
+    (evidence / "e2e-own-run.xml").rename(evidence / "frontend.junit.xml")
+    assert write(docs, "--only", "test")[0] == 0
+    assert run(docs, "--only", "test")[0] == 0
+
+
+def test_check_fails_when_g4_was_printed_and_not_saved_as_g4_json(tmp_path):
+    docs = make_new(tmp_path)
+    evidence = docs / "screens" / KEY / "evidence"
+    (evidence / "g4.json").unlink()
+    assert write(docs, "--only", "test")[0] == 0
+    code, summary, _, _ = run(docs, "--only", "test")
+    assert code == 1
+    assert [line for line in summary["not_measured"] if "g4.json" in line and "screen_verify.py --json > g4.json" in line]
+    dump(evidence / "g4.json", G4)
+    assert write(docs, "--only", "test")[0] == 0
+    assert run(docs, "--only", "test")[0] == 0
+
+
+def test_check_fails_on_an_unreadable_suite_file_but_a_track_not_built_is_not_asked_for(tmp_path):
+    docs = make_new(tmp_path)
+    (docs / "screens" / KEY / "evidence" / "frontend.junit.xml").write_text("<testsuites><oops", encoding="utf-8", newline="\n")
+    write(docs, "--only", "test")
+    code, summary, _, _ = run(docs, "--only", "test")
+    assert code == 1 and any("frontend suite result cannot be used" in line for line in summary["not_measured"])
+    # a track that is not built has no suite to show, and no G4 is asked for when neither is built
+    docs2 = tmp_path / "second"
+    docs2.mkdir()
+    (docs2 / "Screens_Registry.md").write_text(REGISTRY % (SCREEN, KEY, "not_started", "partial"), encoding="utf-8", newline="\n")
+    folder = docs2 / "screens" / KEY
+    folder.mkdir(parents=True)
+    (folder / "tests.md").write_text(TEST.format(screen=SCREEN), encoding="utf-8", newline="\n")
+    write(docs2, "--only", "test")
+    code, summary, _, _ = run(docs2, "--only", "test")
+    assert code == 0 and summary["not_measured"] == []
+
+
+def test_the_coding_and_acceptance_records_do_not_ask_for_the_test_results(tmp_path):
+    docs = make_new(tmp_path)
+    (docs / "screens" / KEY / "evidence" / "g4.json").unlink()
+    write(docs, "--only", "coding", "--base", "HEAD")
+    code, summary, _, _ = run(docs, "--only", "coding", "--base", "HEAD")
+    assert code == 0 and summary["not_measured"] == []
+
+
+# ---------------------------------------------------------------- one home for the coding facts (A149 item 19)
+
+def make_mixed(tmp_path: Path) -> Path:
+    """A screen with its contract in the new layout and its coding record still in the old one."""
+    docs = make_new(tmp_path)
+    (docs / "screens" / KEY / "contract.md").write_text("# contract\n", encoding="utf-8", newline="\n")
+    (docs / "Coding_Records").mkdir()
+    (docs / "Coding_Records" / f"{SCREEN}.md").write_text(CODING.format(screen=SCREEN), encoding="utf-8", newline="\n")
+    return docs
+
+
+def test_a_mixed_screen_writes_its_coding_facts_to_evidence_and_leaves_the_old_record_untouched(tmp_path):
+    docs = make_mixed(tmp_path)
+    old = docs / "Coding_Records" / f"{SCREEN}.md"
+    before = old.read_bytes()
+    code, summary, _, err = write(docs, "--only", "coding", "--base", "HEAD")
+    assert code == 0, err
+    assert old.read_bytes() == before
+    data = json.loads((docs / "screens" / KEY / "evidence" / "coding.json").read_text(encoding="utf-8"))
+    assert set(data) == {"status", "files", "decisions"}
+    assert {o["file"] for o in summary["blocks"]} == {f"screens/{KEY}/evidence/coding.json"}
+    assert run(docs, "--only", "coding", "--base", "HEAD")[0] == 0
+    assert old.read_bytes() == before
+
+
+def test_a_mixed_screen_is_checked_against_the_evidence_folder_not_the_old_record(tmp_path):
+    docs = make_mixed(tmp_path)
+    code, summary, _, _ = run(docs, "--only", "coding", "--base", "HEAD")
+    assert code == 1 and {o["file"] for o in summary["blocks"]} == {f"screens/{KEY}/evidence/coding.json"}
+    assert set(states(summary, "status")) == {"missing"}
+
+
+def test_the_record_tool_and_the_path_tool_name_the_same_coding_file(tmp_path):
+    import screen_paths as sp  # noqa: PLC0415
+    import screen_record as sr  # noqa: PLC0415
+    docs = make_mixed(tmp_path)
+    named = sp.artifact(docs, SCREEN, KEY, "coding-facts")
+    assert sr.coding_json_path(docs, SCREEN, KEY) == named == sp.coding_target(docs, SCREEN, KEY)
+    assert named == docs / "screens" / KEY / "evidence" / "coding.json"
+    # the old record stays findable for a reader, it is only never the write target
+    assert sp.artifact(docs, SCREEN, KEY, "coding-record") == docs / "Coding_Records" / f"{SCREEN}.md"
+
+
+def test_a_screen_wholly_in_the_old_layout_still_writes_its_coding_record(tmp_path):
+    docs = make(tmp_path)
+    code, _, _, err = write(docs, "--only", "coding", "--base", "HEAD")
+    assert code == 0, err
+    assert "ak:facts status" in read(docs, "Coding_Records")
+    assert not (docs / "screens").exists()

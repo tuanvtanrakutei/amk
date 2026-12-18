@@ -518,7 +518,11 @@ def test_a_commented_out_open_call_is_not_an_output(tmp_path: Path) -> None:
 def test_a_form_whose_definition_was_read_and_opens_no_report_says_none_and_not_unread(tmp_path: Path) -> None:
     found = outputs(tmp_path, [form(OPENS_ONLY_A_FORM)])
     assert found == {"status": "none", "reason": "", "detail": "", "items": []}
-    assert "- Outputs: none (the form's definition was read" in run("--ak", tmp_path / "output", "--screen", SCREEN).stdout
+    line = next(l for l in run("--ak", tmp_path / "output", "--screen", SCREEN).stdout.splitlines()
+                if l.startswith("- Outputs:"))
+    assert line.startswith("- Outputs: none found in the form's own code or in the procedures it calls by name")
+    # never a bare "none": it says what was not seen and where to look
+    assert "not a statement that the screen outputs nothing" in line and "export-output --list" in line
 
 
 def test_an_export_the_form_writes_is_an_output_and_an_import_is_not(tmp_path: Path) -> None:
@@ -606,3 +610,70 @@ def test_the_json_shape_of_outputs(tmp_path: Path) -> None:
     assert set(kinds["report"]) == {"kind", "name", "how", "call"}
     assert set(kinds["export"]) == {"kind", "name", "how", "call", "file"}
     assert kinds["export"]["call"] == "OutputTo acOutputQuery" and kinds["export"]["file"] == "s.xls"
+
+
+# --- an export reached through a procedure the form's handler calls ---------------------------------
+
+EXPORT_MODULE = (
+    'Const OutPath = "C:/example/out/stock.xls"\n'
+    'Public Sub WriteStock()\n'
+    '    DoCmd.OpenQuery "qryBuildStock"\n'
+    '    DoCmd.TransferSpreadsheet acExport, 8, "tblStock", OutPath, True\n'
+    'End Sub\n'
+    'Public Sub Tidy()\n'
+    '    DoCmd.SetWarnings True\n'
+    'End Sub\n')
+CALLS_EXPORT = 'Private Sub cmdStock_Click()\n    WriteStock\nEnd Sub\n'
+CALLS_NOTHING = 'Private Sub cmdStock_Click()\n    Tidy\nEnd Sub\n'
+CALLS_QUALIFIED = 'Private Sub cmdStock_Click()\n    StockModule.WriteStock\nEnd Sub\n'
+
+
+def scope_outputs(tmp_path: Path, forms: list[dict], modules: list[dict] | None = None) -> tuple[dict, str]:
+    """The scope's `outputs` and its Outputs line for a bundle holding `forms` and VBA `modules`."""
+    out = workspace(tmp_path)
+    bundle = bundle_with(tmp_path, forms)
+    if modules is not None:
+        (bundle / "code" / "vba").mkdir(parents=True)
+        (bundle / "code" / "vba" / "inventory.json").write_text(json.dumps(modules), encoding="utf-8")
+    text = run("--ak", out, "--screen", SCREEN).stdout
+    return report(out)[1]["scope"]["outputs"], next(l for l in text.splitlines() if l.startswith("- Outputs:"))
+
+
+def test_an_export_a_handler_reaches_through_a_module_procedure_is_an_output(tmp_path: Path) -> None:
+    found, line = scope_outputs(tmp_path, [form(CALLS_EXPORT)], [{"name": "StockModule", "text": EXPORT_MODULE}])
+    assert found["status"] == "found"
+    assert found["items"] == [{"kind": "export", "name": "tblStock", "how": "literal", "call": "TransferSpreadsheet",
+                               "file": "stock.xls", "via": "cmdStock_Click"}]
+    assert "1 export (tblStock -> stock.xls, TransferSpreadsheet, literal call, reached from cmdStock_Click)" in line
+
+
+def test_a_handler_calling_a_procedure_that_exports_nothing_finds_none_and_names_the_ones_that_do(tmp_path: Path) -> None:
+    found, line = scope_outputs(tmp_path, [form(CALLS_NOTHING)], [{"name": "StockModule", "text": EXPORT_MODULE}])
+    assert found["status"] == "none" and found["items"] == []
+    assert "1 exporting procedure(s) (WriteStock)" in found["detail"]
+    assert "WriteStock" in line and "not a statement that the screen outputs nothing" in line
+
+
+def test_a_call_the_reading_cannot_follow_is_not_taken_for_no_export(tmp_path: Path) -> None:
+    found, line = scope_outputs(tmp_path, [form(CALLS_QUALIFIED)], [{"name": "StockModule", "text": EXPORT_MODULE}])
+    assert found["status"] == "none"
+    assert "qualified by a module name" in line and "export-output --list" in line
+    assert "WriteStock" in found["detail"]
+
+
+def test_a_handler_name_two_forms_share_does_not_hide_the_export(tmp_path: Path) -> None:
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    other = form(CALLS_NOTHING, name=OTHER)
+    found, _line = scope_outputs(tmp_path / "a", [form(CALLS_EXPORT), other], [{"name": "StockModule", "text": EXPORT_MODULE}])
+    assert [i["name"] for i in found["items"]] == ["tblStock"]
+    swapped, _line = scope_outputs(tmp_path / "b", [form(CALLS_NOTHING), form(CALLS_EXPORT, name=OTHER)],
+                                   [{"name": "StockModule", "text": EXPORT_MODULE}])
+    assert swapped["status"] == "none"
+
+
+def test_an_export_in_the_forms_own_text_is_listed_once_without_a_via(tmp_path: Path) -> None:
+    text = 'Private Sub cmdStock_Click()\n    DoCmd.TransferSpreadsheet acExport, 8, "tblStock", "C:/example/out/stock.xls"\nEnd Sub\n'
+    found, line = scope_outputs(tmp_path, [form(text)], [])
+    assert [(i["name"], "via" in i) for i in found["items"]] == [("tblStock", False)]
+    assert "reached from" not in line

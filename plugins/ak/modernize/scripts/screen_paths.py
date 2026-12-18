@@ -25,7 +25,10 @@ new screen gets the new layout. The rule, per artifact:
      layout and none in the new. A screen is never split across the two.
 
 A kind that one layout does not have resolves to None there: the coding record and the bug report exist
-only in the old layout, the owner's answer and the assets only in the new one.
+only in the old layout, the owner's answer and the assets only in the new one. The one exception to "a
+screen is never split" is read-only: the old coding record of a screen already in the new layout is still
+found by `--kind coding-record`, but the coding facts are written where `coding_target()` says, the
+evidence folder, and the old record is left as it is.
 
 Reads the file system only. Writes nothing. Stdlib only.
 """
@@ -89,6 +92,20 @@ def artifact(docs: Path | str, screen: str, key: str, kind: str) -> Path | None:
     if old is not None and old.exists():
         return old
     return new if layout(docs, screen, key) == "screens" else old
+
+
+def coding_target(docs: Path | str, screen: str, key: str) -> Path:
+    """Where the coding facts are written: `evidence/coding.json` in the new layout, else the old coding record.
+
+    One rule for the path tool and `screen_record.py`. A screen with any file in the new layout (a
+    `screens/<key>/` folder) writes its coding facts to the evidence folder even when an old coding
+    record is still there: that record is an archive, read, never written. `artifact()` still finds it
+    for a reader that wants it.
+    """
+    docs = Path(docs)
+    if layout(docs, screen, key) == "screens":
+        return docs / SCREENS / key / KINDS["coding-facts"][0]
+    return docs / KINDS["coding-record"][1].format(screen=screen, key=key)
 
 
 def ui_states(evidence: Path | None) -> Path | None:

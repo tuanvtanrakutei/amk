@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$Database,
   [string]$Backends = "",
+  [string]$Pins = "",
   [Parameter(Mandatory = $true)][string]$Report,
   [string]$Data = "",
   [Parameter(Mandatory = $true)][string]$OutDir,
@@ -47,7 +48,7 @@ $result = [ordered]@{ report = $Report; output_kind = ''; files = @(); record_so
 
 . (Join-Path $PSScriptRoot 'access_copy.ps1')
 # The copy: no start-up form, links re-pointed at the backends' copies, the case's rows loaded.
-$result.error = Initialize-Copy $Database $Backends $Data $log $result.loaded
+$result.error = Initialize-Copy $Database $Backends $Data $log $result.loaded $Pins
 if ($result.error) {
   [System.IO.File]::WriteAllText($PidFile, '0')
   $result.log = $log.ToArray()

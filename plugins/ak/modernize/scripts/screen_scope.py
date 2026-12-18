@@ -44,7 +44,9 @@ a legacy sample of each before Stage 2, and the scope used to name none, so that
 G2 found the missing sample instead. Three states are kept apart, because "none" printed for a form
 nobody read sends a run to G2 blind: found, read and opens nothing, and not read (no bundle, or no
 definition for the form). Not read is not a finding and changes no exit status; the parent checks
-the form's code by hand.
+the form's code by hand. "Read and opens nothing" is worded as what was searched, not as a fact about
+the screen (a button that calls a procedure of another module is followed when the call is a bare
+name; others are not), and points at `$ak export-output --list` for the application as a whole.
 
 Exit status: 0 nothing found, 1 a finding (G1, G2, or a BLOCKING decision that names the screen
 directly), 2 an input cannot be read.
@@ -64,6 +66,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # Appended, so a contract module never shadows a sibling of this script.
 sys.path.append(str(Path(__file__).resolve().parents[2] / "contracts"))
+import export_calls as calls  # noqa: E402
 import feed_samples as feeds  # noqa: E402
 import screen_behaviour as behaviour  # noqa: E402
 import screen_decisions as sd  # noqa: E402
@@ -325,11 +328,15 @@ def inventory_rows(raw: str) -> list[dict[str, Any]] | None:
 def outputs_of(ak: Path, screen: str) -> dict[str, Any]:
     """What the screen prints or exports, from its form's definition text in the bundle.
 
-    `status` is `found`, `none` (the definition was read and opens no report and exports no file)
-    or `not_read` (`reason` says why). A report is an `OpenReport` call, literal or built; an export
-    is an outbound `TransferText`, `TransferSpreadsheet` or `OutputTo`, read by the helper the
-    boundary inventory uses. Only the form's own text is read: a report another form opens for this
-    one, or a module this one calls, is not followed, so `none` is a statement about the form.
+    `status` is `found`, `none` (nothing found; `detail` says what the reading could not see) or
+    `not_read` (`reason` says why). A report is an `OpenReport` call, literal or built, in the form's
+    own text. An export is an outbound `TransferText`, `TransferSpreadsheet` or `OutputTo`, read by
+    the helper the boundary inventory uses, in the form's own text, or in a procedure the form's
+    procedures call by name (`export_calls.reachable_exports`, the reading `$ak export-output --list`
+    is built on), which an export button usually does: the form calls a procedure of a module that
+    writes the file. A report another form opens for this one, and a call that reading does not follow
+    (qualified by a module name, with arguments, through `Application.Run`), are not seen, so `none`
+    is never a statement that the screen outputs nothing.
     """
     def unread(reason: str, text: str) -> dict[str, Any]:
         return {"status": "not_read", "reason": reason, "detail": text, "items": []}
@@ -375,8 +382,25 @@ def outputs_of(ak: Path, screen: str) -> dict[str, Any]:
             items.setdefault(("export", feed.table, how), {
                 "kind": "export", "name": feed.table, "how": how, "call": feed.operation,
                 "file": feed.file_name or feed.path_expression})
+    everything = feeds.definition_records(bundle)
+    own = [{"name": row.get("name"), "database_id": row.get("database_id"), "text": text}
+           for row, text in definitions]
+    for step in calls.reachable_exports(everything, own):
+        file = calls.target_name(step) if step.get("path_literal") else step.get("path_expression")
+        if any(i["kind"] == "export" and i["name"] == step["source"] and i.get("file") == file for i in items.values()):
+            continue   # the form's own call, already listed from its text
+        items.setdefault(("export", step["source"], "literal", str(file), step["via"]), {
+            "kind": "export", "name": step["source"], "how": "literal", "call": step["verb"], "file": file,
+            "via": step["via"]})
     ordered = [items[key] for key in sorted(items)]
-    return {"status": "found" if ordered else "none", "reason": "", "detail": "", "items": ordered}
+    detail = ""
+    if not ordered:
+        elsewhere = sorted(p.name for p in calls.procedures(everything))
+        if elsewhere:
+            shown = ", ".join(elsewhere[:5]) + (f" and {len(elsewhere) - 5} more" if len(elsewhere) > 5 else "")
+            detail = (f"the application's code has {len(elsewhere)} exporting procedure(s) ({shown}), "
+                      "none called by name from this form")
+    return {"status": "found" if ordered else "none", "reason": "", "detail": detail, "items": ordered}
 
 
 def build(ak: Path, screen: str, plan: Path | None, screen_id: str | None) -> dict[str, Any]:
@@ -428,7 +452,12 @@ def outputs_line(outputs: dict[str, Any]) -> str:
         return (f"- Outputs: not read ({outputs['detail']}). Check the form's code by hand for reports it prints "
                 "and files it exports before Stage 2")
     if outputs["status"] == "none":
-        return "- Outputs: none (the form's definition was read and it opens no report and exports no file)"
+        return ("- Outputs: none found in the form's own code or in the procedures it calls by name (no report opened, "
+                "no file exported)"
+                + (f"; {outputs['detail']}" if outputs.get("detail") else "")
+                + ". A call this reading cannot follow (qualified by a module name, with arguments, or "
+                "through Application.Run) is not seen: this is not a statement that the screen outputs nothing. "
+                "Run `$ak export-output --list` and check the form's buttons before skipping the legacy capture")
     parts = []
     for kind in ("report", "export"):
         mine = [i for i in outputs["items"] if i["kind"] == kind]
@@ -439,7 +468,8 @@ def outputs_line(outputs: dict[str, Any]) -> str:
             how = "name built at run time" if item["how"] == "built" else (
                 "literal open call" if kind == "report" else "literal call")
             where = f" -> {item['file']}" if item.get("file") else ""
-            shown.append(f"{item['name']}{where}, {item['call']}, {how}" if kind == "export" else f"{item['name']}, {how}")
+            via = f", reached from {item['via']}" if item.get("via") else ""
+            shown.append(f"{item['name']}{where}, {item['call']}, {how}{via}" if kind == "export" else f"{item['name']}, {how}")
         parts.append(f"{len(mine)} {kind}{'s' if len(mine) != 1 else ''} ({'; '.join(shown)})")
     return "- Outputs: " + ", ".join(parts)
 

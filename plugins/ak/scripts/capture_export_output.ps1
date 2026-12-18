@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$Database,
   [string]$Backends = "",
+  [string]$Pins = "",
   [Parameter(Mandatory = $true)][string]$Steps,
   [string]$Data = "",
   [Parameter(Mandatory = $true)][string]$Out,
@@ -42,7 +43,7 @@ $log = New-Object System.Collections.Generic.List[string]
 $result = [ordered]@{ exports = @(); loaded = [ordered]@{}; stripped = $false; removed = @(); error = '' }
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
-$result.error = Initialize-Copy $Database $Backends $Data $log $result.loaded
+$result.error = Initialize-Copy $Database $Backends $Data $log $result.loaded $Pins
 if ($result.error) {
   [System.IO.File]::WriteAllText($PidFile, '0')
   $result.log = $log.ToArray()
