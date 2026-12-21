@@ -1,5 +1,29 @@
 # Changelog
 
+## [2.42.0] - 2026-12-21
+
+Seven defects that a fresh investigation of an Access-only database met (every table local, no linked table, no declared index) are fixed (#239). Each was reproduced on a synthetic fixture before the fix. Live extraction was tested on a synthetic two-table `.mdb`. Linked tables on the live route and ADP were not tested.
+
+### Added
+
+- `ak.py init --languages` now exists on the main CLI, where it was only on `init_app.py`, and it also reaches V2.2 manifests.
+- `manifest migrate --write` writes the V2.2 manifest. In place, it keeps `manifest.v2.1.yaml`, and `--output` writes elsewhere. It refuses when no Access database is declared, because the topology would be a guess.
+- The managed Access route counts rows. `extract_access.ps1` takes one `Count(*)` per local table and never reads rows. It does not count linked tables and records why. The adapter writes `row-counts.json` and reports `row_count_inventory`. Older extractions stay "not collected".
+
+### Changed
+
+- The Romaji alias is optional in the five phase templates, the output contract and the README template. No tool can generate a reliable reading of a kanji name.
+- The investigate skill says that `assess`, `next`, `run` and `phase <n>` are agent verbs, not CLI commands, and lists what each one runs.
+
+### Fixed
+
+- `init`'s V2.1 manifest template wrote `outputs.refresh_policy` and `corpus_policy`, which the V2.1 schema rejected. The template no longer writes them, and the schema accepts them, so older manifests still validate. `acquire plan` and `acquire run` on a V2.1 manifest print what to run instead of a traceback.
+- `phase requirements --waive` is recorded in `.ak/waivers.json` and applies to that phase on later calls. The report gains `waivers_accepted`.
+- A database whose tables were listed with no linked table now supplies `boundary_inventory`, so the empty inventory is a finding. The same applies to `key_index_inventory` when the tables list no index. Phase 1 was blocked on both.
+- Name matching follows Jet: case, width and kana width fold. Auto-numbered aliases `<table>_<n>` resolve to their table, and non-ASCII alias names are read. A name with no base table is still reported missing.
+
+**Not changed:** `export-package` still copies only `tables.json` and `relations.json`, so a zip made from an extraction carries no row counts.
+
 ## [2.41.0] - 2026-12-18
 
 Four results of the first measured run on 2.40.0 that were wrong or skipped a step without saying so now say it or are fixed (A149 items 1, 8, 14 and 19), and the manual says how a stage works in a project worktree when the host already put the session in one and the docs folder is outside it (A149 item 18). None has run in a real screen run yet, and the Access relink has not run against real links.
