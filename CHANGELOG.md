@@ -1,5 +1,31 @@
 # Changelog
 
+## [2.43.0] - 2026-12-22
+
+`runtime-view` and `report-output` could report success on an incomplete result, and a dialog of the application held a run for its whole timeout (#242, A150). Each defect was reproduced on a synthetic Access 2003 database before the fix, and the fixes were run live on it. PDF output (Access 2007 and later) and linked back ends were not tested.
+
+### Added
+
+- `runtime-view --strip-form NAME` removes the code of one form and still captures it. `--exclude-form NAME` leaves a form unopened. Both can be repeated.
+- `report-output --open-form FORM` opens the form a report reads its criteria from, and `--form-value CONTROL=VALUE` fills a control on it. `--max-pages N` asks for fewer pages on purpose.
+- `--set-variable NAME=VALUE` (both commands) gives a public variable of the application a value before each form or report opens, for code that reads what sign-in would have set. The record keeps the values, and a name the application does not declare stops the run.
+- `ak.py` accepts `--timeout` for `runtime-view`, `report-output` and `export-output`.
+
+### Changed
+
+- **`report-output` exits 1 when pages are missing.** It used to exit 0. Each page turn is confirmed by the report's own page number, `pages_total` and `pages_captured` are recorded, and the silent 50-page limit is gone. Turning pages no longer needs Access to be the active window.
+- A dialog ends the run after about ten seconds, and its words are the error. In `runtime-view` only the form that raised it fails and the others go on. No dialog button is pressed.
+- `row_count` in `report-output.json` is null when the rows were never read.
+
+### Fixed
+
+- A report was opened, closed and then read, so one that empties its work table on closing had no rows left. It is now opened once and read before it closes.
+- A form that shares a report's name was read with the report's controls.
+- The cut check of `runtime-view` measured the width only. It now checks the height too, and a form longer than the screen is captured in parts.
+- Removed procedures whose section name is not ASCII are listed, and removing the code of a report that has none no longer loses the report from the copy.
+- `report-output` and `export-output` stopped with a traceback when the manifest names a front end outside `input/access/`, where `init --source` leaves it.
+- The Phase 4 gate printed a runtime route that no command implements. It now names only what satisfies it.
+
 ## [2.42.0] - 2026-12-21
 
 Seven defects that a fresh investigation of an Access-only database met (every table local, no linked table, no declared index) are fixed (#239). Each was reproduced on a synthetic fixture before the fix. Live extraction was tested on a synthetic two-table `.mdb`. Linked tables on the live route and ADP were not tested.
