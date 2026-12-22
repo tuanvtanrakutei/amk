@@ -2,6 +2,10 @@
 # (`capture_report_output.ps1`, `capture_export_output.ps1`). Dot-source it; never point it at
 # an original.
 #
+# Remove-Code takes one form's or report's code-behind off the copy and names the event
+# procedures that went with it. Add-State puts the caller's module that sets public variables on
+# the copy, and Set-State runs it.
+#
 # Initialize-Copy prepares the copy through DAO before Access opens it: no start-up form,
 # every link whose target has the name of a supplied backend re-pointed at that backend's
 # copy (or at the one a -Pins file names for the link; backends that read as one master, with
@@ -125,4 +129,77 @@ function Read-Rows($Recordset) {
     $Recordset.MoveNext()
   }
   return , $rows.ToArray()
+}
+
+function Remove-Code($App, [int]$Type, [string]$Name, [string]$File, $Log) {
+  # $Type is Access's object type: 2 a form, 3 a report. The definition text is in the
+  # database's code page, whose trail bytes never fall on CR or LF, so lines are matched on
+  # ASCII markers and copied as bytes; only the procedures' names are read in the code page,
+  # because a section can carry a name that is not ASCII.
+  $ascii = [System.Text.Encoding]::ASCII
+  $App.SaveAsText($Type, $Name, $File)
+  $bytes = [System.IO.File]::ReadAllBytes($File)
+  $out = New-Object System.IO.MemoryStream
+  $start = 0; $coded = $false; $codeAt = -1
+  for ($i = 0; $i -lt $bytes.Length - 1; $i++) {
+    if ($bytes[$i] -eq 13 -and $bytes[$i + 1] -eq 10) {
+      $lineStart = $start
+      $line = if ($i -gt $start) { $bytes[$start..($i - 1)] } else { @() }
+      $start = $i + 2; $i++
+      $t = if ($line.Length) { $ascii.GetString($line) } else { '' }
+      if ($t -match '^CodeBehindForm') { $coded = $true; $codeAt = $lineStart; break }
+      if ($t -match '^\s*HasModule\b' -or $t -match '="\[Event Procedure\]"') { $coded = $true; continue }
+      if ($t -match '^\s*Checksum\b') { continue }
+      if ($line.Length) { $out.Write($line, 0, $line.Length) }
+      $out.WriteByte(13); $out.WriteByte(10)
+    }
+  }
+  # Without code there is nothing to remove, and nothing is rebuilt.
+  if (-not $coded) { $Log.Add("STRIP none`t$Name"); return @() }
+  $procs = @()
+  if ($codeAt -ge 0) {
+    $code = [System.Text.Encoding]::Default.GetString($bytes, $codeAt, $bytes.Length - $codeAt)
+    $procs = @([regex]::Matches($code, '(?im)^\s*(?:Private\s+|Public\s+)?Sub\s+(\w+_\w+)\s*\(') | ForEach-Object { $_.Groups[1].Value })
+  }
+  [System.IO.File]::WriteAllBytes($File, $out.ToArray())
+  try {
+    # Loaded under a scratch name and swapped in only once it loaded: a failure leaves the
+    # object as it was, where deleting it first left nothing to open.
+    $temp = 'ak_strip_' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+    $App.LoadFromText($Type, $temp, $File)
+    $App.DoCmd.DeleteObject($Type, $Name)
+    $App.DoCmd.Rename($Name, $Type, $temp)
+    $Log.Add("STRIP-ROUTE`t$Name`ttext")
+  } catch {
+    # Some files cancel DeleteObject on an object with a module ("The DeleteObject action was
+    # canceled"). In design view, HasModule set off deletes the module instead.
+    $Log.Add("STRIP-ROUTE`t$Name`tdesign`t" + $_.Exception.Message)
+    try {
+      if ($Type -eq 3) { $App.DoCmd.OpenReport($Name, 1); $open = $App.Reports.Item($Name) }
+      else { $App.DoCmd.OpenForm($Name, 1); $open = $App.Forms.Item($Name) }
+      [void][System.__ComObject].InvokeMember('HasModule', [System.Reflection.BindingFlags]::SetProperty, $null, $open, @($false))
+      $App.DoCmd.Close($Type, $Name, 1)
+    } finally {
+      try { $App.DoCmd.Close($Type, $Name, 2) } catch { }
+    }
+  }
+  $Log.Add("STRIPPED`t$Name`t" + ($procs -join ','))
+  return $procs
+}
+
+$script:AkStateFile = ''
+function Add-State($App, [string]$File, $Log) {
+  # The module is written in the system's code page, as SaveAsText writes one: a variable can
+  # carry a name that is not ASCII.
+  if (-not $File) { return }
+  $text = [System.IO.File]::ReadAllText($File, (New-Object System.Text.UTF8Encoding $false))
+  [System.IO.File]::WriteAllText($File, $text, [System.Text.Encoding]::Default)
+  $App.LoadFromText(5, 'AkState', $File)
+  $script:AkStateFile = $File
+  $Log.Add("STATE`t" + ((@($text -split "`r`n") | Where-Object { $_ -match '^  \S' } | ForEach-Object { $_.Trim() }) -join '; '))
+}
+
+function Set-State($App) {
+  # Before each opening: the application's own code, or an error, can have changed or cleared it.
+  if ($script:AkStateFile) { [void]$App.Run('AkSetState') }
 }

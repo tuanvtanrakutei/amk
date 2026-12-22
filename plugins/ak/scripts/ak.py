@@ -343,6 +343,13 @@ def parse_args() -> argparse.Namespace:
     runtime_view.add_argument("--app-root", required=True)
     runtime_view.add_argument("--authorize", action="append", default=[])
     runtime_view.add_argument("--code", choices=("auto", "keep", "strip"), default="auto")
+    runtime_view.add_argument("--exclude-form", action="append", default=[], metavar="NAME",
+                              help="Leave this form unopened. Repeatable.")
+    runtime_view.add_argument("--strip-form", action="append", default=[], metavar="NAME",
+                              help="Remove only this form's code, whatever --code says. Repeatable.")
+    runtime_view.add_argument("--set-variable", action="append", default=[], metavar="NAME=VALUE",
+                              help="Give a public variable of the application a value before each form opens. Repeatable.")
+    runtime_view.add_argument("--timeout", type=int, help="Seconds for a database's forms (default 1800).")
 
     report_output = commands.add_parser(
         "report-output",
@@ -356,6 +363,13 @@ def parse_args() -> argparse.Namespace:
                                help="Re-point a link at a named supplied backend (KEY: the linked table's or its link's file name; FILE: a supplied file). Repeatable.")
     report_output.add_argument("--authorize", action="append", default=[])
     report_output.add_argument("--code", choices=("auto", "keep", "strip"), default="auto")
+    report_output.add_argument("--open-form", help="A form to open, hidden, before the report: its code or controls read it.")
+    report_output.add_argument("--form-value", action="append", default=[], metavar="CONTROL=VALUE",
+                               help="Fill one control of the --open-form form. Repeatable.")
+    report_output.add_argument("--set-variable", action="append", default=[], metavar="NAME=VALUE",
+                               help="Give a public variable of the application a value before the report opens. Repeatable.")
+    report_output.add_argument("--max-pages", type=int, help="Capture only the first N pages (default: all).")
+    report_output.add_argument("--timeout", type=int, help="Seconds per case (default 600); a dialog ends it sooner.")
 
     export_output = commands.add_parser(
         "export-output",
@@ -371,6 +385,7 @@ def parse_args() -> argparse.Namespace:
                                help="Re-point a link at a named supplied backend (KEY: the linked table's or its link's file name; FILE: a supplied file). Repeatable.")
     export_output.add_argument("--authorize", action="append", default=[])
     export_output.add_argument("--code", choices=("auto", "keep", "strip"), default="auto")
+    export_output.add_argument("--timeout", type=int, help="Seconds per case (default 600); a dialog ends it sooner.")
 
     mockup = commands.add_parser(
         "mockup-data",
@@ -989,13 +1004,26 @@ def main() -> int:
         runtime_args = ["--app-root", args.app_root, "--code", args.code]
         for granted in args.authorize:
             runtime_args += ["--authorize", granted]
+        for name in args.exclude_form:
+            runtime_args += ["--exclude-form", name]
+        for name in args.strip_form:
+            runtime_args += ["--strip-form", name]
+        for value in args.set_variable:
+            runtime_args += ["--set-variable", value]
+        if args.timeout:
+            runtime_args += ["--timeout", str(args.timeout)]
         return run("capture_runtime_view.py", *runtime_args)
 
     if args.command == "report-output":
         report_args = ["--app-root", args.app_root, "--report", args.report, "--code", args.code]
-        for flag, value in (("--cases", args.cases), ("--database", args.database)):
+        for flag, value in (("--cases", args.cases), ("--database", args.database), ("--open-form", args.open_form),
+                            ("--max-pages", args.max_pages), ("--timeout", args.timeout)):
             if value:
-                report_args += [flag, value]
+                report_args += [flag, str(value)]
+        for value in args.form_value:
+            report_args += ["--form-value", value]
+        for value in args.set_variable:
+            report_args += ["--set-variable", value]
         for backend in args.backend:
             report_args += ["--backend", backend]
         for granted in args.authorize:
@@ -1006,9 +1034,10 @@ def main() -> int:
         export_args = ["--app-root", args.app_root, "--code", args.code]
         if args.list:
             export_args.append("--list")
-        for flag, value in (("--procedure", args.procedure), ("--cases", args.cases), ("--database", args.database)):
+        for flag, value in (("--procedure", args.procedure), ("--cases", args.cases), ("--database", args.database),
+                            ("--timeout", args.timeout)):
             if value:
-                export_args += [flag, value]
+                export_args += [flag, str(value)]
         for template in args.template:
             export_args += ["--template", template]
         for backend in args.backend:

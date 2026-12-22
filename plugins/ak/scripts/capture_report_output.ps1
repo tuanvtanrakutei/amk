@@ -9,7 +9,10 @@ param(
   [Parameter(Mandatory = $true)][string]$Out,
   [Parameter(Mandatory = $true)][string]$PidFile,
   [ValidateSet('keep', 'strip')][string]$Code = 'strip',
-  [int]$MaxPages = 50
+  [string]$OpenForm = "",
+  [string]$FormValues = "",
+  [string]$State = "",
+  [int]$MaxPages = 0
 )
 # Prints one report of a DISPOSABLE copy, as its preview button would, and reads the rows its
 # RecordSource returns (A115). Called by capture_report_output.py, which makes the copies;
@@ -17,14 +20,26 @@ param(
 #
 # The output is `<Case>.pdf` where this Access can write PDF (2007 and later). Access 2003
 # cannot, so there the report is opened in preview, as an operator sees it, and each page of
-# the preview window is captured: `<Case>-p001.png`, ... until a page turn changes nothing.
+# the preview window is captured: `<Case>-p001.png`, ... The report's own Page property says
+# which page is shown, so a slow page is waited for. The last page is the one [Pages] gives, or,
+# where the report does not print it, the one that repeated turns do not leave. `pages_total`
+# against `pages_captured` says whether any page is missing. The page-down key is posted to the
+# report's own window: Access need not be the active window, and nothing else receives the key.
+#
+# The report is opened once. Its rows, sorting and pages are all read before it closes: code
+# that empties a work table when the report closes would leave a second opening with nothing.
+#
+# -OpenForm names a form to open, hidden, before the report: the report's code or controls may
+# read it. -FormValues names a JSON file {"<control>": "<value>"} written into that form.
+# -State names a module that sets public variables of the application; it is run before the form
+# and again before the report opens.
 #
 # -Data names a JSON file {"tables": {"<table>": [{"<field>": value, ...}, ...]}}: each
 # table named is emptied and refilled with those rows before the report opens, so a case
 # written for the replacement runs on the legacy system too.
 #
-# -Code strip removes the report's code-behind on the copy before it opens; the result names
-# the event procedures that went with it. On a host whose Access cannot load the
+# -Code strip removes the report's code-behind (and the -OpenForm form's) on the copy before it
+# opens; the result names the event procedures that went with it. On a host whose Access cannot load the
 # application's VBA, opening a report with a module raises the VBA editor's error dialog,
 # which waits for a person and is never an exception here: the caller decides. -PidFile
 # receives the Access process id, so the caller can end it if a dialog holds the run anyway.
@@ -39,12 +54,14 @@ public static class AkReport {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool r);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
 }
 "@
 $log = New-Object System.Collections.Generic.List[string]
 $result = [ordered]@{ report = $Report; output_kind = ''; files = @(); record_source = ''; group_levels = @();
-                      fields = @(); rows = @(); loaded = [ordered]@{}; stripped = $false; removed = @(); error = '' }
+                      fields = @(); rows = @(); loaded = [ordered]@{}; stripped = $false; removed = @();
+                      pages_total = 0; pages_captured = 0; form = [ordered]@{}; error = '' }
 
 . (Join-Path $PSScriptRoot 'access_copy.ps1')
 # The copy: no start-up form, links re-pointed at the backends' copies, the case's rows loaded.
@@ -64,52 +81,6 @@ $accessPid = [uint32]0
 [System.IO.File]::WriteAllText($PidFile, "$accessPid")
 $app.OpenCurrentDatabase($Database, $false)
 try {
-
-function Strip-Code([string]$name, [string]$file) {
-  # Byte level: the text is in the database's code page, whose trail bytes never fall on
-  # CR or LF, so only ASCII markers are matched.
-  $ascii = [System.Text.Encoding]::ASCII
-  $app.SaveAsText(3, $name, $file)
-  $bytes = [System.IO.File]::ReadAllBytes($file)
-  $text = $ascii.GetString($bytes)
-  $procs = @([regex]::Matches($text, '(?im)^\s*(?:Private|Public)?\s*Sub\s+(Report_\w+|\w+_(?:Format|Print|Retreat))\s*\(') |
-             ForEach-Object { $_.Groups[1].Value })
-  $out = New-Object System.IO.MemoryStream
-  $start = 0; $changed = $false
-  for ($i = 0; $i -lt $bytes.Length - 1; $i++) {
-    if ($bytes[$i] -eq 13 -and $bytes[$i + 1] -eq 10) {
-      $line = if ($i -gt $start) { $bytes[$start..($i - 1)] } else { @() }
-      $start = $i + 2; $i++
-      $t = if ($line.Length) { $ascii.GetString($line) } else { '' }
-      if ($t -match '^CodeBehindForm') { $changed = $true; break }
-      if ($t -match '^\s*(HasModule|Checksum)\b' -or $t -match '="\[Event Procedure\]"') { $changed = $true; continue }
-      if ($line.Length) { $out.Write($line, 0, $line.Length) }
-      $out.WriteByte(13); $out.WriteByte(10)
-    }
-  }
-  if (-not $changed) { return @() }
-  [System.IO.File]::WriteAllBytes($file, $out.ToArray())
-  try {
-    $app.DoCmd.DeleteObject(3, $name)
-    $app.LoadFromText(3, $name, $file)
-    $log.Add("STRIP-ROUTE`ttext")
-  } catch {
-    # Some files cancel DeleteObject on a report with a module ("The DeleteObject action was
-    # canceled"). The report in design view with HasModule set off deletes the module instead.
-    $log.Add("STRIP-ROUTE`tdesign`t" + $_.Exception.Message)
-    $app.DoCmd.SetWarnings($false)
-    try {
-      $app.DoCmd.OpenReport($name, 1)
-      [void][System.__ComObject].InvokeMember('HasModule', [System.Reflection.BindingFlags]::SetProperty, $null,
-                                               $app.Reports.Item($name), @($false))
-      $app.DoCmd.Close(3, $name, 1)
-    } finally {
-      try { $app.DoCmd.Close(3, $name, 2) } catch { }
-      $app.DoCmd.SetWarnings($true)
-    }
-  }
-  return $procs
-}
 
 function Save-Window([string]$path) {
   # Saves the whole window and returns a hash of what lies between its title bar and its
@@ -134,27 +105,81 @@ function Save-Window([string]$path) {
   return $hash
 }
 
-if ($Code -eq 'strip') {
-  $removed = @(Strip-Code $Report (Join-Path $env:TEMP 'ak-report-strip.txt'))
-  $result.stripped = $removed.Count -gt 0
-  $result.removed = $removed
-  $log.Add("STRIPPED`t" + ($removed -join ','))
+# Reached through IDispatch by name: on a report whose module loaded, PowerShell's late binding
+# returns '' for RecordSource while InvokeMember returns the statement.
+function Get-Value($o, [string]$n, $a = $null) { [System.__ComObject].InvokeMember($n, [System.Reflection.BindingFlags]::GetProperty, $null, $o, $a) }
+
+function Step-Page([int]$from, [int]$tries) {
+  # One page forward; the page shown afterwards, which is $from when there is no further page.
+  # Reading Page waits while Access formats, so a slow page is not taken for the last one.
+  for ($try = 1; $try -le $tries; $try++) {
+    [AkReport]::PostMessage($window, 0x0100, [IntPtr]0x22, [IntPtr]0x01510001) | Out-Null
+    [AkReport]::PostMessage($window, 0x0101, [IntPtr]0x22, [IntPtr](-1051656191)) | Out-Null
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    do {
+      Start-Sleep -Milliseconds 50
+      $now = [int](Get-Value $rpt 'Page')
+      if ($now -ne $from) { return $now }
+    } while ($watch.ElapsedMilliseconds -lt 1500)
+  }
+  return $from
 }
 
-# acViewPreview, hidden: the RecordSource and the sorting are read from the open report.
-$app.DoCmd.OpenReport($Report, 2, [Type]::Missing, [Type]::Missing, 1)
+function Save-Settled([string]$path) {
+  # A page is captured when two looks at it are equal: a page still being drawn is not.
+  $before = Save-Window $path
+  for ($look = 1; $look -le 20; $look++) {
+    Start-Sleep -Milliseconds 200
+    $after = Save-Window $path
+    if ($after -eq $before) { return $true }
+    $before = $after
+  }
+  return $false
+}
+
+# The application's own confirmations ("You are about to delete 12 rows") wait for a person.
+$app.DoCmd.SetWarnings($false)
+
+if ($Code -eq 'strip') {
+  $removed = @(Remove-Code $app 3 $Report (Join-Path $OutDir 'ak-strip.tmp') $log)
+  if ($OpenForm) { $removed += @(Remove-Code $app 2 $OpenForm (Join-Path $OutDir 'ak-strip.tmp') $log) }
+  Remove-Item -LiteralPath (Join-Path $OutDir 'ak-strip.tmp') -ErrorAction SilentlyContinue
+  $result.stripped = $removed.Count -gt 0
+  $result.removed = $removed
+}
+
+$app.Visible = $true
+Add-State $app $State $log
+Set-State $app
+if ($OpenForm) {
+  $app.DoCmd.OpenForm($OpenForm, 0, [Type]::Missing, [Type]::Missing, [Type]::Missing, 1)
+  if ($FormValues) {
+    $given = ConvertFrom-Json (Get-Content -Raw -Encoding UTF8 -LiteralPath $FormValues)
+    $opened = $app.Forms.Item($OpenForm)
+    $either = [System.Reflection.BindingFlags]::GetProperty -bor [System.Reflection.BindingFlags]::InvokeMethod
+    foreach ($prop in $given.PSObject.Properties) {
+      try { $control = [System.__ComObject].InvokeMember('Controls', $either, $null, $opened, @([string]$prop.Name)) }
+      catch { throw "form $OpenForm has no control $($prop.Name)" }
+      [void][System.__ComObject].InvokeMember('Value', [System.Reflection.BindingFlags]::SetProperty, $null, $control, @([string]$prop.Value))
+      $result.form[[string]$prop.Name] = [string](Get-Value $control 'Value')
+    }
+  }
+  $log.Add("FORM`t$OpenForm`topened hidden`t" + ((@($result.form.Keys) | ForEach-Object { "$_=" + $result.form[$_] }) -join '; '))
+}
+
+# The Access window at a fixed size, the report in preview, as the operator sees it.
+[AkReport]::ShowWindow($h, 1) | Out-Null
+[AkReport]::MoveWindow($h, 0, 0, 1100, 1400, $true) | Out-Null
+Set-State $app
+$app.DoCmd.OpenReport($Report, 2)
 $rpt = $app.Reports.Item($Report)
-# Read through IDispatch: on a report whose module loaded, PowerShell's late binding returns
-# '' for RecordSource while InvokeMember returns the statement.
-$get = { param($o, [string]$n, $a) [System.__ComObject].InvokeMember($n, [System.Reflection.BindingFlags]::GetProperty, $null, $o, $a) }
-$result.record_source = [string](& $get $rpt 'RecordSource' $null)
+$result.record_source = [string](Get-Value $rpt 'RecordSource')
 $levels = New-Object System.Collections.Generic.List[object]
 for ($g = 0; $g -lt 10; $g++) {
-  try { $lv = & $get $rpt 'GroupLevel' @($g) } catch { break }
-  $levels.Add([ordered]@{ field = [string](& $get $lv 'ControlSource' $null); descending = [bool](& $get $lv 'SortOrder' $null) })
+  try { $lv = Get-Value $rpt 'GroupLevel' @($g) } catch { break }
+  $levels.Add([ordered]@{ field = [string](Get-Value $lv 'ControlSource'); descending = [bool](Get-Value $lv 'SortOrder') })
 }
 $result.group_levels = $levels.ToArray()
-$app.DoCmd.Close(3, $Report, 2)
 
 # The rows the report prints, in the order its RecordSource returns them; the group levels
 # above are the order it prints them in.
@@ -171,35 +196,37 @@ try {
   $log.Add("OK`tpdf`t$Report")
 } catch {
   $log.Add("NOPDF`tAccess " + $app.Version + "`t" + $_.Exception.Message)
-  # Preview, as the operator sees it: the Access window at a fixed size, the report
-  # maximized and fitted to it, one capture per page. A page turn is a key press, which
-  # reaches the preview only while Access is the active window.
-  $app.Visible = $true
-  [AkReport]::ShowWindow($h, 1) | Out-Null
-  [AkReport]::MoveWindow($h, 0, 0, 1100, 1400, $true) | Out-Null
-  $app.DoCmd.OpenReport($Report, 2)
+  $app.DoCmd.SelectObject(3, $Report)
   $app.DoCmd.Maximize()
-  try { $app.DoCmd.RunCommand(245) } catch { $log.Add("FIT`t" + $_.Exception.Message) }
-  $shell = New-Object -ComObject WScript.Shell
+  # Fitted to the window, a page down is a page turn. Not fitted, it first scrolls the page.
+  $tries = 3
+  try { $app.DoCmd.RunCommand(245) } catch { $tries = 12; $log.Add("FIT`t" + $_.Exception.Message) }
+  $window = [IntPtr][long](Get-Value $rpt 'hWnd')
   $files = New-Object System.Collections.Generic.List[string]
-  $last = ''
-  for ($page = 1; $page -le $MaxPages; $page++) {
-    $app.DoCmd.SelectObject(3, $Report)
-    if (-not $shell.AppActivate([int]$accessPid)) { $log.Add("ACTIVATE failed on page $page") }
-    Start-Sleep -Milliseconds 900
-    $name = '{0}-p{1:D3}.png' -f $Case, $page
-    $path = Join-Path $OutDir $name
-    $hash = Save-Window $path
-    if ($hash -eq $last) { Remove-Item -LiteralPath $path; break }
-    $files.Add($name); $last = $hash
-    $shell.SendKeys('{PGDN}')
-  }
-  if ($files.Count -ge $MaxPages) { $log.Add("PAGES stopped at $MaxPages") }
-  $app.DoCmd.Close(3, $Report, 2)
   $result.output_kind = 'preview-png'
-  $result.files = $files.ToArray()
-  $log.Add("OK`tpreview`t$Report`t$($files.Count) page(s)")
+  $total = [int](Get-Value $rpt 'Pages')
+  $result.pages_total = $total
+  $page = [int](Get-Value $rpt 'Page')
+  while ($true) {
+    if ($MaxPages -le 0 -or $files.Count -lt $MaxPages) {
+      $name = '{0}-p{1:D3}.png' -f $Case, $page
+      if (-not (Save-Settled (Join-Path $OutDir $name))) { $log.Add("UNSETTLED`tpage $page was still changing when it was captured") }
+      $files.Add($name)
+      # Kept page by page, so a run that stops says which pages it has.
+      $result.files = $files.ToArray()
+      $result.pages_captured = $files.Count
+    }
+    if ($total -gt 0 -and ($page -ge $total -or ($MaxPages -gt 0 -and $files.Count -ge $MaxPages))) { break }
+    $next = Step-Page $page $tries
+    if ($next -eq $page) { break }
+    if ($next -ne $page + 1) { $log.Add("SKIPPED`tfrom page $page to $next") }
+    $page = $next
+  }
+  if ($total -le 0) { $total = $page }
+  $result.pages_total = $total
+  $log.Add("OK`tpreview`t$Report`t$($files.Count) of $total page(s)")
 }
+$app.DoCmd.Close(3, $Report, 2)
 } catch {
   $result.error = $_.Exception.Message
   $log.Add("FAIL`treport`t$Report`t" + $_.Exception.Message)

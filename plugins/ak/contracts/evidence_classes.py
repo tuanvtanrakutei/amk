@@ -338,7 +338,7 @@ def trace_gaps(app_root: Path | str, supplied: list[dict[str, Any]]) -> list[str
     `sample_data` and `output_sample` are evidence classes the person supplies;
     `matrix_rows` is the traceability matrix Phase 3 seeds. A report that names only the
     missing part lets the operator do the one thing that closes the gap, rather than all
-    three routes the capability could ever come from.
+    routes the capability could ever come from.
     """
     classes = {str(item.get("evidence_class") or "") for item in supplied}
     gaps: list[str] = []

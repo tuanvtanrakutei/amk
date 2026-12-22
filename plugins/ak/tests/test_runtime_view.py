@@ -10,6 +10,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 PACKAGE = Path(__file__).resolve().parents[1]
 for _path in (PACKAGE / "contracts", PACKAGE / "scripts"):
     if str(_path) not in sys.path:
@@ -149,3 +151,100 @@ def test_a_capture_short_of_its_forms_extent_is_cut() -> None:
     assert whole["cut"] is False and whole["opening_removed"] == ["Form_Load", "Form_Open"]
     # A form that failed to open has no width and is not called cut: it is a failure.
     assert capture.settle({"name": "Failed", "error": "The OpenForm action was canceled."})["cut"] is False
+
+
+def test_a_form_never_takes_the_controls_of_a_report_with_its_name() -> None:
+    rows = [{"kind": "form", "object": "Orders", "database_id": "APP", "controls": [{"name": "txtPerson"}]},
+            {"kind": "report", "object": "Orders", "database_id": "APP", "controls": [{"name": "lblTotal"}]},
+            {"kind": "form", "object": "Orders", "database_id": "OLD", "controls": [{"name": "txtOld"}]}]
+    forms = [{"name": "Orders", "text": "Begin Form\nEnd\n", "database_id": "APP"}]
+    for order in (rows, rows[::-1]):
+        request, = capture.requests_for(forms, capture.form_controls(order))
+        assert request["controls"] == ["txtPerson"] and request["index"] == 1
+
+
+def test_a_form_that_goes_on_below_its_window_is_cut() -> None:
+    whole = {"visible": 9000, "extent": 9000, "covered": 9000}
+    tall = capture.settle({"name": "Tall", "width": whole, "height": {"visible": 9000, "extent": 12000, "covered": 9000}})
+    assert tall["cut"] is True
+    assert capture.settle({"name": "Fits", "width": whole, "height": whole})["cut"] is False
+
+
+def test_controls_the_open_form_does_not_have_are_named() -> None:
+    form = capture.settle({"name": "F", "controls": [{"name": "a", "ControlType": "109"}, {"name": "b", "ControlType": "#ERR"}]})
+    assert form["unread"] == ["b"]
+
+
+def _runs(*answers: tuple):
+    """`run_forms` answering in turn; what each call was asked is kept in `.calls`."""
+    calls: list[tuple[list[str], str]] = []
+
+    def run(_host, _supplied, requests, _out, code, _timeout, _variables=None):
+        calls.append(([r["name"] for r in requests], code))
+        return answers[len(calls) - 1]
+    run.calls = calls
+    return run
+
+
+def _form(name: str, **extra) -> dict:
+    return {"name": name, "has_module": True, "code_removed": False, "error": "", **extra}
+
+
+REQUESTS = [{"name": "A"}, {"name": "B"}, {"name": "C"}]
+
+
+def test_a_dialog_fails_its_own_form_and_the_rest_go_on() -> None:
+    held = "held by a dialog: Microsoft Office Access: pick a file"
+    run = _runs(({"vba": "loads", "forms": [_form("A"), _form("B", error="RPC failed")]}, held),
+                ({"vba": "untested", "forms": [_form("C")]}, ""))
+    result = capture.capture_database({}, [], REQUESTS, Path("."), "auto", 60, run)
+    assert [(f["name"], f["error"]) for f in result["forms"]] == [("A", ""), ("B", held), ("C", "")]
+    # The second run keeps what the first found out about the code.
+    assert run.calls == [(["A", "B", "C"], "auto"), (["C"], "keep")]
+    assert result["vba"] == "loads" and result["error"] == ""
+
+
+def test_a_dialog_while_the_code_is_tried_says_whether_it_loads() -> None:
+    fails = "held by a dialog: Microsoft Visual Basic: Compile error: User-defined type not defined"
+    run = _runs(({"probing": "A", "forms": []}, fails), ({"stripped": True, "forms": [_form("A", code_removed=True)]}, ""))
+    result = capture.capture_database({}, [], REQUESTS[:1], Path("."), "auto", 60, run)
+    assert run.calls[1][1] == "strip" and result["vba"] == "fails" and result["stripped"] is True
+
+    run = _runs(({"probing": "A", "forms": []}, "held by a dialog: Microsoft Office Access: Welcome"),
+                ({"forms": [_form("A", error="RPC failed")]}, "held by a dialog: Microsoft Office Access: Welcome"))
+    result = capture.capture_database({}, [], REQUESTS[:1], Path("."), "auto", 60, run)
+    assert run.calls[1][1] == "keep" and result["vba"] == "loads"
+    assert result["forms"][0]["error"].startswith("held by")
+
+
+def test_a_run_out_of_time_stops_and_says_so() -> None:
+    run = _runs(({"vba": "loads", "forms": [_form("A"), _form("B", error="RPC failed")]}, "not finished in 60s"))
+    result = capture.capture_database({}, [], REQUESTS, Path("."), "keep", 60, run)
+    assert len(run.calls) == 1 and result["error"] == "not finished in 60s"
+    assert result["forms"][1]["error"] == "not finished in 60s"
+
+
+def test_code_kept_on_request_that_ran_is_known_to_load() -> None:
+    result = capture.capture_database({}, [], REQUESTS[:1], Path("."), "keep", 60,
+                                      _runs(({"vba": "untested", "forms": [_form("A")]}, "")))
+    assert result["vba"] == "loads" and capture.code_state(result["stripped"], {"APP": {"status": result["vba"]}}) is False
+
+
+def test_a_variable_is_a_number_or_text_and_never_code(tmp_path: Path) -> None:
+    given = capture.read_variables(["W_FLG=1", "W_USER=      ", "W_CODE=000012", 'W_TEXT="7"', 'W_Q=a"b', "\u5909\u6570=-1.5"])
+    assert given == {"W_FLG": "1", "W_USER": '"      "', "W_CODE": '"000012"', "W_TEXT": '"7"', "W_Q": '"a""b"',
+                     "\u5909\u6570": "-1.5"}
+    text = Path(capture.write_state(tmp_path, given)).read_bytes().decode("utf-8")
+    # A name the application does not declare must be an error, not a new variable.
+    assert "Option Explicit\r\n" in text and '  W_USER = "      "\r\n' in text
+    assert capture.write_state(tmp_path, {}) == ""
+    for bad in ("W_FLG", "=1", "1A=1", "a b=1", "x: y=1", "W=1\nKill"):
+        with pytest.raises(ValueError):
+            capture.read_variables([bad])
+
+
+def test_a_variable_that_cannot_be_set_stops_the_run_and_blames_no_form() -> None:
+    held = "held by a dialog: Microsoft Visual Basic: Compile error: Variable not defined"
+    run = _runs(({"setting": True, "probing": "A", "forms": [_form("A", error="RPC failed")]}, held))
+    result = capture.capture_database({}, [], REQUESTS, Path("."), "auto", 60, run, {"W_X": "1"})
+    assert len(run.calls) == 1 and result["forms"] == [] and "setting the variables" in result["error"]

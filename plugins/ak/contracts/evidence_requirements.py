@@ -78,8 +78,7 @@ SUPPLY: dict[str, tuple[str, list[tuple[str, str]]]] = {
         # and for a long time supplying them was the whole printed remedy while
         # nothing in the package could turn them into this capability (A63).
         [(FILES, "supply sample inputs the application reads in input/samples/ and outputs it produces in input/report-samples/"),
-         (ANALYSIS, "seed output/{APP_ID}_TraceabilityMatrix.csv from Phase 3's action-to-effect section: one row per step, each naming its data_target and its output. Leave workflow_id and step empty - Phase 4 assigns those, and requiring them here would make the gate circular"),
-         (RUNTIME, "run the application against a snapshot and record what each action changes")],
+         (ANALYSIS, "seed output/{APP_ID}_TraceabilityMatrix.csv from Phase 3's action-to-effect section: one row per step, each naming its data_target and its output. Leave workflow_id and step empty - Phase 4 assigns those, and requiring them here would make the gate circular")],
     ),
     # Required by the composable profile rules rather than by a phase baseline. A
     # classification that declares a backend or frontend shape is also declaring what
@@ -166,9 +165,12 @@ def _narrow_trace_routes(routes: list[tuple[str, str]], gaps: list[str]) -> list
     """Keep, of the routes that can produce the trace, the ones that close what is missing.
 
     Samples already supplied do not need to be supplied again, and a matrix already
-    seeded does not need seeding; the runtime route stays, as the one that does not
-    depend on either. Without this a person holding every sample was told to supply
-    samples, which is A63's defect again with a different cause.
+    seeded does not need seeding. Without this a person holding every sample was told to
+    supply samples, which is A63's defect again with a different cause.
+
+    There is no runtime route: `$ak report-output` supplies output samples, but no command
+    records what each action changes, and a printed route nothing implements sent people to
+    authorize a run that could not open the gate.
     """
     kept: list[tuple[str, str]] = []
     for route, how in routes:
