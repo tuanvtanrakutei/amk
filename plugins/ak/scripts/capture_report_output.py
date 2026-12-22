@@ -43,6 +43,8 @@ own words are the error, and the case is not tried again.
 `--open-form <FORM>` opens a form, hidden, before the report, for a report whose code or
 controls read `[Forms]![<FORM>]`; `--form-value CONTROL=VALUE` fills one of its controls, and
 the record keeps what was filled. Without a value the control is as the form opens it.
+`--set-variable NAME=VALUE` gives a public variable of the application a value first, for a
+report whose code reads one (a page-break switch, the person signed in).
 
 The preview capture shows the Access window on the desktop. The page turns go to that
 window alone, so the machine can be used meanwhile; do not close or minimise Access.
@@ -54,7 +56,8 @@ Needs `access_snapshot_extract`. Windows only.
 
     python scripts/capture_report_output.py --app-root <APP_ROOT> --report <NAME> \\
         --authorize access_snapshot_extract [--cases cases.json] [--code auto|keep|strip] \\
-        [--open-form FORM [--form-value CONTROL=VALUE]] [--max-pages N]
+        [--open-form FORM [--form-value CONTROL=VALUE]] [--max-pages N] \\
+        [--set-variable NAME=VALUE]
 """
 from __future__ import annotations
 
@@ -78,7 +81,7 @@ import access_runtime  # noqa: E402
 import access_watch  # noqa: E402
 import collect_mockup_data as mockup  # noqa: E402
 import derive_graph_facts as deriver  # noqa: E402
-from capture_runtime_view import supplied_files  # noqa: E402
+from capture_runtime_view import VARIABLE_HELP, read_variables, supplied_files, write_state  # noqa: E402
 
 AUTHORIZATION = "access_snapshot_extract"
 OUTPUT = Path(".ak") / "extracted" / "report-output.json"
@@ -265,7 +268,7 @@ def missing_pages(run: dict[str, Any], max_pages: int) -> int:
 def run_case(host: dict[str, Any], files: list[Path], front: Path, report: str, case: dict[str, Any],
              out_dir: Path, mode: str, timeout: int, pins: dict[str, Path] | None = None,
              form: str | None = None, form_values: dict[str, str] | None = None,
-             max_pages: int = 0) -> dict[str, Any] | str:
+             max_pages: int = 0, variables: dict[str, str] | None = None) -> dict[str, Any] | str:
     """One case on its own copies; the PowerShell side's result, or why there is none."""
     for old in [*out_dir.glob(f"{case['id']}.pdf"), *out_dir.glob(f"{case['id']}-p*.png")]:
         old.unlink()
@@ -294,7 +297,7 @@ def run_case(host: dict[str, Any], files: list[Path], front: Path, report: str, 
              "-OutDir", str(out_dir), "-Case", case["id"], "-Out", str(out_file),
              "-PidFile", str(pid_file), "-Code", mode, "-Pins", pins_file,
              "-OpenForm", form or "", "-FormValues", str(values_file) if form_values else "",
-             "-MaxPages", str(max_pages)], pid_file, timeout)
+             "-MaxPages", str(max_pages), "-State", write_state(root, variables)], pid_file, timeout)
         payload = None
         if out_file.is_file():
             try:
@@ -310,7 +313,8 @@ def run_case(host: dict[str, Any], files: list[Path], front: Path, report: str, 
 
 def capture(app_root: Path, report: str, cases: list[dict[str, Any]], database: str | None,
             code: str, timeout: int, backends: list[str] | None = None, form: str | None = None,
-            form_values: dict[str, str] | None = None, max_pages: int = 0) -> int:
+            form_values: dict[str, str] | None = None, max_pages: int = 0,
+            variables: dict[str, str] | None = None) -> int:
     host = access_runtime.inspect_access_runtime().get("selected_host") or {}
     if host.get("status") != "READY":
         print(f"No Access host is ready: {host.get('reason') or host.get('status')}", file=sys.stderr)
@@ -342,7 +346,8 @@ def capture(app_root: Path, report: str, cases: list[dict[str, Any]], database: 
     runs: list[dict[str, Any]] = []
     record_source, group_levels = "", []
     for case in cases:
-        payload = run_case(host, files, front, report, case, out_dir, mode, timeout, pins, form, form_values, max_pages)
+        payload = run_case(host, files, front, report, case, out_dir, mode, timeout, pins, form, form_values, max_pages,
+                           variables)
         # One retry, recorded: back-to-back runs occasionally fail to open the fresh copy
         # (DAO "Not a valid password"), and the same case then runs clean. An ambiguous link
         # is no such error, and neither is a dialog: a second run stops at the same place.
@@ -350,7 +355,8 @@ def capture(app_root: Path, report: str, cases: list[dict[str, Any]], database: 
                                         and not str(payload["error"]).startswith(AMBIGUOUS)):
             first = payload if isinstance(payload, str) else str(payload.get("error"))
             log_lines.append(f"RETRY\t{case['id']}\t{first.splitlines()[0] if first else ''}")
-            payload = run_case(host, files, front, report, case, out_dir, mode, timeout, pins, form, form_values, max_pages)
+            payload = run_case(host, files, front, report, case, out_dir, mode, timeout, pins, form, form_values, max_pages,
+                           variables)
         if isinstance(payload, str):
             log_lines += [f"CASE\t{case['id']}", f"FAIL\t{payload}"]
             runs.append({"case": case["id"], "kind": case["kind"], "error": payload})
@@ -379,6 +385,7 @@ def capture(app_root: Path, report: str, cases: list[dict[str, Any]], database: 
             "pages_total": int(payload.get("pages_total") or 0),
             "pages_captured": int(payload.get("pages_captured") or 0),
             "form": {"name": form, "values": payload.get("form") or {}} if form else None,
+            "variables": variables or {},
             "code_removed": bool(payload.get("stripped")),
             "procedures_removed": _listed(payload.get("removed")),
             "error": str(payload.get("error") or ""),
@@ -442,6 +449,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--open-form", help="A form to open, hidden, before the report: its code or controls read it.")
     parser.add_argument("--form-value", action="append", default=[], metavar="CONTROL=VALUE",
                         help="Fill one control of the --open-form form. Repeatable.")
+    parser.add_argument("--set-variable", action="append", default=[], metavar="NAME=VALUE", help=VARIABLE_HELP)
     parser.add_argument("--max-pages", type=int, default=0, help="Capture only the first N pages (default: all of them).")
     parser.add_argument("--timeout", type=int, default=600,
                         help="Seconds per case before its Access process is closed; a dialog ends it sooner.")
@@ -452,11 +460,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         cases = read_cases(Path(args.cases) if args.cases else None)
         form_values = read_form_values(args.form_value, args.open_form)
-    except CaseError as exc:
+        variables = read_variables(args.set_variable)
+    except (CaseError, ValueError) as exc:
         print(f"Not run: {exc}", file=sys.stderr)
         return 2
     return capture(Path(args.app_root).resolve(), args.report, cases, args.database, args.code, args.timeout,
-                   args.backend, args.open_form, form_values, args.max_pages)
+                   args.backend, args.open_form, form_values, args.max_pages, variables)
 
 
 if __name__ == "__main__":

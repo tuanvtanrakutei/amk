@@ -10,6 +10,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 PACKAGE = Path(__file__).resolve().parents[1]
 for _path in (PACKAGE / "contracts", PACKAGE / "scripts"):
     if str(_path) not in sys.path:
@@ -177,7 +179,7 @@ def _runs(*answers: tuple):
     """`run_forms` answering in turn; what each call was asked is kept in `.calls`."""
     calls: list[tuple[list[str], str]] = []
 
-    def run(_host, _supplied, requests, _out, code, _timeout):
+    def run(_host, _supplied, requests, _out, code, _timeout, _variables=None):
         calls.append(([r["name"] for r in requests], code))
         return answers[len(calls) - 1]
     run.calls = calls
@@ -226,3 +228,23 @@ def test_code_kept_on_request_that_ran_is_known_to_load() -> None:
     result = capture.capture_database({}, [], REQUESTS[:1], Path("."), "keep", 60,
                                       _runs(({"vba": "untested", "forms": [_form("A")]}, "")))
     assert result["vba"] == "loads" and capture.code_state(result["stripped"], {"APP": {"status": result["vba"]}}) is False
+
+
+def test_a_variable_is_a_number_or_text_and_never_code(tmp_path: Path) -> None:
+    given = capture.read_variables(["W_FLG=1", "W_USER=      ", "W_CODE=000012", 'W_TEXT="7"', 'W_Q=a"b', "\u5909\u6570=-1.5"])
+    assert given == {"W_FLG": "1", "W_USER": '"      "', "W_CODE": '"000012"', "W_TEXT": '"7"', "W_Q": '"a""b"',
+                     "\u5909\u6570": "-1.5"}
+    text = Path(capture.write_state(tmp_path, given)).read_bytes().decode("utf-8")
+    # A name the application does not declare must be an error, not a new variable.
+    assert "Option Explicit\r\n" in text and '  W_USER = "      "\r\n' in text
+    assert capture.write_state(tmp_path, {}) == ""
+    for bad in ("W_FLG", "=1", "1A=1", "a b=1", "x: y=1", "W=1\nKill"):
+        with pytest.raises(ValueError):
+            capture.read_variables([bad])
+
+
+def test_a_variable_that_cannot_be_set_stops_the_run_and_blames_no_form() -> None:
+    held = "held by a dialog: Microsoft Visual Basic: Compile error: Variable not defined"
+    run = _runs(({"setting": True, "probing": "A", "forms": [_form("A", error="RPC failed")]}, held))
+    result = capture.capture_database({}, [], REQUESTS, Path("."), "auto", 60, run, {"W_X": "1"})
+    assert len(run.calls) == 1 and result["forms"] == [] and "setting the variables" in result["error"]

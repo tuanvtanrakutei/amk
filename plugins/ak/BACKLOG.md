@@ -41,7 +41,8 @@ Changed: the report is opened once, its rows are read before it closes, and each
 report's own page number (`pages_total`, `pages_captured`; fewer is a failure). The page-down key is posted to the
 report's window, so Access need not be the active window. `scripts/access_watch.py` ends a run that a dialog holds and
 keeps the dialog's words. New options: `--open-form`, `--form-value`, `--max-pages`, `--strip-form`, `--exclude-form`,
-`--timeout`.
+`--timeout`, and `--set-variable`: entry forms that read the signed-in user on opening stop with a run-time error
+when the start-up form, which sets it, was removed.
 
 **Not yet done:**
 

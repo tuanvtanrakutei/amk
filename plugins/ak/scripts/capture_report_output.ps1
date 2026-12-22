@@ -11,6 +11,7 @@ param(
   [ValidateSet('keep', 'strip')][string]$Code = 'strip',
   [string]$OpenForm = "",
   [string]$FormValues = "",
+  [string]$State = "",
   [int]$MaxPages = 0
 )
 # Prints one report of a DISPOSABLE copy, as its preview button would, and reads the rows its
@@ -30,6 +31,8 @@ param(
 #
 # -OpenForm names a form to open, hidden, before the report: the report's code or controls may
 # read it. -FormValues names a JSON file {"<control>": "<value>"} written into that form.
+# -State names a module that sets public variables of the application; it is run before the form
+# and again before the report opens.
 #
 # -Data names a JSON file {"tables": {"<table>": [{"<field>": value, ...}, ...]}}: each
 # table named is emptied and refilled with those rows before the report opens, so a case
@@ -146,6 +149,8 @@ if ($Code -eq 'strip') {
 }
 
 $app.Visible = $true
+Add-State $app $State $log
+Set-State $app
 if ($OpenForm) {
   $app.DoCmd.OpenForm($OpenForm, 0, [Type]::Missing, [Type]::Missing, [Type]::Missing, 1)
   if ($FormValues) {
@@ -165,6 +170,7 @@ if ($OpenForm) {
 # The Access window at a fixed size, the report in preview, as the operator sees it.
 [AkReport]::ShowWindow($h, 1) | Out-Null
 [AkReport]::MoveWindow($h, 0, 0, 1100, 1400, $true) | Out-Null
+Set-State $app
 $app.DoCmd.OpenReport($Report, 2)
 $rpt = $app.Reports.Item($Report)
 $result.record_source = [string](Get-Value $rpt 'RecordSource')

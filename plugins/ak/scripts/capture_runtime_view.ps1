@@ -5,6 +5,7 @@ param(
   [Parameter(Mandatory = $true)][string]$OutDir,
   [Parameter(Mandatory = $true)][string]$Out,
   [Parameter(Mandatory = $true)][string]$PidFile,
+  [string]$State = "",
   [ValidateSet('auto', 'keep', 'strip')][string]$Code = 'auto'
 )
 # Opens every form of a DISPOSABLE copy in the view it opens in, as an operator would see
@@ -23,6 +24,9 @@ param(
 # Code can raise a dialog, which waits for a person. -PidFile receives the Access process id, so
 # the caller can close Access then: the form it was opening is the last one in the result, and
 # `probing` names the form when that happened while the code was only being tried.
+#
+# -State names a module that sets public variables of the application (what a sign-in form would
+# have set): it is run before each form opens. `setting` says a run stopped in it.
 #
 # The Access window is maximised. A form whose controls reach past what its window shows is
 # widened (maximised, or a pop-up resized), and if it is still wider than the screen it is
@@ -99,8 +103,17 @@ $h = [IntPtr]$app.hWndAccessApp()
 $accessPid = [uint32]0
 [AkRun]::GetWindowThreadProcessId($h, [ref]$accessPid) | Out-Null
 [System.IO.File]::WriteAllText($PidFile, "$accessPid")
-function Test-Access { return $null -ne (Get-Process -Id $accessPid -ErrorAction SilentlyContinue) }
+# Asked, not looked up: a process that is being closed is listed for a moment longer, and the
+# next form would be blamed for the dialog that closed it.
+function Test-Access { try { [void]$app.hWndAccessApp(); return $true } catch { return $false } }
 $probing = ''
+$setting = $false
+. (Join-Path $PSScriptRoot 'access_copy.ps1')
+function Set-Variables {
+  $script:setting = $true
+  Set-State $app
+  $script:setting = $false
+}
 $app.OpenCurrentDatabase($Database, $false)
 # Maximised, so a form has the whole screen to show its columns in.
 [AkRun]::ShowWindow($h, 3) | Out-Null
@@ -189,6 +202,8 @@ function Strip-Design([string]$name) {
   }
 }
 
+Add-State $app $State $log
+
 # Every form's code, read from the copy before anything opens.
 $k = 0
 foreach ($f in $forms) {
@@ -218,6 +233,7 @@ if ($Code -eq 'auto') {
   if ($probe) {
     try {
       $probing = [string]$probe.name
+      Set-Variables
       $app.DoCmd.OpenForm([string]$probe.name, [int]$probe.view)
       $app.DoCmd.Close(2, [string]$probe.name, 2)
       $vba = 'loads'
@@ -367,6 +383,7 @@ foreach ($f in $forms) {
                        code_removed = $strippedNames.ContainsKey($name); strip_route = [string]$strippedNames[$name];
                        strip_error = [string]$f.strip_error; notes = @(); width = $null; height = $null; parts = @(); cut = $false }
   try {
+    if (-not $strip) { Set-Variables }
     $app.DoCmd.OpenForm($name, $view)
     Start-Sleep -Milliseconds 1200
     $p = "[Forms]![$name]"
@@ -533,5 +550,5 @@ foreach ($f in $forms) {
   Remove-Item -Recurse -Force -LiteralPath $scratch -ErrorAction SilentlyContinue
 }
 $utf8 = New-Object System.Text.UTF8Encoding $false
-$payload = @{ log = $log.ToArray(); probing = $probing; stripped = $strip; vba = $vba; vba_reason = $vbaReason; forms = $results.ToArray() }
+$payload = @{ log = $log.ToArray(); probing = $probing; setting = $setting; stripped = $strip; vba = $vba; vba_reason = $vbaReason; forms = $results.ToArray() }
 [System.IO.File]::WriteAllText($Out, (ConvertTo-Json -InputObject $payload -Depth 8), $utf8)

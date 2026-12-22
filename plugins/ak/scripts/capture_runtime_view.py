@@ -40,14 +40,18 @@ What it does, in order, all on copies in a temporary folder:
   an import, asks for a file or reaches a drive. `--strip-form <NAME>` still captures such a
   form, without its code. The others keep theirs;
 - a form held by a dialog fails alone: its Access process is closed after a few seconds, the
-  dialog's own words are its error, and the remaining forms run on a fresh copy.
+  dialog's own words are its error, and the remaining forms run on a fresh copy;
+- `--set-variable NAME=VALUE` (repeatable) gives a public variable of the application a value
+  before each form opens, for a form that reads what a sign-in form would have set. The record
+  keeps the values: say in the phase document that they were set, not observed.
 
 Writes `input/screenshots/runtime/` (one PNG per form, by index, and `capture-log.txt`
 mapping each to its form) and `.ak/extracted/runtime-view.json` (properties only, no
 row of data). Needs `access_snapshot_extract`. Windows only.
 
     python scripts/capture_runtime_view.py --app-root <APP_ROOT> \\
-        --authorize access_snapshot_extract [--code auto|keep|strip] [--exclude-form NAME] [--strip-form NAME]
+        --authorize access_snapshot_extract [--code auto|keep|strip] [--exclude-form NAME] [--strip-form NAME] \\
+        [--set-variable NAME=VALUE]
 """
 from __future__ import annotations
 
@@ -157,8 +161,45 @@ def _listed(value: Any) -> list[Any]:
     return value if isinstance(value, list) else [value]
 
 
+VARIABLE_HELP = ("Give a public variable of the application a value before anything opens, as its sign-in "
+                 "would. A number, or text (in double quotes to force text). Repeatable.")
+VARIABLE = re.compile(r"[^\W\d]\w*")
+NUMBER = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?")
+
+
+def read_variables(specs: list[str]) -> dict[str, str]:
+    """`--set-variable NAME=VALUE` as {name: the value as a VBA literal}.
+
+    A plain number is a number; anything else is text, and so is a value in double quotes."""
+    found: dict[str, str] = {}
+    for spec in specs:
+        name, sep, value = spec.partition("=")
+        name = name.strip()
+        if not sep or not VARIABLE.fullmatch(name) or any(c in value for c in "\r\n"):
+            raise ValueError(f"--set-variable {spec!r}: expected NAME=VALUE, NAME a public variable of the application")
+        if len(value) >= 2 and value[0] == value[-1] == '"':
+            value = value[1:-1]
+        elif NUMBER.fullmatch(value):
+            found[name] = value
+            continue
+        found[name] = '"' + value.replace('"', '""') + '"'
+    return found
+
+
+def write_state(root: Path, variables: dict[str, str] | None) -> str:
+    """The module `-State` loads, or '' without variables. Option Explicit makes a name the
+    application does not declare an error instead of a new variable nobody reads."""
+    if not variables:
+        return ""
+    lines = ["Option Compare Database", "Option Explicit", "", "Public Sub AkSetState()",
+             *[f"  {name} = {value}" for name, value in variables.items()], "End Sub", ""]
+    target = root / "state.txt"
+    target.write_bytes("\r\n".join(lines).encode("utf-8"))
+    return str(target)
+
+
 def run_forms(host: dict[str, Any], supplied: list[Path], requests: list[dict[str, Any]], out_dir: Path,
-              code: str, timeout: float) -> tuple[dict[str, Any] | None, str]:
+              code: str, timeout: float, variables: dict[str, str] | None = None) -> tuple[dict[str, Any] | None, str]:
     """One Access run over these forms on fresh copies: (its result, why it was ended or failed)."""
     with tempfile.TemporaryDirectory(prefix="ak-runtime-", ignore_cleanup_errors=True) as scratch:
         root = Path(scratch)
@@ -178,14 +219,15 @@ def run_forms(host: dict[str, Any], supplied: list[Path], requests: list[dict[st
              str(PACKAGE / "scripts" / "capture_runtime_view.ps1"),
              "-Database", str(copies[0]), "-Backends", ";".join(str(c) for c in copies[1:]),
              "-Requests", str(request_file), "-OutDir", str(out_dir), "-Out", str(out_file), "-Code", code,
-             "-PidFile", str(pid_file)], pid_file, timeout)
+             "-PidFile", str(pid_file), "-State", write_state(root, variables)], pid_file, timeout)
         if not out_file.is_file():
             return None, ended or printed or "no result written"
         return json.loads(out_file.read_text(encoding="utf-8-sig")), ended
 
 
 def capture_database(host: dict[str, Any], supplied: list[Path], mine: list[dict[str, Any]], out_dir: Path,
-                     code: str, timeout: float, run: Any = None) -> dict[str, Any]:
+                     code: str, timeout: float, run: Any = None,
+                     variables: dict[str, str] | None = None) -> dict[str, Any]:
     """Every form of one database, over as many runs as its dialogs make necessary.
 
     A dialog ends the run that met it. The form it held fails with the dialog's words, and the
@@ -197,7 +239,7 @@ def capture_database(host: dict[str, Any], supplied: list[Path], mine: list[dict
     left, forms, log = list(mine), [], []
     vba, reason, stripped, error = "untested", "", False, ""
     while left:
-        payload, ended = run(host, supplied, left, out_dir, code, max(1.0, ends - time.monotonic()))
+        payload, ended = run(host, supplied, left, out_dir, code, max(1.0, ends - time.monotonic()), variables)
         if payload is None:
             error = ended
             break
@@ -206,6 +248,10 @@ def capture_database(host: dict[str, Any], supplied: list[Path], mine: list[dict
             vba, reason = str(payload["vba"]), str(payload.get("vba_reason") or "")
         stripped = stripped or bool(payload.get("stripped"))
         held = ended.startswith("held by")
+        if payload.get("setting") and ended:
+            # No form is at fault, and every later one would stop at the same place.
+            error = f"setting the variables: {ended}"
+            break
         if payload.get("probing"):
             if not held or code != "auto":
                 error = ended or f"stopped while trying the code of {payload['probing']}"
@@ -237,7 +283,7 @@ def capture_database(host: dict[str, Any], supplied: list[Path], mine: list[dict
 
 
 def capture(app_root: Path, code: str, timeout: int, exclude: list[str] | None = None,
-            strip: list[str] | None = None) -> int:
+            strip: list[str] | None = None, variables: dict[str, str] | None = None) -> int:
     bundle = deriver.newest_bundle(app_root)
     if bundle is None:
         print("No acquisition bundle; run `$ak acquire` first.", file=sys.stderr)
@@ -283,7 +329,7 @@ def capture(app_root: Path, code: str, timeout: int, exclude: list[str] | None =
         supplied = supplied_files(front, files)
         for path in supplied:
             sources[path.name] = _sha256(path)
-        result = capture_database(host, supplied, mine, out_dir, code, timeout)
+        result = capture_database(host, supplied, mine, out_dir, code, timeout, variables=variables)
         log_lines += [f"SOURCE\t{front.name}\tsha256 {sources[front.name]}", *result["log"]]
         stripped_any = stripped_any or result["stripped"]
         vba[database or front.name] = {"status": result["vba"], "reason": result["vba_reason"]}
@@ -307,6 +353,7 @@ def capture(app_root: Path, code: str, timeout: int, exclude: list[str] | None =
         "source_sha256": sources,
         "code_requested": code,
         "excluded": excluded,
+        "variables": variables or {},
         "code_removed": code_state(stripped_any, vba),
         "vba": vba,
         "forms": captured,
@@ -337,6 +384,8 @@ def capture(app_root: Path, code: str, timeout: int, exclude: list[str] | None =
     unread = [f"{f['name']} ({len(f['unread'])} of {len(f['controls'])})" for f in captured if f.get("unread")]
     if unread:
         print(f"  controls the bundle names that the open form does not have: {', '.join(unread)}")
+    if variables:
+        print("  set before each form, not observed: " + ", ".join(f"{k} = {v}" for k, v in variables.items()))
     if excluded:
         print(f"  left out by --exclude-form: {', '.join(excluded)}")
     for line in stopped:
@@ -376,13 +425,19 @@ def main(argv: list[str] | None = None) -> int:
                         help="Leave this form unopened. Repeatable.")
     parser.add_argument("--strip-form", action="append", default=[], metavar="NAME",
                         help="Remove only this form's code, whatever --code says. Repeatable.")
+    parser.add_argument("--set-variable", action="append", default=[], metavar="NAME=VALUE", help=VARIABLE_HELP)
     parser.add_argument("--timeout", type=int, default=1800,
                         help="Seconds for a database's forms; a form held by a dialog ends sooner, alone.")
     args = parser.parse_args(argv)
     if AUTHORIZATION not in args.authorize:
         print(f"Refused: capturing runs the application; pass --authorize {AUTHORIZATION}.", file=sys.stderr)
         return 2
-    return capture(Path(args.app_root).resolve(), args.code, args.timeout, args.exclude_form, args.strip_form)
+    try:
+        variables = read_variables(args.set_variable)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    return capture(Path(args.app_root).resolve(), args.code, args.timeout, args.exclude_form, args.strip_form, variables)
 
 
 if __name__ == "__main__":

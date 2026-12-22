@@ -3,7 +3,8 @@
 # an original.
 #
 # Remove-Code takes one form's or report's code-behind off the copy and names the event
-# procedures that went with it.
+# procedures that went with it. Add-State puts the caller's module that sets public variables on
+# the copy, and Set-State runs it.
 #
 # Initialize-Copy prepares the copy through DAO before Access opens it: no start-up form,
 # every link whose target has the name of a supplied backend re-pointed at that backend's
@@ -184,4 +185,21 @@ function Remove-Code($App, [int]$Type, [string]$Name, [string]$File, $Log) {
   }
   $Log.Add("STRIPPED`t$Name`t" + ($procs -join ','))
   return $procs
+}
+
+$script:AkStateFile = ''
+function Add-State($App, [string]$File, $Log) {
+  # The module is written in the system's code page, as SaveAsText writes one: a variable can
+  # carry a name that is not ASCII.
+  if (-not $File) { return }
+  $text = [System.IO.File]::ReadAllText($File, (New-Object System.Text.UTF8Encoding $false))
+  [System.IO.File]::WriteAllText($File, $text, [System.Text.Encoding]::Default)
+  $App.LoadFromText(5, 'AkState', $File)
+  $script:AkStateFile = $File
+  $Log.Add("STATE`t" + ((@($text -split "`r`n") | Where-Object { $_ -match '^  \S' } | ForEach-Object { $_.Trim() }) -join '; '))
+}
+
+function Set-State($App) {
+  # Before each opening: the application's own code, or an error, can have changed or cleared it.
+  if ($script:AkStateFile) { [void]$App.Run('AkSetState') }
 }

@@ -347,6 +347,8 @@ def parse_args() -> argparse.Namespace:
                               help="Leave this form unopened. Repeatable.")
     runtime_view.add_argument("--strip-form", action="append", default=[], metavar="NAME",
                               help="Remove only this form's code, whatever --code says. Repeatable.")
+    runtime_view.add_argument("--set-variable", action="append", default=[], metavar="NAME=VALUE",
+                              help="Give a public variable of the application a value before each form opens. Repeatable.")
     runtime_view.add_argument("--timeout", type=int, help="Seconds for a database's forms (default 1800).")
 
     report_output = commands.add_parser(
@@ -364,6 +366,8 @@ def parse_args() -> argparse.Namespace:
     report_output.add_argument("--open-form", help="A form to open, hidden, before the report: its code or controls read it.")
     report_output.add_argument("--form-value", action="append", default=[], metavar="CONTROL=VALUE",
                                help="Fill one control of the --open-form form. Repeatable.")
+    report_output.add_argument("--set-variable", action="append", default=[], metavar="NAME=VALUE",
+                               help="Give a public variable of the application a value before the report opens. Repeatable.")
     report_output.add_argument("--max-pages", type=int, help="Capture only the first N pages (default: all).")
     report_output.add_argument("--timeout", type=int, help="Seconds per case (default 600); a dialog ends it sooner.")
 
@@ -1004,6 +1008,8 @@ def main() -> int:
             runtime_args += ["--exclude-form", name]
         for name in args.strip_form:
             runtime_args += ["--strip-form", name]
+        for value in args.set_variable:
+            runtime_args += ["--set-variable", value]
         if args.timeout:
             runtime_args += ["--timeout", str(args.timeout)]
         return run("capture_runtime_view.py", *runtime_args)
@@ -1016,6 +1022,8 @@ def main() -> int:
                 report_args += [flag, str(value)]
         for value in args.form_value:
             report_args += ["--form-value", value]
+        for value in args.set_variable:
+            report_args += ["--set-variable", value]
         for backend in args.backend:
             report_args += ["--backend", backend]
         for granted in args.authorize:
