@@ -16,6 +16,41 @@ This file holds the entries with work still to do. The stage each one belongs to
 ## Open
 
 
+### A150 - the runtime captures reported success on incomplete results, and a dialog held them for the whole timeout
+
+**Found 2026-12-22, on the first run of both captures over one Access 2003 application**, and each reproduced on a
+synthetic database before the change:
+
+- `report-output` ended when two pictures 0.9 s apart were equal, so a page turn that did not register ended a
+  long report at page 1 with exit 0. The 50-page limit was silent too.
+- It opened the report, closed it, and then read its rows. A report whose close event empties its work table had no
+  rows left, and its second opening stopped in the VBA editor's run-time error dialog.
+- A dialog held the run for the whole timeout, then the retry held it again. `runtime-view` did not catch its own
+  timeout: no record, and Access left open. `ak.py` did not accept `--timeout`.
+- `runtime-view` could not leave one form out, so one form that opens a dialog cost every form its code. The record
+  then read as "the code does not load", and `report-output --code auto` removed every report's code.
+- A form that shares a report's name was read with the report's controls.
+- The cut check measured the width only.
+- Removed procedures whose section name is not ASCII were not listed. Removing the code of a report that has none
+  could delete it from the copy.
+- `report-output` and `export-output` stopped with a traceback when the manifest names a file outside `input/access/`,
+  which is where `init --source` leaves it.
+- The Phase 4 gate printed a runtime route that no command implements.
+
+Changed: the report is opened once, its rows are read before it closes, and each page turn is confirmed by the
+report's own page number (`pages_total`, `pages_captured`; fewer is a failure). The page-down key is posted to the
+report's window, so Access need not be the active window. `scripts/access_watch.py` ends a run that a dialog holds and
+keeps the dialog's words. New options: `--open-form`, `--form-value`, `--max-pages`, `--strip-form`, `--exclude-form`,
+`--timeout`.
+
+**Not yet done:**
+
+- PDF output (Access 2007 and later) is unchanged in kind but now runs while the preview is open, and was not run:
+  only Access 2003 was at hand.
+- The gate has no "not applicable" answer for an application with no input file in scope; a waiver is the only way.
+- A report's print and preview events can differ; only the preview is captured.
+
+
 ### A149 - the first run on 2.40.0 measured the new kit, and found where the pipeline still breaks on a project's own setup
 
 **Measured 2026-11-25 to 2026-11-27 on a live project**, kit 2.40.0: one export button of a main menu, an

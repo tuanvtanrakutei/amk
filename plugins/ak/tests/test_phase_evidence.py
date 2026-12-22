@@ -50,10 +50,9 @@ def test_requirements_separates_what_is_present_from_what_is_missing() -> None:
     assert blocked["status"] == "BLOCKED"
     gap = blocked["missing"][0]
     assert "trigger_effect_output_trace" in gap.get("alternatives", [gap["capability"]])
-    # A63 added the analysis route. The two that were here described supplying
-    # samples and running the application, and neither could ever produce this
-    # capability - so the assertion was protecting an unreachable remedy.
-    assert {item["route"] for item in gap["supply"]} == {"files", "analysis", "runtime"}
+    # A63 added the analysis route. The runtime route went when a run authorized because of it
+    # could not open the gate: no command records what each action changes.
+    assert {item["route"] for item in gap["supply"]} == {"files", "analysis"}
 
 
 def _workspace(tmp_path: Path, capabilities: dict[str, list[str]] | None = None) -> Path:
@@ -301,7 +300,7 @@ def _trace_gap(root):
 def test_with_every_sample_supplied_only_the_matrix_is_asked_for(tmp_path) -> None:
     root = _trace_workspace(tmp_path)
     gap, commands = _trace_gap(root)
-    assert {item["route"] for item in gap["supply"]} == {"analysis", "runtime"}
+    assert {item["route"] for item in gap["supply"]} == {"analysis"}
     analysis = " ".join(commands["analysis"])
     assert "TraceabilityMatrix.csv" in analysis and "phase requirements" in analysis
     assert "ExportAccessObjects" not in " ".join(sum(commands.values(), []))
@@ -310,7 +309,7 @@ def test_with_every_sample_supplied_only_the_matrix_is_asked_for(tmp_path) -> No
 def test_with_a_matrix_row_only_the_samples_are_asked_for_and_no_export_is_printed(tmp_path) -> None:
     root = _trace_workspace(tmp_path, samples=False, outputs=False, matrix_rows=(ROW,))
     gap, commands = _trace_gap(root)
-    assert {item["route"] for item in gap["supply"]} == {"files", "runtime"}
+    assert {item["route"] for item in gap["supply"]} == {"files"}
     files = " ".join(commands["files"])
     assert "input" in files and "samples" in files and "report-samples" in files
     assert "ExportAccessObjects" not in files and "import-sources" not in files
@@ -329,10 +328,10 @@ def test_a_missing_half_of_the_samples_is_named(tmp_path) -> None:
     assert "input/samples" in how and "already supplied" in how
 
 
-def test_nothing_supplied_keeps_all_three_routes_without_the_access_exporter(tmp_path) -> None:
+def test_nothing_supplied_keeps_both_routes_without_the_access_exporter(tmp_path) -> None:
     root = _trace_workspace(tmp_path, samples=False, outputs=False)
     gap, commands = _trace_gap(root)
-    assert {item["route"] for item in gap["supply"]} == {"files", "analysis", "runtime"}
+    assert {item["route"] for item in gap["supply"]} == {"files", "analysis"}
     assert "ExportAccessObjects" not in " ".join(commands["files"] + commands["analysis"])
 
 

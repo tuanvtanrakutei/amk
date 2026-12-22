@@ -54,7 +54,6 @@ import hashlib
 import json
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -99,7 +98,7 @@ def find_template(app_root: Path, name: str, supplied: list[Path]) -> Path | Non
 
 def run_case(host: dict[str, Any], files: list[Path], front: Path, steps: list[dict[str, Any]],
              case: dict[str, Any], mode: str, timeout: int, pins: dict[str, Path] | None = None) -> dict[str, Any] | str:
-    with tempfile.TemporaryDirectory(prefix="ak-export-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="ak-export-", ignore_cleanup_errors=True) as scratch:
         root = Path(scratch)
         copies = []
         for path in files:
@@ -114,21 +113,16 @@ def run_case(host: dict[str, Any], files: list[Path], front: Path, steps: list[d
         if case["tables"] is not None:
             data_file.write_text(json.dumps({"tables": case["tables"]}, ensure_ascii=False), encoding="utf-8")
         out_file, pid_file = root / "out.json", root / "access.pid"
-        try:
-            completed = subprocess.run(
-                [host["path"], "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                 str(PACKAGE / "scripts" / "capture_export_output.ps1"),
-                 "-Database", str(front_copy), "-Backends", ";".join(str(c) for c in copies if c != front_copy),
-                 "-Steps", str(steps_file), "-Data", str(data_file) if case["tables"] is not None else "",
-                 "-Out", str(out_file), "-PidFile", str(pid_file), "-Code", mode, "-Pins", pins_file],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
-            )
-        except subprocess.TimeoutExpired:
-            report.end_process(pid_file)
-            return (f"Access did not finish in {timeout}s, most likely held by a dialog; "
-                    "its process was closed. Retry with --code strip.")
+        printed, ended = report.access_watch.run_watched(
+            [host["path"], "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+             str(PACKAGE / "scripts" / "capture_export_output.ps1"),
+             "-Database", str(front_copy), "-Backends", ";".join(str(c) for c in copies if c != front_copy),
+             "-Steps", str(steps_file), "-Data", str(data_file) if case["tables"] is not None else "",
+             "-Out", str(out_file), "-PidFile", str(pid_file), "-Code", mode, "-Pins", pins_file], pid_file, timeout)
+        if ended:
+            return f"{ended}; its Access process was closed"
         if not out_file.is_file():
-            return completed.stderr.strip() or completed.stdout.strip() or "no result written"
+            return printed or "no result written"
         return json.loads(out_file.read_text(encoding="utf-8-sig"))
 
 
@@ -148,6 +142,7 @@ def capture(app_root: Path, procedure: Procedure, cases: list[dict[str, Any]], d
         print("No supplied Access file under input/access/ holds the procedure"
               + (f" (looked for {database})" if database else "; name it with --database") + ".", file=sys.stderr)
         return 2
+    files = report.supplied_files(front, files)
     try:
         pins = report.resolve_backends(backends or [], app_root, files, front)
     except report.CaseError as exc:

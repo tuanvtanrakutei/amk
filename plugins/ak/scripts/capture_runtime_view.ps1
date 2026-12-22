@@ -4,6 +4,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Requests,
   [Parameter(Mandatory = $true)][string]$OutDir,
   [Parameter(Mandatory = $true)][string]$Out,
+  [Parameter(Mandatory = $true)][string]$PidFile,
   [ValidateSet('auto', 'keep', 'strip')][string]$Code = 'auto'
 )
 # Opens every form of a DISPOSABLE copy in the view it opens in, as an operator would see
@@ -17,12 +18,16 @@ param(
 # -Code auto that is detected on the first such form and every form's code-behind is
 # removed on the copy: first through SaveAsText / LoadFromText, and where that fails, by
 # opening the form in design view and setting HasModule off. Each form records which route
-# removed its code, or why neither did.
+# removed its code, or why neither did. A request with `strip` loses its code whatever -Code says.
+#
+# Code can raise a dialog, which waits for a person. -PidFile receives the Access process id, so
+# the caller can close Access then: the form it was opening is the last one in the result, and
+# `probing` names the form when that happened while the code was only being tried.
 #
 # The Access window is maximised. A form whose controls reach past what its window shows is
 # widened (maximised, or a pop-up resized), and if it is still wider than the screen it is
-# captured again after moving the focus right, part by part; whatever no part shows is
-# logged as CUT, never passed over.
+# captured again after moving the focus right, part by part, and the same down the form;
+# whatever no part shows is logged as CUT, never passed over.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
@@ -91,6 +96,11 @@ $app = New-Object -ComObject Access.Application
 try { $app.AutomationSecurity = 1 } catch { }
 $app.Visible = $true
 $h = [IntPtr]$app.hWndAccessApp()
+$accessPid = [uint32]0
+[AkRun]::GetWindowThreadProcessId($h, [ref]$accessPid) | Out-Null
+[System.IO.File]::WriteAllText($PidFile, "$accessPid")
+function Test-Access { return $null -ne (Get-Process -Id $accessPid -ErrorAction SilentlyContinue) }
+$probing = ''
 $app.OpenCurrentDatabase($Database, $false)
 # Maximised, so a form has the whole screen to show its columns in.
 [AkRun]::ShowWindow($h, 3) | Out-Null
@@ -204,14 +214,18 @@ $strip = $Code -eq 'strip'
 $vba = 'untested'
 $vbaReason = ''
 if ($Code -eq 'auto') {
-  $probe = $forms | Where-Object { $_.copy_module } | Select-Object -First 1
+  $probe = $forms | Where-Object { $_.copy_module -and -not $_.strip } | Select-Object -First 1
   if ($probe) {
     try {
+      $probing = [string]$probe.name
       $app.DoCmd.OpenForm([string]$probe.name, [int]$probe.view)
       $app.DoCmd.Close(2, [string]$probe.name, 2)
       $vba = 'loads'
+      $probing = ''
       $log.Add('VBA loads')
     } catch {
+      if (-not (Test-Access)) { throw 'Access was closed while the code was being tried' }
+      $probing = ''
       $strip = $true
       $vba = 'fails'
       $vbaReason = $_.Exception.Message
@@ -222,8 +236,9 @@ if ($Code -eq 'auto') {
   }
 }
 $strippedNames = @{}
-if ($strip) {
+if ($strip -or @($forms | Where-Object { $_.strip }).Count) {
   foreach ($f in $forms) {
+    if (-not ($strip -or $f.strip)) { continue }
     if (-not ($f.copy_module -or $f.copy_events)) { continue }
     $name = [string]$f.name
     $why = @()
@@ -312,6 +327,27 @@ function Get-Span($f, [string]$p, [int]$view, $rows, $selector = $null) {
   return $m
 }
 
+# What the form shows down, in twips of its detail section: the extent of the section's visible
+# controls, and the range its window shows now. The header and the footer keep their place, so
+# the detail has what they leave of InsideHeight; CurrentSectionTop is the detail's top edge,
+# which drops by what the form has scrolled. A datasheet scrolls through its rows instead.
+function Get-Drop([string]$p, $rows) {
+  $heights = @{}
+  foreach ($n in 1, 2) {
+    $heights[$n] = if (Yes (Ev "$p.Section($n).Visible")) { Num (Ev "$p.Section($n).Height") } else { 0 }
+  }
+  $bottom = 0
+  foreach ($c in $rows) {
+    if ([int](Num $c.Section -1) -ne 0 -or -not (Yes $c.Visible)) { continue }
+    $b = (Num $c.Top) + (Num $c.Height)
+    if ($b -gt $bottom) { $bottom = $b }
+  }
+  $room = (Num (Ev "$p.InsideHeight")) - $heights[1] - $heights[2]
+  $top = Num (Ev "$p.CurrentSectionTop") $heights[1]
+  $from = [int][math]::Max(0, $heights[1] - $top)
+  return [ordered]@{ extent = [int]$bottom; from = $from; to = [int]($from + [math]::Max(0, $room)); room = [int]$room }
+}
+
 # A control's right edge within this many pixels of what is shown counts as shown: its
 # border is drawn inside the window's edge.
 $EDGE = 3 * $twipsPerPixel
@@ -321,16 +357,15 @@ $FORM_KEYS = 'DefaultView', 'CurrentView', 'AllowEdits', 'AllowAdditions', 'Allo
              'RecordsetClone.RecordCount'
 $CONTROL_KEYS = 'Visible', 'Enabled', 'Locked', 'BackColor', 'BackStyle', 'ForeColor', 'FontBold', 'FontSize',
                 'SpecialEffect', 'BorderStyle', 'Left', 'Top', 'Width', 'Height', 'FormatConditions.Count',
-                'ControlType', 'ColumnWidth', 'ColumnHidden', 'ColumnOrder', 'TabStop'
-$index = 0
+                'ControlType', 'ColumnWidth', 'ColumnHidden', 'ColumnOrder', 'TabStop', 'Section'
 foreach ($f in $forms) {
-  $index++
+  $index = [int]$f.index
   $name = [string]$f.name
   $view = [int]$f.view
   $entry = [ordered]@{ name = $name; file = ''; view = $view; form = [ordered]@{}; controls = @(); error = '';
                        has_module = [bool]$f.copy_module; opening = @($f.copy_opening);
                        code_removed = $strippedNames.ContainsKey($name); strip_route = [string]$strippedNames[$name];
-                       strip_error = [string]$f.strip_error; notes = @(); width = $null; parts = @(); cut = $false }
+                       strip_error = [string]$f.strip_error; notes = @(); width = $null; height = $null; parts = @(); cut = $false }
   try {
     $app.DoCmd.OpenForm($name, $view)
     Start-Sleep -Milliseconds 1200
@@ -379,6 +414,27 @@ foreach ($f in $forms) {
       Start-Sleep -Milliseconds 600
       $m = Get-Span $f $p $view $controls $m.selector
     }
+    $d = if ($view -eq 3) { $null } else { Get-Drop $p $controls }
+    if ($d -and $d.extent -gt $d.to + $EDGE -and -not $maximised) {
+      # Longer than its window: the same, down.
+      if ($popup) {
+        $wr = New-Object AkRun+RECT
+        [AkRun]::GetWindowRect($fh, [ref]$wr) | Out-Null
+        $need = [int](($d.extent - $d.to) / $twipsPerPixel) + 8
+        $screen = [AkRun]::GetSystemMetrics(1)
+        $tall = [math]::Min($screen, ($wr.B - $wr.T) + $need)
+        [AkRun]::MoveWindow($fh, $wr.L, [math]::Max(0, [math]::Min($wr.T, $screen - $tall)), $wr.R - $wr.L, $tall, $true) | Out-Null
+        $entry.notes += "pop-up lengthened to $tall px"
+      } else {
+        $app.DoCmd.SelectObject(2, $name, $false)
+        $app.DoCmd.Maximize()
+        $maximised = $true
+        $entry.notes += 'maximised'
+      }
+      Start-Sleep -Milliseconds 600
+      $m = Get-Span $f $p $view $controls $m.selector
+      $d = Get-Drop $p $controls
+    }
     # The file name is an index: a production name can hold characters a file name cannot.
     $entry.file = 'form-{0:D3}.png' -f $index
     Save-Window (Join-Path $OutDir $entry.file)
@@ -421,19 +477,53 @@ foreach ($f in $forms) {
     if ($covered + $EDGE -ge $m.extent) { $covered = $m.extent }
     $entry.width = [ordered]@{ visible = $m.to - $m.from; extent = $m.extent; covered = [math]::Min($covered, $m.extent); unit = 'twips' }
     $entry.cut = $covered -lt $m.extent
+    if ($d) {
+      # Still longer than the screen: the focus moves to the lowest control one more window's
+      # height reaches, and that stretch is captured.
+      $deep = [int]$d.to
+      $stops = @($controls | Where-Object { [int](Num $_.Section -1) -eq 0 -and $FOCUS_TYPES -contains [int](Num $_.ControlType) -and (Yes $_.Visible) -and (Yes $_.Enabled) } |
+        ForEach-Object { [ordered]@{ name = $_.name; bottom = [int]((Num $_.Top) + (Num $_.Height)) } } | Sort-Object { $_.bottom })
+      while ($deep + $EDGE -lt $d.extent -and $part -lt 24) {
+        $ahead = @($stops | Where-Object { $_.bottom -gt $deep })
+        if (-not $ahead.Count) { break }
+        $reach = @($ahead | Where-Object { $_.bottom -le $deep + $d.room })
+        $next = if ($reach.Count) { $reach[-1] } else { $ahead[0] }
+        try { $app.DoCmd.GoToControl([string]$next.name) } catch { break }
+        Start-Sleep -Milliseconds 500
+        $now = Get-Drop $p $controls
+        # A stretch that starts below what is covered would leave a gap nobody sees.
+        if ($now.to -le $deep -or $now.from -gt $deep + $EDGE) { break }
+        $part++
+        $file = 'form-{0:D3}-{1}.png' -f $index, $part
+        Save-Window (Join-Path $OutDir $file)
+        $entry.parts += [ordered]@{ file = $file; top = $now.from; bottom = $now.to; focus = [string]$next.name }
+        $log.Add(("PART`tform`t{0}`t{1}`t{2}-{3} of {4} twips down" -f $name, $file, $now.from, $now.to, $d.extent))
+        $deep = $now.to
+      }
+      if ($deep + $EDGE -ge $d.extent) { $deep = $d.extent }
+      $entry.height = [ordered]@{ visible = $d.room; extent = $d.extent; covered = [math]::Min($deep, $d.extent); unit = 'twips' }
+      if ($deep -lt $d.extent) {
+        $entry.cut = $true
+        $log.Add(("CUT`tform`t{0}`tshows {1} of {2} twips down" -f $name, $deep, $d.extent))
+      }
+    }
     foreach ($w in $entry.notes) { $log.Add(("NOTE`tform`t{0}`t{1}" -f $name, $w)) }
     $log.Add(("OK`tform`t{0}`t{1}" -f $name, $entry.file))
-    if ($entry.cut) { $log.Add(("CUT`tform`t{0}`tshows {1} of {2} twips across" -f $name, $covered, $m.extent)) }
+    if ($covered -lt $m.extent) { $log.Add(("CUT`tform`t{0}`tshows {1} of {2} twips across" -f $name, $covered, $m.extent)) }
     # Access keeps the next form maximised too: give it back its own size.
     if ($maximised) { try { $app.DoCmd.Restore() } catch { } }
     $app.DoCmd.Close(2, $name, 2)
   } catch {
     $entry.error = $_.Exception.Message
     $log.Add(("FAIL`tform`t{0}`t{1}" -f $name, $_.Exception.Message))
+    # Closed from outside, because a dialog held this form: the ones after it are not tried here.
+    if (-not (Test-Access)) { $results.Add($entry); break }
     try { $app.DoCmd.Close(2, $name, 2) } catch { }
   }
   $results.Add($entry)
 }
+} catch {
+  if (Test-Access) { throw }
 } finally {
   # Whatever failed, Access closes: a copy left open keeps its lock file, and the caller's
   # temporary folder cannot be removed.
@@ -443,6 +533,5 @@ foreach ($f in $forms) {
   Remove-Item -Recurse -Force -LiteralPath $scratch -ErrorAction SilentlyContinue
 }
 $utf8 = New-Object System.Text.UTF8Encoding $false
-[System.IO.File]::WriteAllLines((Join-Path $OutDir 'capture-log.txt'), $log, $utf8)
-$payload = @{ stripped = $strip; vba = $vba; vba_reason = $vbaReason; forms = $results.ToArray() }
+$payload = @{ log = $log.ToArray(); probing = $probing; stripped = $strip; vba = $vba; vba_reason = $vbaReason; forms = $results.ToArray() }
 [System.IO.File]::WriteAllText($Out, (ConvertTo-Json -InputObject $payload -Depth 8), $utf8)

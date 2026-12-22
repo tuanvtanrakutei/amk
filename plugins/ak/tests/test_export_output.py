@@ -221,14 +221,9 @@ def test_a_backend_option_matches_whole_names_not_the_end_of_one(tmp_path: Path)
         export.report.resolve_backends(["Stores=master.mdb"], root, files, files[0])
 
 
-class _Ran:
-    stdout = ""
-    stderr = ""
-
-
 def _fake_access(monkeypatch: pytest.MonkeyPatch, files: list[Path], result: dict, seen: list[list[str]]) -> None:
     """A host whose Access `result` is read back, and the command line it was started with kept."""
-    def run(command: list[str], **_kw):
+    def run(command: list[str], *_args):
         seen.append(command)
         out = Path(command[command.index("-Out") + 1])
         steps = json.loads(Path(command[command.index("-Steps") + 1]).read_text(encoding="utf-8"))
@@ -236,8 +231,8 @@ def _fake_access(monkeypatch: pytest.MonkeyPatch, files: list[Path], result: dic
             if step["kind"] == "export" and result.get("write"):
                 Path(step["file"]).write_bytes(b"x")
         out.write_text(json.dumps({k: v for k, v in result.items() if k != "write"}), encoding="utf-8")
-        return _Ran()
-    monkeypatch.setattr(export.subprocess, "run", run)
+        return "", ""
+    monkeypatch.setattr(export.report.access_watch, "run_watched", run)
     monkeypatch.setattr(export.report.access_runtime, "inspect_access_runtime",
                         lambda: {"selected_host": {"status": "READY", "path": "powershell"}})
     monkeypatch.setattr(export.report.mockup, "access_files", lambda _root: files)
@@ -265,12 +260,12 @@ def test_a_backend_option_is_handed_to_access_as_the_case_s_copy(tmp_path: Path,
     seen: list[list[str]] = []
     pins_seen: list[dict] = []
 
-    def run(command: list[str], **_kw):
+    def run(command: list[str], *_args):
         seen.append(command)
         pins_seen.append(json.loads(Path(command[command.index("-Pins") + 1]).read_text(encoding="utf-8")))
         Path(command[command.index("-Out") + 1]).write_text(json.dumps({"exports": [], "log": []}), encoding="utf-8")
-        return _Ran()
-    monkeypatch.setattr(export.subprocess, "run", run)
+        return "", ""
+    monkeypatch.setattr(export.report.access_watch, "run_watched", run)
     monkeypatch.setattr(export.report.access_runtime, "inspect_access_runtime",
                         lambda: {"selected_host": {"status": "READY", "path": "powershell"}})
     monkeypatch.setattr(export.report.mockup, "access_files", lambda _root: files)
@@ -307,3 +302,14 @@ def test_an_export_that_wrote_no_rows_is_reported_with_the_way_to_name_the_backe
     export.capture(root, _list_procedure(), [{"id": "supplied", "kind": "supplied", "tables": None}],
                    "front.mdb", [], "keep", 30, [])
     assert "exported 0 rows" not in capsys.readouterr().out
+
+
+def test_a_dialog_that_holds_an_export_is_named_in_its_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, files = _supplied(tmp_path, "front.mdb")
+    _fake_access(monkeypatch, files, {"exports": [], "log": []}, [])
+    monkeypatch.setattr(export.report.access_watch, "run_watched",
+                        lambda *_a: ("", "held by a dialog: Save As"))
+    export.capture(root, _list_procedure(), [{"id": "supplied", "kind": "supplied", "tables": None}],
+                   "front.mdb", [], "keep", 30)
+    record = json.loads((root / export.OUTPUT).read_text(encoding="utf-8"))
+    assert record["procedures"][0]["runs"][0]["error"].startswith("held by a dialog: Save As")

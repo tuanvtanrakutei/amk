@@ -18,8 +18,9 @@ What it does, in order, all on copies in a temporary folder:
   a datasheet). A form that opens minimised is restored. A form whose controls (or
   datasheet columns) reach past its window is maximised, or a pop-up widened, and if it is
   still wider than the screen it is captured again after moving the focus right, as
-  `form-NNN-2.png` and on, each part's range in the log. What no part shows is logged as
-  `CUT` and fails the run: a cut capture never passes silently. The window is captured
+  `form-NNN-2.png` and on, each part's range in the log. The same is done down the form: its
+  header, its controls and its footer against the window's height. What no part shows, across
+  or down, is logged as `CUT` and fails the run: a cut capture never passes silently. The window is captured
   with any pop-up form drawn where it sits, and each control's runtime properties are read
   (visibility, enabled, geometry, colours, back style, border and effect, font size and
   weight, conditional formats, column width and order); where the bundle names no control,
@@ -33,14 +34,20 @@ What it does, in order, all on copies in a temporary folder:
   route, why any could not, and which opening procedures (`Form_Open`, `Form_Load`,
   `Form_Activate`, `Form_Current`) went with it: a capture of such a form shows what its
   definition and data show, not what that code would have changed. `--code keep` never
-  removes it; `--code strip` always does.
+  removes it; `--code strip` always does, and the record then says `untested`, not that the
+  code fails;
+- `--exclude-form <NAME>` (repeatable) leaves a form unopened: one whose opening code starts
+  an import, asks for a file or reaches a drive. `--strip-form <NAME>` still captures such a
+  form, without its code. The others keep theirs;
+- a form held by a dialog fails alone: its Access process is closed after a few seconds, the
+  dialog's own words are its error, and the remaining forms run on a fresh copy.
 
 Writes `input/screenshots/runtime/` (one PNG per form, by index, and `capture-log.txt`
 mapping each to its form) and `.ak/extracted/runtime-view.json` (properties only, no
 row of data). Needs `access_snapshot_extract`. Windows only.
 
     python scripts/capture_runtime_view.py --app-root <APP_ROOT> \\
-        --authorize access_snapshot_extract [--code auto|keep|strip]
+        --authorize access_snapshot_extract [--code auto|keep|strip] [--exclude-form NAME] [--strip-form NAME]
 """
 from __future__ import annotations
 
@@ -49,9 +56,9 @@ import hashlib
 import json
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -62,6 +69,7 @@ for _path in (PACKAGE / "scripts", PACKAGE / "contracts"):
         sys.path.insert(0, str(_path))
 
 import access_runtime  # noqa: E402
+import access_watch  # noqa: E402
 import collect_mockup_data as mockup  # noqa: E402
 import derive_graph_facts as deriver  # noqa: E402
 import generate_catalogues as catalogues  # noqa: E402
@@ -75,19 +83,30 @@ OPENING = re.compile(r"^\s*(?:Private|Public)?\s*Sub\s+(Form_(?:Open|Load|Activa
 VIEW_NORMAL, VIEW_DATASHEET = 0, 3
 
 
-def requests_for(forms: list[dict[str, Any]], controls: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+def form_controls(rows: list[Any]) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    """The bundle's controls per (database, form name). A report can carry a form's name, and
+    its controls are not the form's."""
+    return {(str(r.get("database_id") or ""), str(r.get("object") or "")): r.get("controls") or []
+            for r in rows if isinstance(r, dict) and str(r.get("kind") or "form") == "form"}
+
+
+def requests_for(forms: list[dict[str, Any]],
+                 controls: dict[tuple[str, str], list[dict[str, Any]]]) -> list[dict[str, Any]]:
     """What the capture needs per form: its name, the view it opens in, whether it has a
     module, the opening procedures that module holds, and the controls to read."""
     found = []
-    for form in forms:
+    for number, form in enumerate(forms, 1):
         text = str(form.get("text") or "")
         name = str(form.get("name") or "")
         code = wireframe.CODE_BEHIND.split(text, 1)[1] if wireframe.CODE_BEHIND.search(text) else ""
-        names = [str(c.get("name") or "") for c in controls.get(name, []) if c.get("name")]
+        names = [str(c.get("name") or "") for c in controls.get((str(form.get("database_id") or ""), name), [])
+                 if c.get("name")]
         if not names:
             names = list(wireframe.definitions(text))
         found.append({
             "name": name,
+            # The capture's file number, the same whichever forms a run leaves out.
+            "index": number,
             "database": str(form.get("database_id") or ""),
             "view": VIEW_DATASHEET if wireframe.form_mode(text)["view"] == "datasheet" else VIEW_NORMAL,
             "has_module": bool(code.strip()),
@@ -138,7 +157,87 @@ def _listed(value: Any) -> list[Any]:
     return value if isinstance(value, list) else [value]
 
 
-def capture(app_root: Path, code: str, timeout: int) -> int:
+def run_forms(host: dict[str, Any], supplied: list[Path], requests: list[dict[str, Any]], out_dir: Path,
+              code: str, timeout: float) -> tuple[dict[str, Any] | None, str]:
+    """One Access run over these forms on fresh copies: (its result, why it was ended or failed)."""
+    with tempfile.TemporaryDirectory(prefix="ak-runtime-", ignore_cleanup_errors=True) as scratch:
+        root = Path(scratch)
+        copies = []
+        for number, path in enumerate(supplied):
+            folder = root / ("front" if number == 0 else f"back{number}")
+            folder.mkdir()
+            copy = Path(shutil.copy2(path, folder / path.name))
+            # Only a copy proven identical is ever opened; the original never is.
+            if _sha256(copy) != _sha256(path):
+                return None, f"The copy of {path.name} does not match its source; nothing was opened."
+            copies.append(copy)
+        request_file, out_file, pid_file = root / "requests.json", root / "out.json", root / "access.pid"
+        request_file.write_text(json.dumps(requests, ensure_ascii=False), encoding="utf-8")
+        printed, ended = access_watch.run_watched(
+            [host["path"], "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+             str(PACKAGE / "scripts" / "capture_runtime_view.ps1"),
+             "-Database", str(copies[0]), "-Backends", ";".join(str(c) for c in copies[1:]),
+             "-Requests", str(request_file), "-OutDir", str(out_dir), "-Out", str(out_file), "-Code", code,
+             "-PidFile", str(pid_file)], pid_file, timeout)
+        if not out_file.is_file():
+            return None, ended or printed or "no result written"
+        return json.loads(out_file.read_text(encoding="utf-8-sig")), ended
+
+
+def capture_database(host: dict[str, Any], supplied: list[Path], mine: list[dict[str, Any]], out_dir: Path,
+                     code: str, timeout: float, run: Any = None) -> dict[str, Any]:
+    """Every form of one database, over as many runs as its dialogs make necessary.
+
+    A dialog ends the run that met it. The form it held fails with the dialog's words, and the
+    forms after it go on in a new run. When the dialog came up while the code was being tried
+    (`--code auto`), it answers the question instead: a compile error means the code does not
+    load here, anything else means it ran."""
+    run = run or run_forms
+    ends = time.monotonic() + timeout
+    left, forms, log = list(mine), [], []
+    vba, reason, stripped, error = "untested", "", False, ""
+    while left:
+        payload, ended = run(host, supplied, left, out_dir, code, max(1.0, ends - time.monotonic()))
+        if payload is None:
+            error = ended
+            break
+        log += [str(line) for line in _listed(payload.get("log"))]
+        if payload.get("vba") in ("loads", "fails"):
+            vba, reason = str(payload["vba"]), str(payload.get("vba_reason") or "")
+        stripped = stripped or bool(payload.get("stripped"))
+        held = ended.startswith("held by")
+        if payload.get("probing"):
+            if not held or code != "auto":
+                error = ended or f"stopped while trying the code of {payload['probing']}"
+                break
+            code = "strip" if access_watch.is_compile_error(ended) else "keep"
+            vba, reason = ("fails" if code == "strip" else "loads"), ended
+            log.append(f"PROBE\t{payload['probing']}\t{ended}")
+            continue
+        done = _listed(payload.get("forms"))
+        if ended and done:
+            done[-1]["error"] = ended
+            log.append(f"HELD\tform\t{done[-1].get('name')}\t{ended}")
+        forms += done
+        if not ended:
+            break
+        names = {str(f.get("name")) for f in done}
+        rest = [r for r in left if r["name"] not in names]
+        # The time is up, or the run got nowhere: going on would not end.
+        if not held or len(rest) == len(left):
+            error = ended
+            break
+        left = rest
+        # What the first run found out about the code holds for the next one.
+        if code == "auto" and vba != "untested":
+            code = "keep" if vba == "loads" else "strip"
+    if code != "strip" and any(f.get("has_module") and not f.get("code_removed") and not f.get("error") for f in forms):
+        vba = "loads"
+    return {"forms": forms, "log": log, "vba": vba, "vba_reason": reason, "stripped": stripped, "error": error}
+
+
+def capture(app_root: Path, code: str, timeout: int, exclude: list[str] | None = None,
+            strip: list[str] | None = None) -> int:
     bundle = deriver.newest_bundle(app_root)
     if bundle is None:
         print("No acquisition bundle; run `$ak acquire` first.", file=sys.stderr)
@@ -151,19 +250,29 @@ def capture(app_root: Path, code: str, timeout: int) -> int:
         return 2
     controls_file = bundle / "ui" / "controls.json"
     rows = json.loads(controls_file.read_text(encoding="utf-8")) if controls_file.is_file() else []
-    controls = {str(r.get("object") or ""): r.get("controls") or [] for r in rows if isinstance(r, dict)}
+    wanted = requests_for(forms, form_controls(rows))
+    excluded = sorted(set(exclude or []))
+    uncoded = sorted(set(strip or []))
+    unknown = sorted({*excluded, *uncoded} - {r["name"] for r in wanted})
+    if unknown:
+        print(f"--exclude-form / --strip-form: no such form in the bundle: {', '.join(unknown)}", file=sys.stderr)
+        return 2
+    wanted = [{**r, "strip": r["name"] in uncoded} for r in wanted if r["name"] not in excluded]
     host = access_runtime.inspect_access_runtime().get("selected_host") or {}
     if host.get("status") != "READY":
         print(f"No Access host is ready: {host.get('reason') or host.get('status')}", file=sys.stderr)
         return 2
-    wanted = requests_for(forms, controls)
     files = mockup.access_files(app_root)
     out_dir = app_root / SHOTS
     out_dir.mkdir(parents=True, exist_ok=True)
+    # Every capture in the folder belongs to the record this run writes.
+    for old in out_dir.glob("form-*.png"):
+        old.unlink()
     captured: list[dict[str, Any]] = []
     stripped_any = False
     vba: dict[str, dict[str, str]] = {}
-    log_lines: list[str] = []
+    log_lines: list[str] = [f"EXCLUDED\tform\t{name}" for name in excluded]
+    stopped: list[str] = []
     sources: dict[str, str] = {}
     for database in sorted({r["database"] for r in wanted}):
         front = mockup.database_file(app_root, database, files)
@@ -172,43 +281,20 @@ def capture(app_root: Path, code: str, timeout: int) -> int:
             continue
         mine = [r for r in wanted if r["database"] == database]
         supplied = supplied_files(front, files)
-        with tempfile.TemporaryDirectory(prefix="ak-runtime-") as scratch:
-            root = Path(scratch)
-            copies = []
-            for path in supplied:
-                folder = root / ("front" if path is front else f"back{len(copies)}")
-                folder.mkdir()
-                digest = _sha256(path)
-                copy = Path(shutil.copy2(path, folder / path.name))
-                # Only a copy proven identical is ever opened; the original never is.
-                if _sha256(copy) != digest:
-                    print(f"The copy of {path.name} does not match its source; nothing was opened.", file=sys.stderr)
-                    return 1
-                copies.append(copy)
-                sources[path.name] = digest
-            front_copy = copies[0]
-            request_file = root / "requests.json"
-            request_file.write_text(json.dumps(mine, ensure_ascii=False), encoding="utf-8")
-            out_file = root / "out.json"
-            completed = subprocess.run(
-                [host["path"], "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                 str(PACKAGE / "scripts" / "capture_runtime_view.ps1"),
-                 "-Database", str(front_copy), "-Backends", ";".join(str(c) for c in copies if c != front_copy),
-                 "-Requests", str(request_file), "-OutDir", str(out_dir), "-Out", str(out_file), "-Code", code],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
-            )
-            if completed.returncode != 0 or not out_file.is_file():
-                print(completed.stderr.strip() or completed.stdout.strip(), file=sys.stderr)
-                return 1
-            payload = json.loads(out_file.read_text(encoding="utf-8-sig"))
-            log_lines += [f"SOURCE\t{front.name}\tsha256 {sources[front.name]}",
-                          *(out_dir / "capture-log.txt").read_text(encoding="utf-8-sig").splitlines()]
-            stripped = bool(payload.get("stripped"))
-            stripped_any = stripped_any or stripped
-            vba[database or front.name] = {"status": payload.get("vba") or "untested",
-                                          "reason": payload.get("vba_reason") or ""}
-            for entry in _listed(payload.get("forms")):
-                captured.append(settle(entry))
+        for path in supplied:
+            sources[path.name] = _sha256(path)
+        result = capture_database(host, supplied, mine, out_dir, code, timeout)
+        log_lines += [f"SOURCE\t{front.name}\tsha256 {sources[front.name]}", *result["log"]]
+        stripped_any = stripped_any or result["stripped"]
+        vba[database or front.name] = {"status": result["vba"], "reason": result["vba_reason"]}
+        captured += [settle(entry) for entry in result["forms"]]
+        if result["error"]:
+            stopped.append(f"{front.name}: {result['error']}")
+            log_lines.append(f"STOPPED\t{front.name}\t{result['error']}")
+        done = {str(entry.get("name")) for entry in result["forms"]}
+        for request in mine:
+            if request["name"] not in done:
+                captured.append(settle({"name": request["name"], "error": "not reached: " + (result["error"] or "the run ended early")}))
     # A reader looks a capture up by its F- id: append it where the phase register has one.
     ids = catalogues.screen_indices(app_root / "output") if (app_root / "output").is_dir() else {}
     log_lines = [with_id(line, ids) for line in log_lines]
@@ -219,6 +305,8 @@ def capture(app_root: Path, code: str, timeout: int) -> int:
         "collected_at": datetime.now(timezone.utc).isoformat(),
         "bundle": bundle.name,
         "source_sha256": sources,
+        "code_requested": code,
+        "excluded": excluded,
         "code_removed": code_state(stripped_any, vba),
         "vba": vba,
         "forms": captured,
@@ -240,14 +328,27 @@ def capture(app_root: Path, code: str, timeout: int) -> int:
     if kept:
         print(f"  code could not be removed from {len(kept)}: {'; '.join(kept)}")
     if parted:
-        print(f"  wider than the screen, captured in parts: {', '.join(parted)}")
+        print(f"  larger than the screen, captured in parts: {', '.join(parted)}")
     for form in cut:
-        width = form.get("width") or {}
-        print(f"  CUT: {form['name']} shows {width.get('covered')} of {width.get('extent')} twips across; "
-              "the rest is in no capture")
+        for size, way in ((form.get("width") or {}, "across"), (form.get("height") or {}, "down")):
+            if _short(size):
+                print(f"  CUT: {form['name']} shows {size.get('covered')} of {size.get('extent')} twips {way}; "
+                      "the rest is in no capture")
+    unread = [f"{f['name']} ({len(f['unread'])} of {len(f['controls'])})" for f in captured if f.get("unread")]
+    if unread:
+        print(f"  controls the bundle names that the open form does not have: {', '.join(unread)}")
+    if excluded:
+        print(f"  left out by --exclude-form: {', '.join(excluded)}")
+    for line in stopped:
+        print(f"  stopped: {line}")
     if failed:
         print(f"  {len(failed)} could not be opened: {', '.join(failed)}; see capture-log.txt")
     return 0 if not failed and not cut else 1
+
+
+def _short(size: dict[str, Any]) -> bool:
+    """Whether what the captures cover stops short of what the form holds, one way."""
+    return bool(size) and int(size.get("covered") or 0) < int(size.get("extent") or 0)
 
 
 def settle(entry: dict[str, Any]) -> dict[str, Any]:
@@ -257,9 +358,11 @@ def settle(entry: dict[str, Any]) -> dict[str, Any]:
         entry[key] = _listed(entry.get(key))
     entry["code_removed"] = bool(entry.get("code_removed"))
     entry["opening_removed"] = entry["opening"] if entry["code_removed"] else []
-    width = entry.get("width") or {}
     # A form is cut when what its captures cover stops short of its controls' extent.
-    entry["cut"] = bool(width) and int(width.get("covered") or 0) < int(width.get("extent") or 0)
+    entry["cut"] = _short(entry.get("width") or {}) or _short(entry.get("height") or {})
+    # Every property of a control the open form does not have reads as an error.
+    entry["unread"] = [] if entry.get("error") else [
+        str(c.get("name")) for c in entry["controls"] if isinstance(c, dict) and c.get("ControlType") == "#ERR"]
     return entry
 
 
@@ -269,12 +372,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--authorize", action="append", default=[])
     parser.add_argument("--code", choices=("auto", "keep", "strip"), default="auto",
                         help="Remove the forms' code-behind on the copy: when VBA does not load (auto), never, or always.")
-    parser.add_argument("--timeout", type=int, default=1800)
+    parser.add_argument("--exclude-form", action="append", default=[], metavar="NAME",
+                        help="Leave this form unopened. Repeatable.")
+    parser.add_argument("--strip-form", action="append", default=[], metavar="NAME",
+                        help="Remove only this form's code, whatever --code says. Repeatable.")
+    parser.add_argument("--timeout", type=int, default=1800,
+                        help="Seconds for a database's forms; a form held by a dialog ends sooner, alone.")
     args = parser.parse_args(argv)
     if AUTHORIZATION not in args.authorize:
         print(f"Refused: capturing runs the application; pass --authorize {AUTHORIZATION}.", file=sys.stderr)
         return 2
-    return capture(Path(args.app_root).resolve(), args.code, args.timeout)
+    return capture(Path(args.app_root).resolve(), args.code, args.timeout, args.exclude_form, args.strip_form)
 
 
 if __name__ == "__main__":
