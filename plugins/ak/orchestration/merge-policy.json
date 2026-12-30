@@ -4,7 +4,7 @@
   "source_files_immutable": true,
   "rules": [
     "Specialists write only to role-scoped work directories and handoffs.",
-    "Only the coordinator writes canonical Phase 1-6 outputs.",
+    "Only the coordinator writes canonical Phase 1-5 outputs.",
     "Sort merged evidence by app_id, phase, and evidence id.",
     "Reject duplicate evidence ids when payloads differ.",
     "Preserve both observations and create a conflict record when conclusions disagree.",

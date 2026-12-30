@@ -2,6 +2,7 @@
 name: planner
 description: "Runs Stages 1 and 2 of the modernize pipeline for one screen (computed scope, then the screen's contract with both the backend and the frontend contract) and closes gates G1 and G2. Dispatch it first for a screen, with the screen, run modes, AK_RUN_DIR and any earlier handoff."
 model: opus
+effort: high
 ---
 
 # Planner agent

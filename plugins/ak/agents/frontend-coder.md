@@ -2,6 +2,7 @@
 name: frontend-coder
 description: "Runs Stage 3b of the modernize pipeline for one screen: implements the frontend against the screen's frozen contract, records any deviation as a decision, and closes the lint gate and G3. Dispatch it after Stage 3a (or concurrently only when the plan marks the backend contract frozen)."
 model: sonnet
+effort: medium
 ---
 
 # Frontend Coder agent

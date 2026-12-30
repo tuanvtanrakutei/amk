@@ -2,6 +2,7 @@
 name: tester
 description: "Runs Stage 4a or 4b of the modernize pipeline for one screen (one track per dispatch): writes the screen's tests document, writes and runs the tests, and produces the evidence G4 reads. Dispatch it after the matching coding stage; 4a and 4b run side by side once both coding stages have closed."
 model: sonnet
+effort: medium
 ---
 
 # Tester agent

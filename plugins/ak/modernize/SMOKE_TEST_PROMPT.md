@@ -151,8 +151,7 @@ python -m pytest -q
 ```
 
 Both must pass. Commit with a message in this repo's established style (`type(scope):
-summary`, body explaining what broke and why, `Co-Authored-By: Claude Sonnet 5
-<noreply@anthropic.com>`), push to `main`, and update `plugins/ak/modernize/BACKLOG.md`'s
+summary`, body explaining what broke and why, the co-author line your runtime gives), push to `main`, and update `plugins/ak/modernize/BACKLOG.md`'s
 D2 entry to mark the smoke test done — name the specific bug found and fixed, or state
 plainly that all 5 checks passed clean on the first real run.
 

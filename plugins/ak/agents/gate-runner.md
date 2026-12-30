@@ -2,6 +2,7 @@
 name: gate-runner
 description: "Runs the pre-flight checks and gate scripts the parent names for the modernize pipeline, and reports exit codes and findings verbatim and compactly. It decides nothing and edits nothing. Dispatch it for any script run whose result the parent only needs to read."
 model: haiku
+effort: medium
 tools: Bash, Read, Grep, Glob
 ---
 
