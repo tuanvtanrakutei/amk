@@ -2,6 +2,7 @@
 name: reviewer
 description: "Runs Stage 5 of the modernize pipeline for one screen: reviews the screen against every upstream artifact and writes the verdict. Dispatch it as a fresh agent, never the one that wrote the code under review."
 model: opus
+effort: high
 ---
 
 # Reviewer agent

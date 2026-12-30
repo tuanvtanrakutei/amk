@@ -2,6 +2,7 @@
 name: backend-coder
 description: "Runs Stage 3a of the modernize pipeline for one screen: implements the backend against the screen's frozen contract, records any deviation as a decision, and closes the lint gate. Dispatch it after the planner's G2 closed."
 model: sonnet
+effort: medium
 ---
 
 # Backend Coder agent

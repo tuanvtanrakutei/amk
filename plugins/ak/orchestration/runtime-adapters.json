@@ -13,13 +13,13 @@
       "notes": "Respect the runtime concurrency limit. Reuse idle agents when possible."
     },
     "claude": {
-      "spawn": "provider_task_or_subagent_tool",
-      "message": "provider_message_operation",
-      "wait": "provider_wait_or_task_output_operation",
-      "inspect": "provider_task_status_operation",
-      "interrupt": "provider_cancel_operation",
-      "close": "provider_defined",
-      "notes": "Resolve concrete tool names from the active Claude runtime before dispatch."
+      "spawn": "Agent",
+      "message": "SendMessage",
+      "wait": "completion_notification",
+      "inspect": "ListAgents",
+      "interrupt": "TaskStop",
+      "close": null,
+      "notes": "Claude Code tool names. There is no wait tool: an agent runs in the background and its result arrives as a notification, so end the turn or do other work and never poll. SendMessage continues a finished agent with its context. A tool that is not loaded yet is found with ToolSearch; if the runtime names one differently, use its own."
     },
     "generic": {
       "spawn": "required",

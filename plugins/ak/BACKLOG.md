@@ -16,6 +16,23 @@ This file holds the entries with work still to do. The stage each one belongs to
 ## Open
 
 
+### A151 - no agent declared its effort, and four places still described a retired phase or a placeholder
+
+**Found 2026-12-30, by reading the package against the current model and Claude Code documentation.** The six
+agents declared a model and no effort. Claude Code then runs an agent at the session's effort when it uses the
+session's model, and at the model's own default otherwise, so the same screen could be planned and reviewed at
+different efforts in two sessions.
+
+Changed: every agent declares `effort`. `planner` and `reviewer` are `high`; the coders, the tester and
+`gate-runner` are `medium`, which is what they got from a session on another model. A diff-only review is dispatched at `medium`. A
+test holds the agents and the stage table of `modernize-screen` together. The merge policy said Phases 1-6, the
+worker prompt named the retired presentation, the Claude entry of `runtime-adapters.json` held placeholders in
+place of tool names, and the smoke-test prompt named one model as co-author.
+
+**Not yet known:** whether `high` finds more than `medium` in a plan or a review, and what it costs. No screen
+was run at either. The investigation roles in `orchestration/roles.json` still name no model and no effort.
+
+
 ### A150 - the runtime captures reported success on incomplete results, and a dialog held them for the whole timeout
 
 **Found 2026-12-22, on the first run of both captures over one Access 2003 application**, and each reproduced on a

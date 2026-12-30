@@ -830,3 +830,20 @@ def test_a_skill_without_an_agent_interface_fails_the_structure_check(tmp_path: 
     )
     assert result.returncode != 0
     assert "skills/owner-review/agents/openai.yaml" in result.stdout + result.stderr
+
+
+def test_every_agent_pins_model_and_effort_and_the_skill_table_agrees() -> None:
+    """Without `effort`, an agent on the session's model runs at whatever effort that session has."""
+    skill = (PACKAGE / "skills" / "modernize-screen" / "SKILL.md").read_text(encoding="utf-8")
+    agents = sorted((PACKAGE / "agents").glob("*.md"))
+    assert agents
+    for path in agents:
+        front = yaml.safe_load(path.read_text(encoding="utf-8").split("---\n")[1])
+        assert front["model"] in {"opus", "sonnet", "haiku"}, path.name
+        assert front.get("effort") in {"low", "medium", "high", "xhigh", "max"}, path.name
+        row = re.search(rf"^\|[^|]*\| `ak:{front['name']}` \|([^|]*)\|([^|]*)\|", skill, re.M)
+        if front["name"] == "gate-runner":
+            continue  # runs scripts for the parent; it has no stage row
+        assert row, f"{path.name} has no row in the stage table"
+        assert row[1].split(";")[0].strip() == front["model"], path.name
+        assert row[2].split(";")[0].strip() == front["effort"], path.name
