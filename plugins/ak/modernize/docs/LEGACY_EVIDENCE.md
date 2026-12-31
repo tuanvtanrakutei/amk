@@ -31,7 +31,7 @@ The evidence sub-check of coverage gate **G2** (see `TRACEBACK_GATES.md`) enforc
 - [Related Documents](#related-documents)
 
 <!-- /card -->
-<!-- card: pre s2 s5 -->
+<!-- card: pre s2 -->
 ## 1. Variant Matrix
 
 This project's variant is `{{LEGACY_VARIANT}}`. Resolve it and treat **only that row** as
@@ -64,7 +64,7 @@ evidence extraction toward the wrong query layer (§2: QueryDefs versus views/pr
 every screen, not just one.
 
 <!-- /card -->
-<!-- card: pre s2 s5 -->
+<!-- card: pre s2 -->
 ### Identifying A Split Design
 
 If you have two files and are unsure which is which: the **front-end** file contains forms and
@@ -267,7 +267,7 @@ assumptions.** `plugins/ak/tests/test_scan_phase2_inventory.py` runs it against 
 template; before that file there were no tests for this script at all.
 
 <!-- /card -->
-<!-- card: s1 s2 s5 -->
+<!-- card: s1 s2 -->
 ### 6.3 Cross-Artifact Screen Identity — What Is Guaranteed And What Is Not
 
 `Screens_Registry.md`'s `screen` column is documented as the join key across every per-screen
@@ -345,7 +345,7 @@ status* matters mechanically. Phase 4's workflows reach Stage 1 through
 `TraceabilityMatrix.csv`, which `screen_scope.py` reads.
 
 <!-- /card -->
-<!-- card: pre s1 s2 s3a s3b s4a s4b s5 -->
+<!-- card: pre s1 s2 s3a s3b s4a s4b -->
 ### 6.5 When A Stage Measures The Legacy Differently: Errata
 
 The extraction is what was believed before any screen was built; a screen run measures the legacy runtime. When the two disagree, the measurement wins, and the extraction has to be told. On a live project an extraction decision said two list screens sort by store code, then product code. Their screen runs measured something else: the query has no ORDER BY, the order is date, code, then name in Shift_JIS order, and Jet groups names that differ only in case, width, kana or trailing spaces. That measurement lived only in the docs folder, and the next screen's planner read the extraction first.

@@ -47,9 +47,10 @@ Resolve project values from PROJECT_CONFIG.md first.
 Read: the Stage 1 scope report (`screen_scope.py`), the contract, the tests and the evidence folder,
 the coding facts (`evidence/coding.json`: status, the files changed, the decisions still open), the
 screen's entries in `decisions/register.json` (defaults, differences, deviations), the coding rule
-documents ({{BACKEND_RULES_DOC}}, {{FRONTEND_RULES_DOC}}, {{CONVENTIONS_DOC}}), the code the files list
-names, and every open row of Known_Issues.md for this screen: an open defect row of High impact is
-itself a blocker; fold the others into the findings rather than treating them as already handled.
+documents ({{BACKEND_RULES_DOC}}, {{FRONTEND_RULES_DOC}}, {{CONVENTIONS_DOC}}), for a frontend track the
+project's pattern documents ({{FE_PATTERN_DOCS}}, unless `n/a`), the code the files list names, and
+every open row of Known_Issues.md for this screen: an open defect row of High impact is itself a
+blocker; fold the others into the findings rather than treating them as already handled.
 
 Prerequisite check:
 1. Confirm the upstream artifacts exist and pass their structure checks.
@@ -60,14 +61,20 @@ Prerequisite check:
 Workflow:
 1. Walk every checklist group below. Mark each item pass, fail, or not-applicable, with one line of
    evidence: a file and line, or a command result.
-2. Reproduce lint and the scope check yourself. Reuse stamped evidence: when `--check --only test`
+2. Reproduce lint and the scope check yourself. Before the first lint or test command, check the stack:
+   `python "${CLAUDE_PLUGIN_ROOT}/modernize/scripts/dev_stack.py" status --no-warm --repo . --compose
+   {{COMPOSE_FILE}} --health-path {{HEALTH_PATH}}` (from a worktree, `--repo` is the main checkout). A
+   non-zero exit means the stack is down: stop and report that with the lines it printed, never as
+   failed lint or failed tests. Reuse stamped evidence: when `--check --only test`
    says the results are current, no code changed since the suites ran; cite them and do not rerun
    {{TEST_CMD}} or {{FE_E2E_TEST_CMD}}. Rerun a suite only when its results are stale, or when a
    finding depends on a case they do not show.
 3. Categorize findings as blocker, should-fix, nit, or follow-up, and use no other words for them
    (not major, minor or note, whatever the dispatch said). Only a blocker prevents merge.
 4. Check every `deviation` decision against the contract: is the change justified, and is it the
-   only difference? A difference from the contract with no decision is a finding.
+   only difference? A difference from the contract with no decision is a finding. One recorded deviation
+   is still a blocker: a backend change to a contract whose §3.4 says `frozen`, when 3a and 3b ran at
+   the same time, because the frontend was built against the contract and not against the server.
 5. Confirm every open traceability row, then run the independent coverage re-check in group 9.
 6. Write the review using the structure below, replacing the previous iteration's. Append the
    changelog row and the superseded findings table to `code-review.history.md`.
@@ -77,7 +84,8 @@ Workflow:
 
 Rules:
 - Read the code. Cite a file and line for every finding; a finding without a location cannot be acted on.
-- Distinguish "differs from the contract" (a deviation, acceptable when it is a recorded decision) from "wrong" (a defect).
+- Distinguish "differs from the contract" (a deviation, acceptable when it is a recorded decision, with the exception in step 4) from "wrong" (a defect).
+- On a project-specific detail (a component name, a file location, a props signature) the project's pattern documents win over {{FRONTEND_RULES_DOC}}; on pipeline behavior and legacy parity {{FRONTEND_RULES_DOC}} wins. A real conflict between them is a documentation defect: return an issue row, do not pick one silently.
 - A business-rule ambiguity is not a code defect. Record it as a decision with its default (`adr.py
   record --kind default`, with `--if-wrong` and `--cost`), or return it as a `business` issue row when
   it has no safe default. The owner answers it in the owner review; nobody is asked during the stage.
@@ -291,7 +299,7 @@ The findings table as iteration N left it, moved here when iteration N+1 replace
 ## Writing Rules
 
 1. Cite a file and line for every finding. "This looks wrong" is not reviewable.
-2. Separate deviation from defect. A deviation is acceptable when it is a recorded decision; a defect must be fixed or explicitly waived by someone with the authority to waive it.
+2. Separate deviation from defect. A deviation is acceptable when it is a recorded decision, unless the frontend was built beside it against a frozen contract; a defect must be fixed or explicitly waived by someone with the authority to waive it.
 3. Reviews produce findings, not patches.
 4. A verdict of `approved` requires reproduced or current-by-stamp test results. Otherwise the approval certifies nothing.
 5. Do not paper over a stale upstream artifact — fix it upstream.

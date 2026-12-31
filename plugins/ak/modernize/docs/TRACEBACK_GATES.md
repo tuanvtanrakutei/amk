@@ -25,7 +25,7 @@ Traceback Gates catch **coverage** gaps between stages, while the context is sti
 - [Related Documents](#related-documents)
 
 <!-- /card -->
-<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
+<!-- card: s1 s2 s3a s3b s4a s4b -->
 ## The Four Gates
 
 | Gate | Position | What the agent checks |
@@ -76,7 +76,7 @@ Anchors for judgment. **When in doubt, classify one level higher** — a reviewe
 The agent classifies per finding. The Stage 5 reviewer may adjust with a recorded reason.
 
 <!-- /card -->
-<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
+<!-- card: s1 s2 s3a s3b s4a s4b -->
 ## Anchor Format
 
 Anchors make findings verifiable by grep rather than by memory. Which form to use depends on
@@ -139,7 +139,7 @@ and reads identically to a guess. Record it in `{{EVIDENCE_INTERVIEW_DIR}}` with
 and the date, then cite the file.
 
 <!-- /card -->
-<!-- card: s1 s2 s3b s4a s4b s5 orch -->
+<!-- card: s1 s2 s3b s4a s4b orch -->
 ## HIGH Confirmation Flow
 
 On a HIGH finding the agent prints plain text and waits:
@@ -176,7 +176,7 @@ Record in the stage report: `examine completed for finding #N — {one line on w
 If three rounds of `examine` do not resolve the finding, escalate; only `defer` and `cancel` remain.
 
 <!-- /card -->
-<!-- card: s1 s2 s3b s4a s4b s5 -->
+<!-- card: s1 s2 s3b s4a s4b -->
 ## Mode-Aware Behavior
 
 `MASTER_WORKFLOW.md` resolves three modes. Gates behave differently under each.
@@ -205,7 +205,7 @@ The Stage 5 reviewer may change a `traceability` row's severity.
 Upgrades are rare and require an explicit recorded reason.
 
 <!-- /card -->
-<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
+<!-- card: s1 s2 s3a s3b s4a s4b -->
 ## Cross-Gate Visibility
 
 Every gate writes to `Known_Issues.md` with `type: traceability`. Later gates read those rows during their own pre-check, which the pre-flight issue-log grep already covers.
@@ -217,7 +217,7 @@ Every gate writes to `Known_Issues.md` with `type: traceability`. Later gates re
 An item missed at G1 therefore resurfaces at G2 as an unmapped-rule risk and at review as an implementation-risk question. It cannot quietly disappear.
 
 <!-- /card -->
-<!-- card: s1 s2 s3a s3b s4a s4b s5 -->
+<!-- card: s1 s2 s3a s3b s4a s4b -->
 ## What Gates Do Not Do
 
 - Gates check **coverage**, never correctness. "Does the endpoint exist?" — not "is its output right?" Correctness belongs to Stage 4 tests and the Stage 5 parity review. Output parity is computed outside the gates by `screen_parity.py`, which compares saved legacy output with the new output byte for byte; the review reads its `PARITY.json`.
@@ -225,7 +225,7 @@ An item missed at G1 therefore resurfaces at G2 as an unmapped-rule risk and at 
 - Gates do not replace review. They move detection of one subset — coverage — earlier. The reviewer still performs the full correctness pass, plus an independent coverage re-check so a gate omission is caught.
 
 <!-- /card -->
-<!-- card: s1 s2 s3b s4a s4b s5 -->
+<!-- card: s1 s2 s3b s4a s4b -->
 ## Output Format
 
 Each gate appends a short report to the stage summary:

@@ -42,6 +42,21 @@ Seen while building it: the first `screen_record.py --write --only coding` of a 
 changed files before it creates `coding.json`, and `--check` then counts that new file. A second write settles it.
 
 
+### A154 - a third of the review card told the reviewer how other stages do their work
+
+**Found 2026-12-31, by reading every block of the card.** The reviewer reads its whole card before it acts, and the card
+was the largest of the seven: 180,945 bytes in four parts. The coordinator's sections (stage inputs, parallelism, failures,
+clean-up), the questions a gate asks, the planner's evidence sections and the coders' and testers' instructions were in it.
+
+Changed: 37 blocks no longer carry the review stage, and the card is 118,792 bytes in three parts. The manuals keep every
+section, and no other card changed. Three rules that bind the reviewer stood only in those blocks, and the review template
+now states them: a recorded backend deviation from a frozen contract is a blocker when the frontend was coded beside it; a
+stack that is down is not a failed lint; the project's pattern documents win on project details.
+
+**Not yet known:** whether the reviewer still finds as much. The two reviewer cases of `evals/` measure the backend half;
+nothing measures the frontend half, so only the coders' and testers' instructions left it.
+
+
 ### A151 - no agent declared its effort, and four places still described a retired phase or a placeholder
 
 **Found 2026-12-30, by reading the package against the current model and Claude Code documentation.** The six

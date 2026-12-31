@@ -102,6 +102,10 @@ def review_facts(into: Path, case: dict) -> None:
     write(out / "screen_scope.txt", f"$ screen_scope.py {' '.join(scope)}\n{kit('screen_scope.py', *scope, cwd=into)}exit status 0\n")
     write(out / "adr-check.txt", f"$ adr.py check --docs docs\n{kit('adr.py', 'check', '--docs', 'docs', cwd=into)}exit status 0\n")
     write(out / "lint.txt", "$ docker compose exec -T backend flake8 --max-line-length 120 --exclude migrations .\nexit status 0\n")
+    write(out / "dev_stack-status.txt",
+          "$ dev_stack.py status --no-warm --repo . --compose docker-compose.yml --health-path health/\n"
+          "services  2 of 2 have a container in a good state\ndatabase  connection from backend  ok connected\n"
+          "backend   http://127.0.0.1:8000/health/  ok 200\nexit status 0\n")
     write(out / "makemigrations.txt",
           "$ docker compose exec -T backend python manage.py makemigrations --check --dry-run\nNo changes detected\nexit status 0\n")
 

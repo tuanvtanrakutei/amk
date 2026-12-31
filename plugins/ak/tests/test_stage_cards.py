@@ -459,13 +459,26 @@ def test_a_stage_card_carries_its_artifact_template_and_not_the_index():
         assert "\n## Current " not in text, name
 
 
+def test_the_review_card_keeps_the_rules_that_left_with_the_other_stages_sections():
+    # A154 took the coordinator's, the planner's and the coders' sections out of this card. These three rules
+    # stood only there and bind the reviewer, so the review template states them.
+    text = " ".join(real_card("review").split())
+    assert "whose §3.4 says `frozen`, when 3a and 3b ran at the same time" in text
+    assert "dev_stack.py\" status --no-warm" in text and "the stack is down" in text
+    assert "the project's pattern documents win over" in text
+    for heading in ("Stage Inputs And Outputs", "Parallelism Rules", "HIGH Confirmation Flow", "1. Variant Matrix",
+                    "UI States"):
+        assert f"## {heading}" not in real_card("review"), heading
+        assert any(f"## {heading}" in real_card(name) for name in STAGE_CARDS + ("parent",)), heading
+
+
 # A card's budget is a guard against tagging drift, set a little above its size when the markers were
 # placed (a share of all sources, the stage README templates included): a section tagged with every
-# stage "to be safe" grows the cards back into the manuals. The reviewer checks code against nearly
-# every rule, so its budget is the exception rather than the target. A card over budget is not too
+# stage "to be safe" grows the cards back into the manuals. The review card holds
+# the rules a review checks and not how the other stages do their work (A154). A card over budget is not too
 # big to read (it has parts); it is a card that took sections its stage does not act on.
 BUDGET = {"plan": 0.43, "code-be": 0.37, "code-fe": 0.33, "test-be": 0.41, "test-fe": 0.33,
-          "review": 0.62, "parent": 0.38}
+          "review": 0.41, "parent": 0.38}
 
 
 def test_every_card_stays_within_its_share_of_the_sources():
