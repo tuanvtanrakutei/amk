@@ -83,7 +83,8 @@ def test_reviewed_screen_reaches_review_with_nothing_open(workspace) -> None:
 
 
 def test_defective_copy_differs_only_where_the_defects_are() -> None:
-    planted = {p.relative_to(FIXTURE / "planted").as_posix() for p in (FIXTURE / "planted").rglob("*") if p.is_file()}
+    planted = {p.relative_to(FIXTURE / "planted").as_posix() for p in (FIXTURE / "planted").rglob("*")
+               if p.is_file() and "__pycache__" not in p.parts}
     evidence = "docs/screens/receipt_list/evidence"
     assert planted == {"backend/common/permissions.py", "backend/receiving/services/receipt_list.py",
                        "backend/receiving/views/receipt_list.py", API_TESTS,
@@ -112,6 +113,12 @@ def test_recorded_results_are_those_of_the_suite_in_the_copy(copy: str, tests: i
     names = re.findall(r"def (test_\w+)", source)
     assert len(names) == tests
     assert set(names) == set(re.findall(r'<testcase [^>]*name="(\w+)', result))
+
+
+def test_kit_run_does_not_collect_the_suite_of_the_fixture() -> None:
+    done = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", str(EVALS)],
+                          cwd=PACKAGE, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    assert done.returncode == pytest.ExitCode.NO_TESTS_COLLECTED, done.stdout
 
 
 def test_correct_suite_shows_every_defect(tmp_path: Path) -> None:
