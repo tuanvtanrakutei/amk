@@ -1,0 +1,4 @@
+workflow_id,step,screen,evidence_ids
+WF-001,1,入庫一覧画面,"A99-P2-UI-001, A99-P3-CODE-001"
+WF-001,2,入庫一覧画面,A99-P3-CODE-002
+WF-002,1,出荷予定入力画面,A99-P2-UI-002

@@ -1,0 +1,77 @@
+{
+  "app_id": "A99",
+  "entries": [
+    {
+      "id": "BR-RCV-01",
+      "namespace": "BR-",
+      "phase": 3,
+      "title": "削除区分=1 の入庫は一覧にも合計にも含めない",
+      "evidence_ids": [
+        "A99-P3-CODE-001"
+      ]
+    },
+    {
+      "id": "BR-RCV-02",
+      "namespace": "BR-",
+      "phase": 3,
+      "title": "入庫日の範囲は開始日と終了日の両方を含み、終了日はその日の終わりまで",
+      "evidence_ids": [
+        "A99-P3-CODE-001"
+      ]
+    },
+    {
+      "id": "BR-RCV-03",
+      "namespace": "BR-",
+      "phase": 3,
+      "title": "数量計と金額計は、表示中の行ではなく条件に合う全行の合計",
+      "evidence_ids": [
+        "A99-P2-UI-001"
+      ]
+    },
+    {
+      "id": "BR-RCV-04",
+      "namespace": "BR-",
+      "phase": 3,
+      "title": "金額 = Int(数量 × 単価)。Int は小さい方の整数に丸める(-49.5 は -50)",
+      "evidence_ids": [
+        "A99-P3-CODE-001"
+      ]
+    },
+    {
+      "id": "BR-RCV-05",
+      "namespace": "BR-",
+      "phase": 3,
+      "title": "確認できるのは一覧に出る未確認の入庫だけ。確認済みなら「既に確認済みです。」",
+      "evidence_ids": [
+        "A99-P3-CODE-002"
+      ]
+    },
+    {
+      "id": "BR-RCV-06",
+      "namespace": "BR-",
+      "phase": 3,
+      "title": "確認と確認履歴の追加は1つのトランザクション",
+      "evidence_ids": [
+        "A99-P3-CODE-002"
+      ]
+    },
+    {
+      "id": "BR-SHP-01",
+      "namespace": "BR-",
+      "phase": 3,
+      "title": "出荷予定日、得意先、商品は必須",
+      "evidence_ids": [
+        "A99-P2-UI-002"
+      ]
+    },
+    {
+      "id": "BR-SHP-02",
+      "namespace": "BR-",
+      "phase": 3,
+      "title": "数量は区分に関係なく1以上",
+      "evidence_ids": [
+        "A99-P2-UI-002"
+      ]
+    }
+  ]
+}

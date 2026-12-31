@@ -16,6 +16,32 @@ This file holds the entries with work still to do. The stage each one belongs to
 ## Open
 
 
+### A152 - nothing measured whether a stage agent does its work well, so no prompt, model or effort could be cut with proof
+
+**Found 2026-12-31**, after A151 pinned the efforts by judgement. The tests cover the scripts; a change to a card, an
+agent or a model had no measure but the next live screen.
+
+Built: `evals/`, three cases for `claude plugin eval` on one invented project. The reviewer is given a backend with
+six defects that its own green tests, parity and G4 do not show, and the same backend without them; the planner is given
+a legacy form whose registers miss three rules and state one wrongly. The workspace is made by the kit's own scripts at
+run time. `tests/test_evals.py` keeps the fixture honest: with Django installed, the correct copy's suite fails on the
+defective copy in exactly six cases.
+
+**First run, 2026-12-31**, one run per case on Claude Code 2.1.358, planner and reviewer on Opus 5.6 at `high`: every grader
+passed, for 4.51 USD in all (planner 1.75, reviewer 1.44 and 1.33) and 13 minutes. A person's reading of the three
+documents agreed with every grader. The reviewer also reported two real errors in the copy meant to be correct (a 500 for
+the last possible date and for a cursor that decodes but holds no date); both were reproduced and fixed in the fixture.
+The changed fixture has not been run with a model again.
+
+**Not yet known:** how far two runs of one agent differ, and whether `medium` or a shorter card scores the same. A full score
+means that the suite can show a loss and not a gain: to compare two settings that both score full, it needs harder cases.
+The coders, the testers and the frontend have no case. An agent under test has no shell, because a run cannot grant one on
+native Windows.
+
+Seen while building it: the first `screen_record.py --write --only coding` of a screen is stale at once. It lists the
+changed files before it creates `coding.json`, and `--check` then counts that new file. A second write settles it.
+
+
 ### A151 - no agent declared its effort, and four places still described a retired phase or a placeholder
 
 **Found 2026-12-30, by reading the package against the current model and Claude Code documentation.** The six

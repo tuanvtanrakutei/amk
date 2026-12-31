@@ -1,0 +1,10 @@
+Option Compare Database
+Option Explicit
+
+Public Sub S_在庫引当(商品 As String, 数 As Long)
+    CurrentDb.Execute "UPDATE T_在庫 SET 引当数 = 引当数 + " & 数 & " WHERE 商品コード='" & 商品 & "'", dbFailOnError
+End Sub
+
+Public Function F_有効在庫(商品 As String) As Long
+    F_有効在庫 = Nz(DLookup("在庫数-引当数", "T_在庫", "商品コード='" & 商品 & "'"), 0)
+End Function

@@ -1,0 +1,29 @@
+{
+  "app_id": "A99",
+  "items": [
+    {
+      "id": "A99-P2-UI-001",
+      "source_path": "legacy/forms/Form_入庫一覧画面.txt",
+      "claim": "form 入庫一覧画面: controls and events",
+      "status": "EXTRACTED"
+    },
+    {
+      "id": "A99-P3-CODE-001",
+      "source_path": "legacy/queries/Q_入庫一覧.sql",
+      "claim": "query Q_入庫一覧: filter, amount and order",
+      "status": "EXTRACTED"
+    },
+    {
+      "id": "A99-P3-CODE-002",
+      "source_path": "legacy/forms/Form_入庫一覧画面.txt",
+      "claim": "cmd確認_Click: the confirmation and its history row",
+      "status": "EXTRACTED"
+    },
+    {
+      "id": "A99-P2-UI-002",
+      "source_path": "legacy/forms/Form_出荷予定入力画面.txt",
+      "claim": "form 出荷予定入力画面: controls and events",
+      "status": "EXTRACTED"
+    }
+  ]
+}

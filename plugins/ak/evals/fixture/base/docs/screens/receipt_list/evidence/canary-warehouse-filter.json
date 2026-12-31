@@ -1,0 +1,29 @@
+{
+  "verdict": "CAUGHT",
+  "why": "1 test(s) failed on the broken copy",
+  "break": {
+    "file": "receiving/services/receipt_list.py",
+    "line": 52,
+    "find": "rows = rows.filter(warehouse_cd=warehouse_cd)",
+    "replace": "rows = rows.filter()"
+  },
+  "command": "docker compose exec -T backend pytest",
+  "clean": {
+    "state": "ran",
+    "exit": 0,
+    "counts": {
+      "failed": 0,
+      "errors": 0,
+      "passed": 25
+    }
+  },
+  "broken": {
+    "state": "ran",
+    "exit": 1,
+    "counts": {
+      "failed": 1,
+      "errors": 0,
+      "passed": 24
+    }
+  }
+}

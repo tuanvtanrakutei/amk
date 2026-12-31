@@ -1,0 +1,105 @@
+Version =20
+Begin Form
+    RecordSource ="T_出荷予定"
+    DefaultView =0
+    AllowDeletions = NotDefault
+    Caption ="出荷予定入力"
+    OnCurrent ="[Event Procedure]"
+    BeforeUpdate ="[Event Procedure]"
+    AfterInsert ="[Event Procedure]"
+    Begin Section
+        Name ="詳細"
+        Begin TextBox
+            Name ="出荷番号"
+            ControlSource ="出荷番号"
+            Locked = NotDefault
+            TabIndex =7
+        End
+        Begin TextBox
+            Name ="出荷予定日"
+            ControlSource ="出荷予定日"
+            Format ="yyyy/mm/dd"
+            TabIndex =0
+        End
+        Begin ComboBox
+            Name ="得意先コード"
+            ControlSource ="得意先コード"
+            LimitToList = NotDefault
+            ColumnCount =2
+            RowSource ="SELECT 得意先コード, 得意先名 FROM M_得意先 WHERE 取引停止区分=0 ORDER BY 得意先コード;"
+            TabIndex =1
+        End
+        Begin ComboBox
+            Name ="商品コード"
+            ControlSource ="商品コード"
+            LimitToList = NotDefault
+            ColumnCount =2
+            RowSource ="SELECT 商品コード, 商品名 FROM M_商品 ORDER BY 商品コード;"
+            TabIndex =2
+        End
+        Begin OptionGroup
+            Name ="区分"
+            ControlSource ="区分"
+            DefaultValue ="1"
+            TabIndex =3
+            Begin OptionButton
+                OptionValue =1
+                Caption ="通常"
+            End
+            Begin OptionButton
+                OptionValue =2
+                Caption ="返品"
+            End
+        End
+        Begin TextBox
+            Name ="数量"
+            ControlSource ="数量"
+            Format ="#,##0"
+            TabIndex =4
+        End
+        Begin TextBox
+            Name ="備考"
+            ControlSource ="備考"
+            TabIndex =5
+        End
+        Begin CommandButton
+            Name ="cmd登録"
+            Caption ="登録(&R)"
+            OnClick ="[Event Procedure]"
+            TabIndex =6
+        End
+    End
+End
+CodeBehindForm
+Option Compare Database
+Option Explicit
+
+Private Sub Form_Current()
+    If Me.NewRecord Then
+        Me!出荷予定日 = F_初期出荷日(Now())
+    End If
+End Sub
+
+Private Sub Form_BeforeUpdate(Cancel As Integer)
+    If IsNull(Me!出荷予定日) Or IsNull(Me!得意先コード) Or IsNull(Me!商品コード) Then
+        MsgBox "必須項目を入力してください。", vbExclamation
+        Cancel = True
+        Exit Sub
+    End If
+    If Nz(Me!数量, 0) = 0 Or (Me!区分 = 1 And Me!数量 < 0) Then
+        MsgBox "数量が正しくありません。", vbExclamation
+        Cancel = True
+        Exit Sub
+    End If
+    Me!更新者 = gユーザーID
+    Me!更新日時 = Now()
+End Sub
+
+Private Sub Form_AfterInsert()
+    S_在庫引当 Me!商品コード, Me!数量
+End Sub
+
+Private Sub cmd登録_Click()
+    If Me.Dirty Then Me.Dirty = False
+    DoCmd.GoToRecord , , acNewRec
+End Sub

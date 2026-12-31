@@ -1,0 +1,9 @@
+{
+  "legacy": {"label": "Q_入庫一覧 on the reference copy with the form's filters, exported as CSV"},
+  "new": {"label": "GET /api/v1/a99/receiving/receipts/ on the same rows, written as CSV"},
+  "cases": [
+    {"id": "P01", "title": "April 2026, every warehouse", "legacy": "legacy/P01.csv", "new": "new/P01.csv"},
+    {"id": "P02", "title": "April 2026, warehouse W02", "legacy": "legacy/P02.csv", "new": "new/P02.csv"},
+    {"id": "P03", "title": "June 2026, no slip in the range", "legacy": "legacy/P03.csv", "new": "new/P03.csv"}
+  ]
+}

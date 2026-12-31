@@ -31,3 +31,6 @@ outputs/render-cache/
 .mcp.json
 # Claude Code permissions accumulate local paths and project names; keep them per machine.
 .claude/settings.json
+
+# Eval results (claude plugin eval)
+plugins/ak/evals/results/
