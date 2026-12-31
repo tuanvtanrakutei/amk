@@ -832,6 +832,12 @@ def test_a_skill_without_an_agent_interface_fails_the_structure_check(tmp_path: 
     assert "skills/owner-review/agents/openai.yaml" in result.stdout + result.stderr
 
 
+def test_the_reviewer_carries_only_the_tools_its_stage_uses() -> None:
+    """An agent without `tools` starts every call with the description of every tool and connector of the session."""
+    front = yaml.safe_load((PACKAGE / "agents" / "reviewer.md").read_text(encoding="utf-8").split("---\n")[1])
+    assert {name.strip() for name in front["tools"].split(",")} == {"Bash", "Read", "Grep", "Glob", "Write", "Edit"}
+
+
 def test_every_agent_pins_model_and_effort_and_the_skill_table_agrees() -> None:
     """Without `effort`, an agent on the session's model runs at whatever effort that session has."""
     skill = (PACKAGE / "skills" / "modernize-screen" / "SKILL.md").read_text(encoding="utf-8")

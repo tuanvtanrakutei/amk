@@ -16,6 +16,22 @@ This file holds the entries with work still to do. The stage each one belongs to
 ## Open
 
 
+### A153 - the reviewer started every call with the description of every tool in the session
+
+**Found 2026-12-31, in the logs of real screens on one machine with many connectors.** An agent that declares no `tools`
+gets all of them. The first call of the five agents without the line started at 61,000 to 65,000 tokens (median), and
+`gate-runner`, which declares four tools, at 9,300. The reviewer's stage card is about 70,000 tokens, so the start costs
+nearly as much as the card, and every later call reads it again.
+
+Changed: `reviewer` declares `Bash, Read, Grep, Glob, Write, Edit`. In 14 real reviews it used no connector. It called
+two other tools: `EnterWorktree`, refused each time because the agent was already in the worktree, and `Monitor` once, to
+wait for a suite, which a background shell command does too.
+
+**Not yet known:** how much of the difference the line removes. `gate-runner` also has a shorter prompt and another
+model. One review with the line, compared with an earlier one, settles it. The planner, the coders and the tester still
+declare nothing; the frontend coder uses the browser tools, so its list must keep them.
+
+
 ### A152 - nothing measured whether a stage agent does its work well, so no prompt, model or effort could be cut with proof
 
 **Found 2026-12-31**, after A151 pinned the efforts by judgement. The tests cover the scripts; a change to a card, an
