@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "decisions": [
+    {
+      "id": "D-receipt_list-1",
+      "question": "入庫一覧のどの列を、どの順で表示するか",
+      "answer": "旧クエリの列順のまま",
+      "state": "default",
+      "kind": "default",
+      "screens": [
+        "receipt_list"
+      ],
+      "evidence": [
+        "legacy/queries/Q_入庫一覧.sql"
+      ],
+      "rests_on": [],
+      "adr": null,
+      "decided_by": null,
+      "date": null,
+      "note": null,
+      "if_wrong": "列の並べ替えだけ",
+      "cost_to_change": "3b, 4b, 5"
+    },
+    {
+      "id": "D-receipt_list-2",
+      "question": "旧画面は全行を1画面で表示する",
+      "answer": "50行ごとのページに分ける。合計は全行",
+      "state": "default",
+      "kind": "difference",
+      "screens": [
+        "receipt_list"
+      ],
+      "evidence": [
+        "legacy/forms/Form_入庫一覧画面.txt"
+      ],
+      "rests_on": [],
+      "adr": null,
+      "decided_by": null,
+      "date": null,
+      "note": null,
+      "if_wrong": "ページサイズの変更",
+      "cost_to_change": "3a, 4a, 5"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+Option Compare Database
+Option Explicit
+
+Public gユーザーID As String
+
+Public Function F_日付文字列(d As Variant) As String
+    If IsNull(d) Then
+        F_日付文字列 = ""
+    Else
+        F_日付文字列 = Format(d, "yyyymmdd")
+    End If
+End Function
+
+Public Function F_初期出荷日(t As Date) As Date
+    Dim d As Date
+    d = DateValue(t) + 1
+    If Hour(t) >= 15 Then d = d + 1
+    If Weekday(d) = vbSunday Then d = d + 1
+    F_初期出荷日 = d
+End Function
+
+Public Function F_倉庫名(code As String) As String
+    F_倉庫名 = Nz(DLookup("倉庫名", "M_倉庫", "倉庫コード='" & code & "'"), "")
+End Function

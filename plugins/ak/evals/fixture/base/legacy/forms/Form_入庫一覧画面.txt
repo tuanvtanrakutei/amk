@@ -1,0 +1,88 @@
+Version =20
+Begin Form
+    RecordSource ="Q_入庫一覧"
+    DefaultView =1
+    AllowAdditions = NotDefault
+    AllowDeletions = NotDefault
+    Caption ="入庫一覧"
+    Begin Section
+        Name ="フォームヘッダー"
+        Begin TextBox
+            Name ="txt開始日"
+            Format ="yyyy/mm/dd"
+            TabIndex =0
+        End
+        Begin TextBox
+            Name ="txt終了日"
+            Format ="yyyy/mm/dd"
+            TabIndex =1
+        End
+        Begin ComboBox
+            Name ="cbo倉庫"
+            LimitToList = NotDefault
+            RowSource ="SELECT 倉庫コード, 倉庫名 FROM M_倉庫 ORDER BY 倉庫コード;"
+            TabIndex =2
+        End
+        Begin CommandButton
+            Name ="cmd検索"
+            Caption ="検索(&S)"
+            OnClick ="[Event Procedure]"
+        End
+    End
+    Begin Section
+        Name ="詳細"
+        Begin TextBox
+            Name ="入庫番号"
+            ControlSource ="入庫番号"
+            Locked = NotDefault
+        End
+        Begin TextBox
+            Name ="金額"
+            ControlSource ="金額"
+            Format ="#,##0"
+            Locked = NotDefault
+        End
+        Begin CommandButton
+            Name ="cmd確認"
+            Caption ="確認"
+            OnClick ="[Event Procedure]"
+        End
+    End
+    Begin Section
+        Name ="フォームフッター"
+        Begin TextBox
+            Name ="txt数量計"
+            ControlSource ="=Sum([数量])"
+        End
+        Begin TextBox
+            Name ="txt金額計"
+            ControlSource ="=Sum([金額])"
+            Format ="#,##0"
+        End
+    End
+End
+CodeBehindForm
+Option Compare Database
+Option Explicit
+
+Private Sub cmd検索_Click()
+    If Me!txt開始日 > Me!txt終了日 Then
+        MsgBox "終了日は開始日以降の日付を入力してください。", vbExclamation
+        Exit Sub
+    End If
+    Me.Requery
+End Sub
+
+Private Sub cmd確認_Click()
+    Dim ws As DAO.Workspace
+    If Me!確認区分 = 1 Then
+        MsgBox "既に確認済みです。", vbExclamation
+        Exit Sub
+    End If
+    Set ws = DBEngine.Workspaces(0)
+    ws.BeginTrans
+    CurrentDb.Execute "UPDATE T_入庫 SET 確認区分=1 WHERE 入庫番号='" & Me!入庫番号 & "'", dbFailOnError
+    CurrentDb.Execute "INSERT INTO T_確認履歴 (入庫番号, 確認者, 確認日時) VALUES ('" & Me!入庫番号 & "','" & gユーザーID & "',Now())", dbFailOnError
+    ws.CommitTrans
+    Me.Requery
+End Sub

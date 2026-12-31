@@ -1,0 +1,5 @@
+receipt_no,received_time,warehouse_cd,supplier_cd,quantity,unit_price,amount,confirmed_flg
+R000001,2026-04-03 09:15:00,W01,S00001,12.000,250.00,3000,0
+R000002,2026-04-08 11:00:00,W02,S00001,2.500,199.00,497,0
+R000003,2026-04-20 16:40:00,W01,S00001,7.000,80.50,563,0
+TOTAL,,,,21.500,,4060,
