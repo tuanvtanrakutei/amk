@@ -189,7 +189,7 @@ The most common defects at G3 UI are a missing empty state on a search screen an
 - Error messages are associated with their field, not only rendered nearby.
 
 <!-- /card -->
-<!-- card: s3b s5 -->
+<!-- card: s3b -->
 ## 14. Quality Gates
 
 Before closing Stage 3b:
@@ -199,7 +199,7 @@ Before closing Stage 3b:
 - Every control listed in the contract's control inventory has a component, and every planned interaction has a handler — this is what G3's UI sub-check verifies.
 
 <!-- /card -->
-<!-- card: s3b s5 -->
+<!-- card: s3b -->
 ## 15. Project-Specific Patterns
 
 This document states **principles**. It deliberately does not name components, hooks, or directory layouts, because those differ per project and go stale the moment a component is renamed.
@@ -225,7 +225,7 @@ project has no screens yet to extract patterns from. Copy them by hand once enou
 exist that a real pattern, not a guess, can be written down.
 
 <!-- /card -->
-<!-- card: s3b s5 -->
+<!-- card: s3b -->
 ### 15.1 Read The Reference Screen Before Building A New One
 
 `{{FE_REFERENCE_SCREEN}}` names a screen already built and reviewed on this project. Open it before starting Stage 3b and follow its shape.
@@ -237,7 +237,7 @@ Take from it: file layout, where the screen-private hook sits and what it return
 If `{{FE_REFERENCE_SCREEN}}` is `n/a`, no screen has been reviewed yet. Say so in your handoff; the screen you are building becomes the reference and is worth extra care for that reason. Stage 5 offers to name it once it approves.
 
 <!-- /card -->
-<!-- card: s3b s4b s5 -->
+<!-- card: s3b s4b -->
 ### 15.2 Use `{{PACKAGE_MANAGER}}`, Not Whichever One Is Installed
 
 Run every frontend command through `{{PACKAGE_MANAGER}}`. Two managers in one repository produce two lock files, and the second one silently resolves a different dependency tree — a class of bug that reproduces on one machine and nowhere else.
@@ -245,7 +245,7 @@ Run every frontend command through `{{PACKAGE_MANAGER}}`. Two managers in one re
 This applies to running scripts too, not just installing. If a command in this document or in `PROJECT_CONFIG.md` is written for a different manager than the project declares, the declaration wins and the command is the defect.
 
 <!-- /card -->
-<!-- card: s3b s5 -->
+<!-- card: s3b -->
 ## 16. What This File Is Not
 
 - Not the backend contract — that is the screen's contract (`screens/{screen_key}/contract.md`) §3 and `{{BACKEND_RULES_DOC}}`.

@@ -69,7 +69,7 @@ flowchart LR
 3a beside 3b needs a frozen backend contract, and 4a beside 4b needs both coding stages closed (Rule 2). Decisions a stage takes on the way are recorded and go on (§No Owner Question During A Stage); the owner answers them all at once, after Stage 5.
 
 <!-- /card -->
-<!-- card: pre s1 s2 s3a s3b s4a s4b s5 orch -->
+<!-- card: pre s1 s2 s3a s3b s4a s4b orch -->
 ### Stages, Artifacts And Closing Gates
 
 A screen's artifacts live in one folder, `{{DOCS_DIR}}/screens/{screen_key}/`, each file named for what it does (§Folder Map). Scripts find them through `screen_paths.py`, never by joining folder names.
@@ -166,7 +166,7 @@ The pipeline consumes whatever Stage 0 produced, provided it satisfies the hando
 At pre-flight the agent verifies the contract is satisfied for the target screen. It does **not** attempt extraction itself, and does not check whether Stage 0 has been run recently or at all beyond what the contract requires — that determination belongs to whoever decided to start Stage 1. If evidence is missing, it stops and reports which objects are absent.
 
 <!-- /card -->
-<!-- card: pre s2 s3a s3b s4a s4b s5 -->
+<!-- card: pre s2 s3a s3b s4a s4b -->
 ## Run Modes
 
 A screen has **two independent implementation tracks** — backend and frontend — and they are frequently at different maturity. Mode is therefore resolved per track, not per screen.
@@ -321,7 +321,7 @@ Flag any field where detection was inconclusive as pending user choice.
 This flow never writes a registry row without an explicit `ok`. Scope decisions stay with the user; detection is the agent's job.
 
 <!-- /card -->
-<!-- card: pre s1 s2 s3a s3b s4a s4b s5 orch -->
+<!-- card: pre s1 s2 s3a s3b s4a s4b orch -->
 ## Parallelism Rules
 
 Stages are sequential because each consumes the previous artifact. Parallelism is allowed in specific, bounded places.
@@ -338,7 +338,7 @@ Stages are sequential because each consumes the previous artifact. Parallelism i
 Writes are never batched. Any call depending on a prior result runs sequentially.
 
 <!-- /card -->
-<!-- card: s2 s3a s3b s5 orch -->
+<!-- card: s2 s3a s3b orch -->
 ### Rule 2 — Do not parallelize across stages within one screen
 
 Stage 2 plans against the scope Stage 1 computed. Stage 3b codes against the contract Stage 2 froze. Stage 4a needs Stage 3a's code. Stage 4b needs Stage 3b's code and a running backend. Stage 5 needs test evidence. None of these pairs may overlap.
@@ -368,7 +368,7 @@ Partition the requested set into module groups, run one background agent per gro
 Frontend files are a second axis: if two screens share a frontend layout, route group, or store, treat them as same-module for partitioning even when their backend modules differ.
 
 <!-- /card -->
-<!-- card: s4a s4b s5 -->
+<!-- card: s4a s4b -->
 ### Rule 4 — Sub-task parallelism inside stages 4 and 5
 
 Within Stage 4a, independent test suites may run concurrently. Within Stage 5, evidence reads for the checklist groups may be batched; findings and verdict are written sequentially afterwards.
@@ -395,7 +395,7 @@ An accepted difference from the legacy is not an issue row: it is a decision of 
 **Forbidden:** changing a status without a triggering event; closing an issue row without naming the resolving change or review; two agents writing either file concurrently (the parent queues those writes).
 
 <!-- /card -->
-<!-- card: s1 s2 s3a s3b s4a s4b s5 orch -->
+<!-- card: s1 s2 s3a s3b s4a s4b orch -->
 ## Traceback Gates
 
 Four gates sit between stages. G1 to G3 check coverage; G4 checks that the verification is evidence:
@@ -657,7 +657,7 @@ Step D — Review and owner review:
 ```
 
 <!-- /card -->
-<!-- card: s1 s2 s3a s3b s4a s4b s5 orch -->
+<!-- card: s1 s2 s3a s3b s4a s4b orch -->
 ## Stage Inputs And Outputs
 
 Each per-screen artifact is named by its kind and lives in `screens/{screen_key}/` (§Folder Map).
@@ -675,7 +675,7 @@ Each per-screen artifact is named by its kind and lives in `screens/{screen_key}
 | Owner review (the parent) | What `owner_review.py` reads: the Phase 4 workflows, the recommendation, the decision register, the latest UI round and the legacy screenshots, the facts, `errata.json` | the owner's page (`owner-review.md`) and, from the owner's answers, `owner-review.json`, the register's answered entries and the errata states; then `errata.py apply`. **Not** the registry: `verified` is granted at Stage 5 |
 
 <!-- /card -->
-<!-- card: pre s1 s2 s3a s3b s4a s4b s5 orch -->
+<!-- card: pre s1 s2 s3a s3b s4a s4b orch -->
 ## Failure Handling
 
 | Symptom | Action |
@@ -707,7 +707,7 @@ Each per-screen artifact is named by its kind and lives in `screens/{screen_key}
 | `owner_review.py read` refuses the page | The page changed after it was written. Write it again and give the owner the new page; never copy the old answers over by hand |
 
 <!-- /card -->
-<!-- card: s2 s3a s3b s4a s4b s5 orch -->
+<!-- card: s2 s3a s3b s4a s4b orch -->
 ## Idempotency
 
 Every stage is idempotent. Re-running refreshes the artifact against current evidence and code; it does not duplicate work. A pre-existing artifact is never the source of truth — current code and current evidence are. Prior reviewer notes and open decisions are preserved on refresh.
@@ -746,7 +746,7 @@ A Stage 5 blocker sends the pipeline back to a coding stage. Iterations must sta
 - **Owner changes are not review iterations.** A change the owner asks for on the owner review page goes back in one batch (a look change to 3b, then 4b and a new round), then one review iteration over the diff only. Those rounds are the owner's loop and have no limit. Sent through review one request at a time, each would cost a full review iteration and spend the bound on taste.
 
 <!-- /card -->
-<!-- card: s2 s3a s3b s4a s4b s5 orch -->
+<!-- card: s2 s3a s3b s4a s4b orch -->
 ## Abort And Cleanup
 
 When a run aborts mid-stage, clean up before telling the user it stopped.
@@ -773,7 +773,7 @@ Detection happens in Stage 2, while mapping legacy fields: a field named in the 
 On detection: stop the stage, set the track status to `blocked`, open a `Known_Issues.md` row naming the missing table or field and every screen that needs it, and ask the user which module owns it and when it will exist. Do not create the model in this subsystem, do not generate a migration, do not duplicate a model from another module for convenience, and do not paper over the gap with a nullable placeholder field.
 
 <!-- /card -->
-<!-- card: s2 s3a s3b s4a s4b s5 orch -->
+<!-- card: s2 s3a s3b s4a s4b orch -->
 ## Scope Boundaries
 
 **In scope:** per-screen backend implementation, per-screen frontend implementation, tests for both, the review gate, the owner review, coverage traceability, and the documentation artifacts listed in the pipeline table.

@@ -115,7 +115,7 @@ environment itself:
   attributing anything to your change.
 
 <!-- /card -->
-<!-- card: s3a s4a s5 -->
+<!-- card: s3a s4a -->
 ## Format Portability
 
 A test asserting an exact export format must pass on **every platform tests actually run on**,
@@ -223,7 +223,7 @@ Every finding carries: case id, expected, actual, root cause where known, impact
 fix. A finding without an expected-versus-actual pair is an opinion.
 
 <!-- /card -->
-<!-- card: s4a s5 orch -->
+<!-- card: s4a orch -->
 ## Relationship To The Pipeline
 
 - Runs as Stage 4a, beside Stage 4b once both coding stages have closed: 4b needs a running backend, not 4a's results. 4a's suites take the stack lock because they use the shared test database.

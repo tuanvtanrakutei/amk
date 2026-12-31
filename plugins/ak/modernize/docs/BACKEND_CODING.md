@@ -118,7 +118,7 @@ The rule exists because the failure it prevents is silent. A write to another su
 - If `{{INTEGRATION_MODULE}}` is `n/a`, this project has no such references and a model appearing to come from elsewhere is a mapping error worth stopping on.
 
 <!-- /card -->
-<!-- card: s2 s3a s5 -->
+<!-- card: s2 s3a -->
 ## 4. Evidence And Mapping (Mandatory)
 
 Before writing code:
@@ -529,7 +529,7 @@ Two consequences for how a finding is written up:
 - **A wording or naming cleanup that touches call sites is a behaviour change.** Removing a per-screen constant in favour of a global one changes what the API returns. Classify it as such, size it by the tests that break, and decide the desired value first — in a legacy replacement the older string is sometimes the correct one, and the migration runs the other way.
 
 <!-- /card -->
-<!-- card: s3a s4a s5 -->
+<!-- card: s3a s4a -->
 ### 12.6 Read The Surrounding Definitions Before Acting On The First Symbol You Find
 
 A search answers the question you typed, not the question you have. The gap between them is
@@ -564,7 +564,7 @@ finding nothing proves nothing at all. Absence is only established by a complete
 (§12.5) *and* by having looked for the right thing.
 
 <!-- /card -->
-<!-- card: s3a s5 -->
+<!-- card: s3a -->
 ## 13. Documenting A Coding Decision
 
 A coder writes no record of its own. What changed and whether lint passed are facts: `screen_record.py --write --only coding` writes them to the evidence folder (`screens/{screen_key}/evidence/coding.json`) from git and the result files, and the commit message is the changelog. What is left is judgement, and each kind has one home:

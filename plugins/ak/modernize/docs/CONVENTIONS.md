@@ -72,7 +72,7 @@ tax: Decimal = (amount * Decimal("0.10")).quantize(Decimal("0.01"))
 - Legacy `Date()` and `Now()` were server-local. Preserve that meaning rather than introducing UTC into a system whose users and reports are all in one timezone.
 
 <!-- /card -->
-<!-- card: s3a s4a s5 -->
+<!-- card: s3a s4a -->
 ## 3. Type Hints
 
 Required for:
